@@ -1,0 +1,254 @@
+#include <M5Cardputer.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+
+// ---------------- Config ----------------
+static const char*    WIFI_SSID   = "your-network";
+static const char*    WIFI_PASS   = "your-password";
+static const char*    FEED_URL    = "https://micro-ticker-flow.base44.app/functions/deviceFeed?key=c2dfea61f4354530a0d523eee374147d57608afd";
+
+static const uint32_t REFRESH_MS    = 15000;  // normal refresh interval
+static const uint32_t RETRY_MS      = 5000;   // retry interval after a failure
+static const uint32_t WIFI_RETRY_MS = 15000;
+static const uint16_t HTTP_TIMEOUT  = 8000;
+static const size_t   MAX_QUOTES    = 40;
+
+// ---------------- Layout ----------------
+static const int HEADER_H = 12;
+static const int FOOTER_H = 12;
+static const int ROW_H    = 11;
+static const int COL_PRICE_R = 150;  // right edge of price column
+
+// ---------------- State -----------------
+struct Quote { char sym[8]; float price; float pct; };
+
+static Quote    quotes[MAX_QUOTES];
+static size_t   quoteCount   = 0;
+static int      topRow       = 0;
+static int      rowsVisible  = 8;
+static uint32_t lastOkMs     = 0;
+static uint32_t nextFetchMs  = 0;
+static uint32_t lastWifiTryMs = 0;
+static uint32_t lastDrawMs   = 0;
+static bool     everLoaded   = false;
+static bool     dirty        = true;
+static char     statusMsg[24] = "";
+
+M5Canvas canvas(&M5Cardputer.Display);  // off-screen buffer = no flicker
+
+// ---------------- Helpers ---------------
+static void setStatus(const char* fmt, ...) {
+  char buf[sizeof(statusMsg)];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  if (strcmp(buf, statusMsg) != 0) {  // only redraw if it actually changed
+    strlcpy(statusMsg, buf, sizeof(statusMsg));
+    dirty = true;
+  }
+}
+
+static void scrollBy(int delta) {
+  int maxTop = max(0, (int)quoteCount - rowsVisible);
+  topRow = constrain(topRow + delta, 0, maxTop);
+  dirty = true;
+}
+
+static void formatPrice(char* out, size_t n, float p) {
+  snprintf(out, n, "%.*f", p < 1.0f ? 4 : 2, p);
+}
+
+// ---------------- Drawing ---------------
+static void draw() {
+  const int W = canvas.width();
+  const int H = canvas.height();
+  const uint16_t barBg = canvas.color565(28, 28, 28);
+  char buf[24];
+
+  canvas.fillSprite(TFT_BLACK);
+  canvas.setTextSize(1);
+
+  // Header
+  canvas.fillRect(0, 0, W, HEADER_H, barBg);
+  canvas.setTextColor(TFT_WHITE, barBg);
+  canvas.drawString("TICKER  ;.=scroll r=refresh", 2, 2);
+  if (quoteCount > 0) {
+    int last = min((int)quoteCount, topRow + rowsVisible);
+    snprintf(buf, sizeof(buf), "%d-%d/%u", topRow + 1, last, (unsigned)quoteCount);
+    canvas.drawRightString(buf, W - 2, 2);
+  }
+
+  // Rows
+  if (quoteCount == 0) {
+    canvas.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    canvas.drawCentreString("waiting for data...", W / 2, H / 2 - 4);
+  }
+  for (int i = 0; i < rowsVisible; i++) {
+    int idx = topRow + i;
+    if (idx >= (int)quoteCount) break;
+    const Quote& q = quotes[idx];
+    uint16_t col = q.pct > 0 ? TFT_GREEN : (q.pct < 0 ? TFT_RED : TFT_LIGHTGREY);
+    int y = HEADER_H + 2 + i * ROW_H;
+
+    canvas.setTextColor(col, TFT_BLACK);
+    canvas.drawString(q.sym, 2, y);
+    formatPrice(buf, sizeof(buf), q.price);
+    canvas.drawRightString(buf, COL_PRICE_R, y);
+    snprintf(buf, sizeof(buf), "%+.2f%%", q.pct);
+    canvas.drawRightString(buf, W - 2, y);
+  }
+
+  // Footer
+  canvas.fillRect(0, H - FOOTER_H, W, FOOTER_H, barBg);
+  const int fy = H - FOOTER_H + 2;
+  if (statusMsg[0]) {
+    canvas.setTextColor(TFT_YELLOW, barBg);
+    canvas.drawString(statusMsg, 2, fy);
+  }
+  if (everLoaded) {
+    snprintf(buf, sizeof(buf), "upd %lus", (unsigned long)((millis() - lastOkMs) / 1000));
+    canvas.setTextColor(TFT_LIGHTGREY, barBg);
+    canvas.drawString(buf, 140, fy);
+  }
+  if (WiFi.status() == WL_CONNECTED) {
+    snprintf(buf, sizeof(buf), "%ddBm", WiFi.RSSI());
+    canvas.setTextColor(TFT_DARKGREY, barBg);
+    canvas.drawRightString(buf, W - 2, fy);
+  }
+
+  canvas.pushSprite(0, 0);
+  dirty = false;
+  lastDrawMs = millis();
+}
+
+// ---------------- Networking ------------
+static bool fetchQuotes() {
+  WiFiClientSecure client;
+  client.setInsecure();  // see notes: skips certificate validation
+
+  HTTPClient http;
+  http.setConnectTimeout(HTTP_TIMEOUT);
+  http.setTimeout(HTTP_TIMEOUT);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.useHTTP10(true);  // no chunked encoding -> stream parses cleanly
+
+  if (!http.begin(client, FEED_URL)) {
+    setStatus("begin failed");
+    return false;
+  }
+
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    setStatus(code > 0 ? "HTTP %d" : "net err %d", code);
+    http.end();
+    return false;
+  }
+
+  // Only keep the three fields we use -> small memory footprint
+#if ARDUINOJSON_VERSION_MAJOR >= 7
+  JsonDocument filter, doc;
+#else
+  StaticJsonDocument<128> filter;
+  DynamicJsonDocument doc(6144);
+#endif
+  filter["d"][0]["s"] = true;
+  filter["d"][0]["p"] = true;
+  filter["d"][0]["c"] = true;
+
+  DeserializationError err =
+      deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+
+  if (err) {
+    setStatus("json: %s", err.c_str());
+    return false;
+  }
+
+  JsonArray rows = doc["d"].as<JsonArray>();
+  if (rows.isNull()) {
+    setStatus("bad payload");
+    return false;
+  }
+
+  size_t n = 0;
+  for (JsonObject q : rows) {
+    if (n >= MAX_QUOTES) break;
+    strlcpy(quotes[n].sym, q["s"] | "----", sizeof(quotes[n].sym));
+    quotes[n].price = q["p"].as<float>();  // also tolerates numbers sent as strings
+    quotes[n].pct   = q["c"].as<float>();
+    n++;
+  }
+  quoteCount = n;
+  scrollBy(0);  // re-clamp scroll position if the list shrank
+  return true;
+}
+
+// ---------------- Input -----------------
+static void handleKeys() {
+  if (!M5Cardputer.Keyboard.isChange() || !M5Cardputer.Keyboard.isPressed()) return;
+  auto st = M5Cardputer.Keyboard.keysState();
+
+  if (st.enter) nextFetchMs = millis();  // refresh now
+
+  for (char c : st.word) {
+    switch (c) {
+      case ';': scrollBy(-1);            break;  // up
+      case '.': scrollBy(+1);            break;  // down
+      case ',': scrollBy(-rowsVisible);  break;  // page up
+      case '/': scrollBy(+rowsVisible);  break;  // page down
+      case 'r': case 'R': nextFetchMs = millis(); break;
+    }
+  }
+}
+
+// ---------------- Arduino ---------------
+void setup() {
+  auto cfg = M5.config();
+  M5Cardputer.begin(cfg, true);  // true = enable keyboard
+  M5Cardputer.Display.setRotation(1);
+  M5Cardputer.Display.setBrightness(80);
+
+  canvas.createSprite(M5Cardputer.Display.width(), M5Cardputer.Display.height());
+  rowsVisible = (canvas.height() - HEADER_H - FOOTER_H - 2) / ROW_H;
+
+  WiFi.mode(WIFI_STA);
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  lastWifiTryMs = millis();
+
+  setStatus("wifi connecting");
+  draw();
+}
+
+void loop() {
+  M5Cardputer.update();
+  handleKeys();
+
+  const uint32_t now = millis();
+
+  if (WiFi.status() != WL_CONNECTED) {
+    setStatus("wifi connecting");
+    if (now - lastWifiTryMs > WIFI_RETRY_MS) {
+      lastWifiTryMs = now;
+      WiFi.disconnect();
+      WiFi.begin(WIFI_SSID, WIFI_PASS);
+    }
+  } else if ((int32_t)(now - nextFetchMs) >= 0) {
+    setStatus("updating");
+    draw();
+    bool ok = fetchQuotes();
+    nextFetchMs = millis() + (ok ? REFRESH_MS : RETRY_MS);
+    if (ok) {
+      lastOkMs = millis();
+      everLoaded = true;
+      setStatus("");
+    }
+  }
+
+  if (dirty || millis() - lastDrawMs >= 1000) draw();  // 1s tick keeps "upd Ns" fresh
+  delay(10);
+}
