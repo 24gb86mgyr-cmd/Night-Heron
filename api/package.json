@@ -1,0 +1,14 @@
+{
+  "name": "squawkbox-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Squawk Box signal engine — dual-EMA velocity, confluence alerts, paper trading",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
