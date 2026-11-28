@@ -1,6 +1,6 @@
 #include <M5Cardputer.h>
 
-// MicroTerminal v0.1.0 - offline hardware acceptance candidate.
+// 10005 Embedded v0.1.0 - offline hardware acceptance candidate.
 // Fixed illustrative quotes; never represented as live market data.
 static constexpr char VERSION[] = "0.1.0-demo";
 struct Quote { const char* symbol; float price; float change; };
@@ -38,7 +38,7 @@ static void paint(Surface& s) {
   s.fillScreen(TFT_BLACK);
   s.fillRect(0, 0, w, 14, bar);
   s.setTextColor(cyan, bar);
-  s.drawString("MICROTERMINAL", 4, 3);
+  s.drawString("10005", 4, 3);
   s.setTextColor(amber, bar);
   s.drawRightString("DEMO / OFFLINE", w - 4, 3);
   s.setTextColor(muted, TFT_BLACK);
@@ -124,7 +124,7 @@ void setup() {
   auto cfg = M5.config();
   M5Cardputer.begin(cfg, true);
   M5Cardputer.Display.setBrightness(80);
-  Serial.printf("MicroTerminal %s / OFFLINE DEMO\n", VERSION);
+  Serial.printf("10005 Embedded %s / OFFLINE DEMO\n", VERSION);
   configureDisplay();
   draw();
 }

@@ -1,4 +1,6 @@
-# Architecture
+# 10005 — Architecture
+
+One product, multiple clients, shared data infrastructure. Terminal and Embedded are presentation clients; Data and API are proposed service layers. Keep service credentials off distributed firmware. Do not publish or redistribute licensed data until rights and terms have been verified. The initial offline build is independent of all remote services.
 
 ## Review of the original Prototype
 
@@ -14,4 +16,4 @@ Risks: embedded feed key; TLS certificate verification bypass; synchronous HTTP 
 4. **v0.4** — dashboard integration and documented device protocol. Web Serial requires a supported browser and suitable top-level secure context; no assumption that preview iframes permit it.
 5. Versioned builds and releases only after real-device validation.
 
-No shared runtime dependency on Wireless Expander. Keep the working BitPirate image recoverable before flashing MicroTerminal.
+No shared runtime dependency on Wireless Expander. Keep the working BitPirate image recoverable before flashing 10005 Embedded.

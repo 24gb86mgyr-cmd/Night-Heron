@@ -1,6 +1,25 @@
-# MicroTerminal
+<div align="center">
 
-A pocket financial terminal for the M5Stack Cardputer ADV. Independent development project; not affiliated with Bloomberg.
+<img src="assets/10005.svg" alt="10005 — Financial intelligence" width="100%">
+
+# 10005
+
+**Markets. Economics. Intelligence.**
+
+[Embedded firmware](firmware/MicroTerminal/MicroTerminal.ino) · [Acceptance](docs/ACCEPTANCE.md) · [Architecture](docs/ARCHITECTURE.md)
+
+</div>
+
+10005 is an independent financial intelligence product in development. The Cardputer ADV is its first hardware reference client, not the entire product. No affiliation with Bloomberg or any exchange is claimed.
+
+| Component | Purpose | Status |
+| --- | --- | --- |
+| 10005 Terminal | Browser-based research and market interface | Planned |
+| 10005 Embedded | Cardputer ADV reference client | Offline firmware candidate |
+| 10005 Data | Acquisition, normalization, storage and provenance | Planned |
+| 10005 API | Controlled programmatic delivery | Planned |
+
+The existing repository name and sketch path are retained for compatibility. They are not the product name.
 
 ## Current baseline: v0.1.0-demo (uncompiled candidate)
 

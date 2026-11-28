@@ -5,7 +5,7 @@ Status: pending. Record the board, Arduino core, M5Cardputer/M5Unified/M5GFX ver
 | Check | Expected |
 | --- | --- |
 | Verify | No compiler or linker errors |
-| Boot | MicroTerminal title and DEMO / OFFLINE indicator |
+| Boot | 10005 title and DEMO / OFFLINE indicator |
 | Display | Landscape, readable header/columns/footer |
 | . and ; | Scroll down/up; bounded at first and last page |
 | / and , | Page down/up; no blank or invalid rows |
