@@ -1,0 +1,13 @@
+# Local credentials and generated artifacts
+secrets.h
+credentials.h
+.env
+.env.*
+*.local.*
+.pio/
+build/
+*.bin
+*.elf
+*.map
+*.log
+.DS_Store

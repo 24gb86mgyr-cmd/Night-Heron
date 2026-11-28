@@ -1,2 +1,32 @@
-# M5_Bloomberg_Terminal
-M5_Bloomberg_Terminal
+# MicroTerminal
+
+A pocket financial terminal for the M5Stack Cardputer ADV. Independent development project; not affiliated with Bloomberg.
+
+## Current baseline: v0.1.0-demo (uncompiled candidate)
+
+The first milestone isolates display, keyboard and watchlist navigation from all network services. Quotes are fixed illustrative values, explicitly labeled DEMO / OFFLINE. They are not current prices or investment signals.
+
+- 12 sample rows; bounded scrolling, page navigation and refresh.
+- Landscape display detection and orientation toggle.
+- Off-screen rendering with direct-draw fallback.
+- USB serial diagnostics at 115200 baud (when USB CDC is available).
+- No Wi-Fi, credentials, live market calls, Base44 or ArduinoJson dependencies.
+
+[Arduino sketch](firmware/MicroTerminal/MicroTerminal.ino) · [Hardware acceptance](docs/ACCEPTANCE.md) · [Architecture and next steps](docs/ARCHITECTURE.md)
+
+## Build
+
+1. Preserve the working BitPirate / Wireless Expander source and flashable binary before replacing firmware on the Cardputer. Do not flash if you cannot restore it.
+2. Install the M5Stack board package in Arduino IDE and select **M5Cardputer**. Install an ADV-compatible M5Cardputer library and its declared dependencies (M5Unified, M5GFX). See the [official Arduino guide](https://docs.m5stack.com/en/arduino/m5cardputer/program) and [library](https://github.com/m5stack/M5Cardputer).
+3. Clone this private repository locally, open firmware/MicroTerminal/MicroTerminal.ino and Verify. Record the actual installed core/library versions and flash settings.
+4. Upload only to the Cardputer, using its verified download-mode serial port. Disconnect the ESP32-C5 from the computer first. Follow the official board instructions. Restore the prior firmware if acceptance fails.
+
+No binary is supplied and this candidate has not yet been cross-compiled or tested on a physical Cardputer.
+
+## Original prototype
+
+The historical Prototype file remains in the private repo for reference, but it is not the baseline. It contains an embedded feed access credential and disables TLS verification. Treat the credential as exposed: revoke/rotate it before reuse, do not copy it into new code, and keep the repository private. Rotation and history cleanup are owner-managed follow-up actions.
+
+## License
+
+MIT. See LICENSE.
