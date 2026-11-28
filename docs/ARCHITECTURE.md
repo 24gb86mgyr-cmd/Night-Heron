@@ -17,3 +17,7 @@ Risks: embedded feed key; TLS certificate verification bypass; synchronous HTTP 
 5. Versioned builds and releases only after real-device validation.
 
 No shared runtime dependency on Wireless Expander. Keep the working BitPirate image recoverable before flashing 10005 Embedded.
+
+## v0.1.1 implementation boundary
+
+TerminalCore.h contains portable command parsing, bounded input, row clamping and an offline quote provider. The sketch owns the M5 display and keyboard adapters. USB serial provides a small diagnostic/data export surface for later dashboard development. No networking or radio experiments in this build. Keep private.

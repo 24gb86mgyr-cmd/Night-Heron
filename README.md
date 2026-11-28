@@ -21,11 +21,14 @@
 
 The existing repository name and sketch path are retained for compatibility. They are not the product name.
 
-## Current baseline: v0.1.0-demo (uncompiled candidate)
+## Current baseline: v0.1.1-demo (uncompiled candidate)
 
 The first milestone isolates display, keyboard and watchlist navigation from all network services. Quotes are fixed illustrative values, explicitly labeled DEMO / OFFLINE. They are not current prices or investment signals.
 
 - 12 sample rows; bounded scrolling, page navigation and refresh.
+- Amber financial terminal theme, market and about views.
+- Bounded case-insensitive USB command interface and framed demo tape export.
+- Portable data-provider fixture and parser tests; see [build gate](docs/BUILD.md) and [serial protocol](docs/SERIAL.md).
 - Landscape display detection and orientation toggle.
 - Off-screen rendering with direct-draw fallback.
 - USB serial diagnostics at 115200 baud (when USB CDC is available).
@@ -41,6 +44,10 @@ The first milestone isolates display, keyboard and watchlist navigation from all
 4. Upload only to the Cardputer, using its verified download-mode serial port. Disconnect the ESP32-C5 from the computer first. Follow the official board instructions. Restore the prior firmware if acceptance fails.
 
 No binary is supplied and this candidate has not yet been cross-compiled or tested on a physical Cardputer.
+
+## Privacy
+
+10005 remains a private development project. No public distribution or release is authorized at this stage.
 
 ## Original prototype
 
