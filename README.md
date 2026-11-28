@@ -14,12 +14,16 @@
 
 | Component | Purpose | Status |
 | --- | --- | --- |
-| 10005 Terminal | Browser-based research and market interface | Planned |
+| 10005 Terminal | Browser-based research and market interface | Private offline web candidate |
 | 10005 Embedded | Cardputer ADV reference client | Offline firmware candidate |
 | 10005 Data | Acquisition, normalization, storage and provenance | Planned |
 | 10005 API | Controlled programmatic delivery | Planned |
 
 The existing repository name and sketch path are retained for compatibility. They are not the product name.
+
+## Local web terminal
+
+Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory web` from the repository root and open http://127.0.0.1:8000. See [local preview and acceptance](docs/WEB.md). The website uses demo data only and includes an opt-in USB serial interface. No public deployment.
 
 ## Current baseline: v0.1.1-demo (uncompiled candidate)
 
