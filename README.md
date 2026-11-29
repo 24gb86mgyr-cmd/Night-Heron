@@ -49,6 +49,10 @@ The first milestone isolates display, keyboard and watchlist navigation from all
 
 No binary is supplied and this candidate has not yet been cross-compiled or tested on a physical Cardputer.
 
+## Research foundation
+
+[The Moat Portfolio — 2026-11-29 research snapshot](research/moat/2026-11-29/README.md) documents the proposed five-factor franchise-quality methodology, original historical GS scenario and separate proposed JPM scenario. The structured snapshot is research-only, not live market data or an implemented scoring engine. The original PDF remains to be archived separately.
+
 ## Privacy
 
 10005 remains a private development project. No public distribution or release is authorized at this stage.

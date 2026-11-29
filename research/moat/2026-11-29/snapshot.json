@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "record_type": "historical_research_snapshot",
+  "research_date": "2026-11-29",
+  "source": {
+    "filename": "Moat_Portfolio_Investment_Thesis(1).pdf",
+    "sha256": "9478b68cf0ac9e68af6060e8ff2cb97384948384ac22f9f09b32b997d3387b86",
+    "bytes": 124982,
+    "pages": 6,
+    "original_pdf_committed": false,
+    "backtest_source_as_reported": "PortfoliosLab capture 2026-11-11, pp. 3–6, 15–16",
+    "underlying_backtest_independently_verified": false
+  },
+  "framework": {
+    "scale": {
+      "min": 1,
+      "max": 5
+    },
+    "criteria": [
+      {
+        "id": "moat_durability",
+        "weight": 0.3
+      },
+      {
+        "id": "pricing_power",
+        "weight": 0.2
+      },
+      {
+        "id": "returns_on_capital",
+        "weight": 0.2
+      },
+      {
+        "id": "reinvestment_runway",
+        "weight": 0.15
+      },
+      {
+        "id": "financial_resilience",
+        "weight": 0.15
+      }
+    ],
+    "criterion_scores_available": false,
+    "valuation_included": false
+  },
+  "original_scenario": {
+    "id": "original_gs",
+    "weighting": "equal",
+    "rebalancing": "quarterly",
+    "holdings": [
+      {
+        "rank": 1,
+        "ticker": "MSFT",
+        "group": "Durable",
+        "dominant_moat": "Enterprise switching costs",
+        "reported_weighted_score": 4.93
+      },
+      {
+        "rank": 2,
+        "ticker": "KO",
+        "group": "Durable",
+        "dominant_moat": "Brand and distribution",
+        "reported_weighted_score": 4.63
+      },
+      {
+        "rank": 3,
+        "ticker": "AAPL",
+        "group": "Durable",
+        "dominant_moat": "Integrated ecosystem",
+        "reported_weighted_score": 4.6
+      },
+      {
+        "rank": 4,
+        "ticker": "GOOGL",
+        "group": "Durable",
+        "dominant_moat": "Search and advertising scale",
+        "reported_weighted_score": 4.58
+      },
+      {
+        "rank": 5,
+        "ticker": "BRK.B",
+        "group": "Durable",
+        "dominant_moat": "Float and capital allocation",
+        "reported_weighted_score": 4.5
+      },
+      {
+        "rank": 6,
+        "ticker": "NVDA",
+        "group": "Specialized",
+        "dominant_moat": "CUDA and platform effects",
+        "reported_weighted_score": 4.43
+      },
+      {
+        "rank": 7,
+        "ticker": "HWM",
+        "group": "Specialized",
+        "dominant_moat": "Aerospace qualifications",
+        "reported_weighted_score": 4.33
+      },
+      {
+        "rank": 8,
+        "ticker": "AMZN",
+        "group": "Specialized",
+        "dominant_moat": "Logistics and cloud scale",
+        "reported_weighted_score": 4.3
+      },
+      {
+        "rank": 9,
+        "ticker": "ATEYY",
+        "group": "Specialized",
+        "dominant_moat": "Chip-test qualifications",
+        "reported_weighted_score": 4.25
+      },
+      {
+        "rank": 10,
+        "ticker": "LLY",
+        "group": "Specialized",
+        "dominant_moat": "Drug innovation and IP",
+        "reported_weighted_score": 4.18
+      },
+      {
+        "rank": 11,
+        "ticker": "MATX",
+        "group": "Cyclical",
+        "dominant_moat": "Jones Act and route network",
+        "reported_weighted_score": 3.65
+      },
+      {
+        "rank": 12,
+        "ticker": "GS",
+        "group": "Cyclical",
+        "dominant_moat": "Institutional relationships",
+        "reported_weighted_score": 3.58
+      },
+      {
+        "rank": 13,
+        "ticker": "MPC",
+        "group": "Cyclical",
+        "dominant_moat": "Integrated refining footprint",
+        "reported_weighted_score": 3.48
+      },
+      {
+        "rank": 14,
+        "ticker": "VLO",
+        "group": "Cyclical",
+        "dominant_moat": "Complex refinery economics",
+        "reported_weighted_score": 3.33
+      },
+      {
+        "rank": 15,
+        "ticker": "MU",
+        "group": "Cyclical",
+        "dominant_moat": "Advanced memory manufacturing",
+        "reported_weighted_score": 3.3
+      }
+    ],
+    "reported_backtest": {
+      "capture_date": "2026-11-11",
+      "horizon_years": 10,
+      "portfolio_cagr_pct": 35.06,
+      "sp500_total_return_cagr_pct": 15.12,
+      "maximum_drawdown_pct": -36.23,
+      "dividends_included": true
+    },
+    "reported_trailing_year_volatility_contribution": {
+      "tickers": [
+        "MU",
+        "ATEYY"
+      ],
+      "combined_pct": 55.2
+    }
+  },
+  "proposed_scenario": {
+    "id": "proposed_jpm",
+    "base": "original_gs",
+    "remove": "GS",
+    "add": "JPM",
+    "reported_replacement_score": 4.33,
+    "dominant_moat": "Scale deposits, corporate payments infrastructure and diversified banking operations",
+    "status": "proposal_only",
+    "backtest": null
+  },
+  "limitations": [
+    "Qualitative scores as reported, not independent ratings or current market signals.",
+    "Individual factor ratings and underlying calculation evidence absent; aggregate scores cannot be independently reconstructed from this PDF.",
+    "Exact backtest dates, data series, fees, tax and transaction cost assumptions are not supplied here.",
+    "Do not treat historical returns as forecasts or apply original backtest metrics to the proposed scenario.",
+    "Research scenarios do not represent verified account positions."
+  ]
+}
