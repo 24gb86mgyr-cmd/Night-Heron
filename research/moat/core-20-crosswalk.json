@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "universeId": "core-20",
+  "universePath": "config/core-20.json",
+  "researchSnapshot": "research/moat/2026-11-29/snapshot.json",
+  "researchDate": "2026-11-29",
+  "scoreType": "qualitative historical franchise quality, not valuation or live recommendation",
+  "framework": {
+    "scale": {
+      "min": 1,
+      "max": 5
+    },
+    "criteria": [
+      {
+        "id": "moat_durability",
+        "weight": 0.3
+      },
+      {
+        "id": "pricing_power",
+        "weight": 0.2
+      },
+      {
+        "id": "returns_on_capital",
+        "weight": 0.2
+      },
+      {
+        "id": "reinvestment_runway",
+        "weight": 0.15
+      },
+      {
+        "id": "financial_resilience",
+        "weight": 0.15
+      }
+    ],
+    "criterion_scores_available": false,
+    "valuation_included": false
+  },
+  "entries": [
+    {
+      "symbol": "MSFT",
+      "status": "historical_original_score",
+      "score": 4.93,
+      "dominantMoat": "Enterprise switching costs",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "AAPL",
+      "status": "historical_original_score",
+      "score": 4.6,
+      "dominantMoat": "Integrated ecosystem",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "GOOGL",
+      "status": "historical_original_score",
+      "score": 4.58,
+      "dominantMoat": "Search and advertising scale",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "KO",
+      "status": "historical_original_score",
+      "score": 4.63,
+      "dominantMoat": "Brand and distribution",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "LLY",
+      "status": "historical_original_score",
+      "score": 4.18,
+      "dominantMoat": "Drug innovation and IP",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "AMZN",
+      "status": "historical_original_score",
+      "score": 4.3,
+      "dominantMoat": "Logistics and cloud scale",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "OROVY",
+      "status": "not_scored_in_source",
+      "score": null,
+      "dominantMoat": null,
+      "sourcePage": null
+    },
+    {
+      "symbol": "HWM",
+      "status": "historical_original_score",
+      "score": 4.33,
+      "dominantMoat": "Aerospace qualifications",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "MEDP",
+      "status": "not_scored_in_source",
+      "score": null,
+      "dominantMoat": null,
+      "sourcePage": null
+    },
+    {
+      "symbol": "JPM",
+      "status": "historical_proposed_score",
+      "score": 4.33,
+      "dominantMoat": "Scale deposits, corporate payments infrastructure and diversified banking operations",
+      "sourcePage": 6
+    },
+    {
+      "symbol": "BRK.B",
+      "status": "historical_original_score",
+      "score": 4.5,
+      "dominantMoat": "Float and capital allocation",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "CSX",
+      "status": "not_scored_in_source",
+      "score": null,
+      "dominantMoat": null,
+      "sourcePage": null
+    },
+    {
+      "symbol": "MATX",
+      "status": "historical_original_score",
+      "score": 3.65,
+      "dominantMoat": "Jones Act and route network",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "VLO",
+      "status": "historical_original_score",
+      "score": 3.33,
+      "dominantMoat": "Complex refinery economics",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "MPC",
+      "status": "historical_original_score",
+      "score": 3.48,
+      "dominantMoat": "Integrated refining footprint",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "GS",
+      "status": "historical_original_score",
+      "score": 3.58,
+      "dominantMoat": "Institutional relationships",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "ATEYY",
+      "status": "historical_original_score",
+      "score": 4.25,
+      "dominantMoat": "Chip-test qualifications",
+      "sourcePage": 4
+    },
+    {
+      "symbol": "SPCX",
+      "status": "not_scored_in_source",
+      "score": null,
+      "dominantMoat": null,
+      "sourcePage": null
+    },
+    {
+      "symbol": "APH",
+      "status": "not_scored_in_source",
+      "score": null,
+      "dominantMoat": null,
+      "sourcePage": null
+    },
+    {
+      "symbol": "NVDA",
+      "status": "historical_original_score",
+      "score": 4.43,
+      "dominantMoat": "CUDA and platform effects",
+      "sourcePage": 4
+    }
+  ],
+  "originalOnlySymbols": [
+    "MU"
+  ],
+  "universeBacktest": null,
+  "notes": [
+    "Original GS and proposed JPM scenarios remain separate historical research records.",
+    "Core 20 is a configurable monitoring universe; no allocation weights are inferred.",
+    "Null scores indicate not scored in source; do not fabricate factor ratings or apply historical performance to Core 20."
+  ]
+}
