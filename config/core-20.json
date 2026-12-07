@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "id": "core-20",
+  "name": "Core 20",
+  "entries": [
+    {
+      "symbol": "MSFT",
+      "name": "Microsoft",
+      "quoteSymbols": {
+        "yahoo": "MSFT"
+      }
+    },
+    {
+      "symbol": "AAPL",
+      "name": "Apple",
+      "quoteSymbols": {
+        "yahoo": "AAPL"
+      }
+    },
+    {
+      "symbol": "GOOGL",
+      "name": "Alphabet Class A",
+      "quoteSymbols": {
+        "yahoo": "GOOGL"
+      }
+    },
+    {
+      "symbol": "KO",
+      "name": "Coca-Cola",
+      "quoteSymbols": {
+        "yahoo": "KO"
+      }
+    },
+    {
+      "symbol": "LLY",
+      "name": "Eli Lilly",
+      "quoteSymbols": {
+        "yahoo": "LLY"
+      }
+    },
+    {
+      "symbol": "AMZN",
+      "name": "Amazon",
+      "quoteSymbols": {
+        "yahoo": "AMZN"
+      }
+    },
+    {
+      "symbol": "OROVY",
+      "name": "Orient Overseas International ADR",
+      "quoteSymbols": {
+        "yahoo": "OROVY"
+      }
+    },
+    {
+      "symbol": "HWM",
+      "name": "Howmet Aerospace",
+      "quoteSymbols": {
+        "yahoo": "HWM"
+      }
+    },
+    {
+      "symbol": "MEDP",
+      "name": "Medpace",
+      "quoteSymbols": {
+        "yahoo": "MEDP"
+      }
+    },
+    {
+      "symbol": "JPM",
+      "name": "JPMorgan Chase",
+      "quoteSymbols": {
+        "yahoo": "JPM"
+      }
+    },
+    {
+      "symbol": "BRK.B",
+      "name": "Berkshire Hathaway Class B",
+      "quoteSymbols": {
+        "yahoo": "BRK-B"
+      }
+    },
+    {
+      "symbol": "CSX",
+      "name": "CSX",
+      "quoteSymbols": {
+        "yahoo": "CSX"
+      }
+    },
+    {
+      "symbol": "MATX",
+      "name": "Matson",
+      "quoteSymbols": {
+        "yahoo": "MATX"
+      }
+    },
+    {
+      "symbol": "VLO",
+      "name": "Valero Energy",
+      "quoteSymbols": {
+        "yahoo": "VLO"
+      }
+    },
+    {
+      "symbol": "MPC",
+      "name": "Marathon Petroleum",
+      "quoteSymbols": {
+        "yahoo": "MPC"
+      }
+    },
+    {
+      "symbol": "GS",
+      "name": "Goldman Sachs",
+      "quoteSymbols": {
+        "yahoo": "GS"
+      }
+    },
+    {
+      "symbol": "ATEYY",
+      "name": "Advantest ADR",
+      "quoteSymbols": {
+        "yahoo": "ATEYY"
+      }
+    },
+    {
+      "symbol": "SPCX",
+      "name": "SpaceX Class A",
+      "quoteSymbols": {
+        "yahoo": "SPCX"
+      }
+    },
+    {
+      "symbol": "APH",
+      "name": "Amphenol Class A",
+      "quoteSymbols": {
+        "yahoo": "APH"
+      }
+    },
+    {
+      "symbol": "NVDA",
+      "name": "NVIDIA",
+      "quoteSymbols": {
+        "yahoo": "NVDA"
+      }
+    }
+  ]
+}
