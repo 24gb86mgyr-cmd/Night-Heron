@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Night Heron | Firmware</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui;background:#100c17;color:#ede7f5}body{max-width:740px;margin:48px auto;padding:0 20px}header{border-bottom:1px solid #352a46;margin-bottom:24px;padding-bottom:18px}small,p,label{color:#b5a6c4}section{border:1px solid #352a46;background:#191423;border-radius:10px;padding:20px;margin:16px 0}button{background:#b770ff;color:#100c17;border:0;border-radius:6px;font-weight:700;padding:14px 20px;width:100%;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}input{display:block;margin:12px 0;max-width:100%}pre{background:#09070e;padding:16px;min-height:130px;max-height:320px;overflow:auto;white-space:pre-wrap;font:12px monospace;color:#b5a6c4}progress{width:100%;accent-color:#b770ff}a{color:#c693ff}h1{margin:5px 0}strong{color:#d6b2ff}
+</style></head><body>
+<header><small>NIGHT HERON / ADV</small><h1>Firmware</h1><p>R02.4 · verified application update · ESP32-S3 only</p></header>
+<section><strong>01 / Select local release</strong><p>Choose the original R02.4 application binary from the successful December 7 build. Its recorded SHA-256 is required. No upload to a server.</p><input type="file" id="app" accept=".bin"><p id="fileStatus">No file selected.</p></section>
+<section><strong>02 / Device</strong><p>Disconnect C5 and close other serial tabs. Hold G0 while connecting USB if normal connection fails. Use Chrome or Edge in a top-level tab.</p><button id="flash" disabled>CONNECT &amp; FLASH</button><p id="state" role="status">Preparing installer…</p><progress id="progress" max="100" value="0"></progress></section>
+<section><strong>03 / Console</strong><pre id="log" aria-live="polite"></pre><p>Existing launcher layouts are refused. First-time standalone migration requires the local recovery installer with a verified full-flash backup. This page never erases the entire flash or writes a partition table.</p></section>
+<script type="module">
+const $=id=>document.getElementById(id);
+const known={app:'80402e204857ed341473953cf5a40fccc92d8c2ace7f2700d72d1955dda0f1ab',part:'1b3c270cd085273aa710c0542405906d2908eebee331cb012a1ddf2dc79fac71',boot:'11e0d446204ff66d7fa903f50b3db73d07ac4b504832e2a7435f2d55b6d3d588'};
+const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+const log=s=>{const el=$('log');el.textContent+=String(s)+'\n';el.scrollTop=el.scrollHeight;};
+let lib, data, busy=false, generation=0;
+function update(){ $('flash').disabled=busy||!lib||!data; $('app').disabled=busy; }
+$('app').addEventListener('change',async()=>{const g=++generation;data=null;update();try{const f=$('app').files[0];if(!f)throw Error('No file selected');if(f.size!==1746016)throw Error('Unexpected R02.4 binary size');const a=new Uint8Array(await f.arrayBuffer());if(await sha(a)!==known.app)throw Error('Release checksum mismatch');if(g!==generation)return;data=a;$('fileStatus').textContent='R02.4 SHA-256 matches original build.';}catch(e){if(g===generation)$('fileStatus').textContent=e.message;}update();});
+$('flash').addEventListener('click',async()=>{
+ if(busy||!data||!lib)return;busy=true;update();let transport,verified=false,writing=false;const a=data;
+ $('progress').value=0;$('log').textContent='';$('state').textContent='Choose USB serial port';
+ try{
+  const port=await navigator.serial.requestPort();
+  transport=new lib.Transport(port,false);
+  const loader=new lib.ESPLoader({transport,baudrate:115200,terminal:{clean(){},writeLine:log,write:log}});
+  $('state').textContent='Connecting to bootloader';
+  const chip=await loader.main();
+  if(!/^ESP32-S3(?:\b|$)/i.test(chip))throw Error('Rejected target: '+chip);
+  log('Detected '+chip);
+  $('state').textContent='Checking installed layout';
+  const part=await loader.readFlash(0x8000,3072);
+  if(await sha(part)!==known.part)throw Error('Partition layout differs. Use local standalone migration; no flash written.');
+  const boot=await loader.readFlash(0,19984);
+  if(await sha(boot)!==known.boot)throw Error('Bootloader differs. Use local standalone migration; no flash written.');
+  if(!confirm('Install verified R02.4 on this ESP32-S3? Only the application region will be overwritten. Ensure you have a recovery backup.'))throw Error('Cancelled before write');
+  writing=true;$('state').textContent='Writing application — do not disconnect';
+  await loader.writeFlash({fileArray:[{data:a,address:0x10000}],flashSize:'keep',flashMode:'keep',flashFreq:'keep',eraseAll:false,compress:true,reportProgress:(_i,w,t)=>{$('progress').value=t?100*w/t:0;}});
+  $('state').textContent='Verifying application readback';
+  const check=await loader.readFlash(0x10000,a.length);
+  if(await sha(check)!==known.app)throw Error('Readback mismatch');
+  verified=true;$('progress').value=100;log('SHA-256 readback verified.');
+  try{await loader.after('hard_reset');}catch(e){log('Reset failed: '+e.message+'. Reboot manually.');}
+  $('state').textContent='Flash verified. Confirm normal boot on the device.';
+ }catch(e){log(e.message||String(e));$('state').textContent=writing?'Write or verification failed — recover using local installer.':'Stopped before application write. Check console and G0 mode.';}
+ finally{try{if(transport)await transport.disconnect();}catch(e){log('Disconnect error: '+e.message+'; close this tab before retry.');}busy=false;update();}
+});
+try{if(!isSecureContext||!navigator.serial||window.top!==window.self)throw Error('Open directly in Chrome/Edge over HTTPS or localhost.');lib=await import('https://unpkg.com/esptool-js@0.7.1/bundle.js');$('state').textContent='Ready. Select the local R02.4 binary.';}catch(e){$('state').textContent=e.message;log(e.message);}update();
+</script></body></html>
