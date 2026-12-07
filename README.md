@@ -1,14 +1,19 @@
-<div align="center">
+# Night Heron
 
-<img src="assets/10005.svg" alt="10005 — Financial intelligence" width="100%">
+**Markets · Economics · Intelligence · Hardware Lab**
 
-# 10005
+Night Heron is the unified identity for the independent Cardputer ADV / ESP32-C5 terminal and its web lab. [Micro Ticker Flow](https://micro-ticker-flow.base44.app/) is the visual and workflow reference.
 
-**Markets. Economics. Intelligence.**
+## Current development target
 
-[Embedded firmware](firmware/MicroTerminal/MicroTerminal.ino) · [Acceptance](docs/ACCEPTANCE.md) · [Architecture](docs/ARCHITECTURE.md)
+- Firmware: Unified R02.4, ultraviolet / institutional noir visual refresh. Native tests and ESP32-S3 compilation passed on the owner's Mac on 2026-12-07; physical acceptance remains pending.
+- Local web lab: 0.11.6 source baseline; full Base44 source merger is not yet complete.
+- ESP32-C5: preserve existing bridge firmware; do not erase or flash it as part of S3 migration.
+- Standalone installation: existing launcher partition layout is incompatible. Back up the entire S3 flash before replacing bootloader, partition table and app. No application-only write at 0x10000 into the old layout.
 
-</div>
+The R02.4 source archive and migration scripts are not yet committed to this repository. The historical source below remains available until the import is completed. Do not treat the old sketch as R02.4.
+
+## Historical baseline (10005 / MicroTerminal)
 
 10005 is an independent financial intelligence product in development. The Cardputer ADV is its first hardware reference client, not the entire product. No affiliation with Bloomberg or any exchange is claimed.
 
@@ -25,7 +30,7 @@ The existing repository name and sketch path are retained for compatibility. The
 
 Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory web` from the repository root and open http://127.0.0.1:8000. See [local preview and acceptance](docs/WEB.md). The website uses demo data only and includes an opt-in USB serial interface. No public deployment.
 
-## Current baseline: v0.1.1-demo (uncompiled candidate)
+## Historical baseline: v0.1.1-demo (uncompiled candidate)
 
 The first milestone isolates display, keyboard and watchlist navigation from all network services. Quotes are fixed illustrative values, explicitly labeled DEMO / OFFLINE. They are not current prices or investment signals.
 
