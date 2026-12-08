@@ -1,0 +1,45 @@
+{
+  "release": "R02.8.1",
+  "name": "4CAST stage 1",
+  "baseline": "R02.8 candidate; R02.7 known-good rollback",
+  "archive": {
+    "name": "NightHeron-ADV-Unified-R02.8.1-4CAST.zip",
+    "sha256": "20c62512be8528cc5e61674a741501358fcc6fc6e9ca10524f496fb58580994c"
+  },
+  "web": {
+    "file": "lab/4cast.html",
+    "sha256": "573abf9cf46df118135f27886c4be4b26625892c9d49367b3c4478eb85e2765c",
+    "status": "offline fixture tested; live browser and Base44 deployment pending",
+    "sources": [
+      "Open-Meteo model estimates",
+      "NWS alerts",
+      "NOAA MRMS composite radar",
+      "Esri World Imagery"
+    ]
+  },
+  "firmware": {
+    "commands": [
+      "4CAST",
+      "4C",
+      "4CAST <5-digit US ZIP>"
+    ],
+    "defaultZip": "02129",
+    "transport": "existing bounded asynchronous framed C5 request",
+    "status": "native tests passed; target build, C5 live route, and hardware acceptance pending"
+  },
+  "validation": {
+    "nativeSuites": 16,
+    "webFixture": "PASS",
+    "archive": "PASS",
+    "sourceChecksums": "PASS",
+    "installerSyntax": "PASS",
+    "baselineArtNavigationPowerRadioPartition": "unchanged"
+  },
+  "deferred": [
+    "radar animation in app (official link provided)",
+    "SWPC",
+    "NOAA weather radio",
+    "Base44 live deployment"
+  ],
+  "publication": "manifest committed; full ZIP/source and optional target binary upload via bundled push-to-github.command"
+}
