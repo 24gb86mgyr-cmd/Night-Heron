@@ -1,0 +1,51 @@
+{
+  "release": "R02.8",
+  "name": "Refinement",
+  "status": "source candidate; target build and hardware acceptance pending",
+  "baseline": "R02.7 Standalone",
+  "excluded": [
+    "R02.7.1 startup regression",
+    "R02.7.2 unvalidated capture integration"
+  ],
+  "archive": {
+    "name": "NightHeron-ADV-Unified-R02.8-Refinement.zip",
+    "bytes": 159795,
+    "sha256": "d46f922ae9954281b00d954b5d9256d318146bd7c5e3e410986b438decdc3e83"
+  },
+  "sourceManifestSha256": "b3dfa54d515dbb57a138482574e6bb1be7c98c390da6c0f1f5c37048806b9554",
+  "mainSha256": "9552c37963a2e5d1cf2ab3c74c97953970a7e867648afb14e811760f2b353926",
+  "bootArtSha256": "f9620e8bdcb641c1b647cc7832f7dc53845d0b91798a3022fafa2dae3212c900",
+  "validation": {
+    "nativeSuitesPassed": 15,
+    "archiveIntegrity": "PASS",
+    "sourceChecksums": "PASS",
+    "shellSyntax": "PASS",
+    "installerPythonSyntax": "PASS",
+    "originalDispatchLiterals": "all present",
+    "targetCompile": "NOT RUN",
+    "hardwareFlash": "NOT RUN",
+    "soak": "NOT RUN"
+  },
+  "features": [
+    "compact direct-render terminal and WEXP",
+    "persistent global user aliases",
+    "brightness scale and legacy preference migration",
+    "two-enter NFC",
+    "asynchronous local SSID discovery",
+    "C5 raw 2.4 and 5 GHz survey",
+    "relative ADC guard and RAM fault ring",
+    "optional UDP fault telemetry"
+  ],
+  "limitations": [
+    "SD SPI validation pending",
+    "C5 UDP receiver not established",
+    "merged scan results and per-mode aliases pending",
+    "physical key orientation unverified",
+    "no electrical certification"
+  ],
+  "publish": {
+    "manifest": "committed through connector",
+    "fullArchiveAndSource": "not uploaded through connector; bundled push-to-github.command handles exact source, archive and optional verified build binaries"
+  },
+  "rollback": "Known-good R02.7 application; fixed SHA-256 and unchanged layout required"
+}
