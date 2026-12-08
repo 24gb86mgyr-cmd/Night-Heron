@@ -1,0 +1,59 @@
+{
+  "release": "R02.7",
+  "name": "Ultraviolet Standalone",
+  "status": "user-validated stable baseline",
+  "sourceArchive": {
+    "filename": "NightHeron-ADV-Unified-R02.7-Standalone.zip",
+    "bytes": 1132323,
+    "sha256": "dfb010e9950d73666a5013d46f2830566c7781cfce23cd2d855d809ca2821238",
+    "validation": "ZIP integrity, source checksum manifest and 13 native suites passed on recovered source"
+  },
+  "installer": {
+    "filename": "Night-Heron-R027-Install.command",
+    "bytes": 10251,
+    "sha256": "c6e9c7d0e74d84ef6bf6b6348981bc9dae522c85786cccfe8b88335c78800e8c",
+    "validation": "Bash syntax passed; user reported successful deployment"
+  },
+  "macBuild": {
+    "directory": "releases/20261207-193336",
+    "status": "successful, user-supplied PlatformIO transcript",
+    "application": {
+      "filename": "NightHeron-ADV-Unified-R02.7-Standalone.bin",
+      "bytes": 1753152,
+      "sha256": "6e3d0bad3406681e02782c3c5679266143bbff3ec4375a76be2e2f2996bab9a3",
+      "offset": "0x10000"
+    },
+    "bootloader": {
+      "sha256": "11e0d446204ff66d7fa903f50b3db73d07ac4b504832e2a7435f2d55b6d3d588",
+      "offset": "0x0"
+    },
+    "partitions": {
+      "sha256": "1b3c270cd085273aa710c0542405906d2908eebee331cb012a1ddf2dc79fac71",
+      "offset": "0x8000"
+    }
+  },
+  "hardwareAcceptance": {
+    "source": "user report",
+    "standalone": "working",
+    "wexp": "working with preserved C5 commands including 2.4 GHz discovery",
+    "settings": "working",
+    "peripherals": "SX1262/GNSS and Grove ST NFC attached",
+    "voltageTelemetryMv": {
+      "min": 3180,
+      "max": 3202,
+      "span": 22
+    },
+    "limitations": "Observed telemetry, not exhaustive peak-load or hardware regression testing; full upstream Bit-Pirate driver parity not established."
+  },
+  "partition": {
+    "appOffset": "0x10000",
+    "appBytes": 4194304,
+    "flashBytes": 8388608
+  },
+  "repositoryImport": {
+    "sourceTarget": "firmware/R02.7",
+    "archiveTarget": "releases/R02.7",
+    "status": "record committed separately; source and binary upload not established by this record"
+  },
+  "policy": "Preserve stable source, successful installer and upstream attribution. Do not commit recovery flash dumps, credentials, or personal financial data. No C5 reflash or repartitioning."
+}
