@@ -1,0 +1,6 @@
+#include "../src/C5Frame.h"
+#include <cassert>
+#include <cstdio>
+using namespace NH;
+void feed(C5Frame& f,const char* s){while(*s)f.push(*s++);}
+int main(){C5Frame f;f.reset("12345678",true);feed(f,"BANNER\r\n@C5 BEGIN wrong\n@C5 BEGIN 12345678\r\nPONG FROM ESP32-C5\r\n@C5 END 12345678\n");assert(f.done&&!f.error&&f.pong);f.reset("12345678",true);feed(f,"@C5 BEGIN 12345678\nNO\n@C5 END 12345678\n");assert(!f.done&&f.error);f.reset("12345678",false);feed(f,"@C5 BEGIN 12345678\nINFO\n@C5 END deadbeef\n");assert(!f.done&&f.error);f.reset("12345678",false);feed(f,"@C5 BEGIN 12345678\npartial\n");assert(!f.done&&!f.error);f.reset("12345678",false);for(int i=0;i<513;i++)f.push('x');assert(f.error);f.reset("12345678",false);feed(f,"@C5 BEGIN 12345678\n");for(int i=0;i<5000;i++)feed(f,"abc\n");feed(f,"@C5 END 12345678\n");assert(f.done&&f.truncated&&f.used==C5Frame::OUT);f.reset("12345678",false);for(unsigned i=0;i<=C5Frame::LIMIT;i++)f.push('\n');assert(f.error);f.reset("12345678",false);f.push(0);assert(f.error);assert(allowedC5("PING")&&allowedC5("CAPS")&&allowedC5("COMMANDS")&&allowedC5("WIFI SCAN5")&&!allowedC5("WIFI SCAN5; RESET")&&!allowedC5("SCAN")&&!allowedC5("PING\nSTATUS")&&!allowedC5("MODE BRIDGE"));puts("C5 framing, IDs, PONG, size bounds, NUL and allowlist tests passed");}

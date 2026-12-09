@@ -1,0 +1,15 @@
+Night Heron R03.0 Sync source candidate / 2026-12-09
+PASS: 22 native C++ test executables (including new module/palette/survey codec test).
+PASS: generated shared contract consistency check.
+PASS: Node JavaScript syntax check.
+PASS: Chromium Playwright simulated serial integration (12 module views, dictionary,
+fragmented CLI4 identity and contract match, open current device module, POWER,
+remote C5 and merged S3/C5 snapshot collection, source attribution, unsupported
+command rejection, disconnect/stale status, mobile layout, legacy mismatch gating).
+PASS: original BootArt.h and CarouselArt.h unchanged from R02.9.
+PASS: existing 4CAST offline DOM/fetch fixtures.
+NOT RUN: ESP32-S3 target build; PlatformIO absent in runtime and installation failed.
+NOT RUN: physical flash, actual USB permission and transport, live RF and GNSS,
+weather provider verification, Base44 deployment or GitHub publication.
+Browser tests use synthetic serial responses injected into actual Lab source; they
+do not establish hardware or target compiler compatibility. No firmware binary.

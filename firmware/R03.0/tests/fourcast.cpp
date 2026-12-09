@@ -1,0 +1,5 @@
+#include "../src/FourCast.h"
+#include "../src/C5Frame.h"
+#include "../src/CommandDictionary.h"
+#include <cassert>
+int main(){using namespace NH;char b[128]{};assert(makeWeatherRequest("4CAST",b,sizeof b)&&!strcmp(b,"4CAST 02129"));assert(makeWeatherRequest("4CAST 90210",b,sizeof b));assert(!makeWeatherRequest("4CAST 1234",b,sizeof b));assert(!makeWeatherRequest("4CAST 123456",b,sizeof b));assert(!makeWeatherRequest("4CAST 1234A",b,sizeof b));assert(!makeWeatherRequest("4CAST 12345; RESET",b,sizeof b));assert(!makeWeatherRequest("4CAST 12345",b,8));assert(!allowedC5("4CAST 02129\nPING"));assert(allowedC5("4CAST 02129"));assert(!allowedC5("4CAST"));strcpy(b,"4c 02129");assert(expand(b,sizeof b)&&!strcmp(b,"4CAST 02129"));strcpy(b,"4c");assert(expand(b,sizeof b)&&!strcmp(b,"4CAST"));UserAliases u;assert(!u.set("4C","STATUS"));assert(u.set("WX","4CAST 02129"));strcpy(b,"WX");assert(u.resolve(b,sizeof b)&&!strcmp(b,"4CAST 02129"));puts("4CAST default ZIP, alias, exact allowlist, injection rejection, bounds passed");}

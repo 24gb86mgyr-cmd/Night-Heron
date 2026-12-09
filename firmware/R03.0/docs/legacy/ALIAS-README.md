@@ -1,0 +1,5 @@
+# Night Heron R02.5-Alias — build candidate
+
+Shared immutable aliases, case-insensitive, local keyboard and USB; read-only web uses the same parser before its allowlist. Fn+T opens/closes a shared console from any screen except active Wi-Fi credential entry. Esc returns to the originating screen. C resumes saved S3 Wi-Fi unless physical brownout acknowledgement or another active session is required. S reports local status; V firmware identity. WP/WS/WV and WEXP P/S/V access supported C5 diagnostics; WR polls result. No new remote operations added. D, D 2, D NFC, D NFC 2 paginate/search; A lists aliases. Existing hardware safety holds preserved.
+
+High contrast palette adjusted; WEXP command overlay uses green on black. Original logo unchanged. Full Settings editing, full WEXP standalone rewrite, Base44 cloud integration and C5 transport redesign are not included. Source candidate only. Run bash build-only.sh; do not run older installers on the output. A guarded application-only installer must be prepared after successful target build and verified layout/backup. Existing R02.4 remains recovery baseline.

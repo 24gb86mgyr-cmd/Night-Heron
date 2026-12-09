@@ -1,0 +1,12 @@
+#include "../src/Terminal.h"
+#include <cassert>
+#include <cstdio>
+using namespace NH;
+int main(){
+ for(const auto& entry:dictionary){if(!*entry.alias)continue;char b[128];snprintf(b,sizeof b,"%s",entry.alias);assert(expand(b,sizeof b));assert(!strcmp(b,entry.name));}
+ char b[128]="D NFC";assert(expand(b,sizeof b)&&!strcmp(b,"DICT NFC"));strcpy(b,"MAN MEMORY");assert(expand(b,sizeof b)&&!strcmp(b,"DICT MEMORY"));strcpy(b,"D");assert(!expand(b,2));
+ strcpy(b,"  wExP v ");assert(expand(b,sizeof b)&&!strcmp(b,"C5 VERSION"));strcpy(b,"c");assert(expand(b,sizeof b)&&!strcmp(b,"CONNECT"));strcpy(b,"s");assert(expand(b,sizeof b)&&!strcmp(b,"STATUS"));strcpy(b,"V");assert(expand(b,sizeof b)&&!strcmp(b,"VERSION"));strcpy(b,"wr 2");assert(expand(b,sizeof b)&&!strcmp(b,"C5 RESULT 2"));strcpy(b,"d nfc 2");assert(expand(b,sizeof b)&&!strcmp(b,"DICT NFC 2"));char term[128];unsigned page=0;assert(dictionaryQuery(b+5,term,sizeof term,page)&&page==2&&!strcmp(term,"NFC"));assert(dictionaryQuery("2",term,sizeof term,page)&&page==2&&!*term);assert(!dictionaryQuery("0",term,sizeof term,page));for(const auto& x:dictionary)for(const auto& y:dictionary)if(&x!=&y&&*x.alias&&*y.alias)assert(strcmp(x.alias,y.alias));
+ Scrollback r;r.append("a\r\nb\n\n");assert(r.count==3&&!strcmp(r.at(0),"a")&&!strcmp(r.at(1),"b")&&!strcmp(r.at(2),""));r.clear();for(int i=0;i<150;i++){char x[20];snprintf(x,sizeof x,"%d",i);r.append(x);}assert(r.count==96&&!strcmp(r.at(0),"54")&&!strcmp(r.at(95),"149"));r.older();assert(r.offset==1&&r.start()==82);for(int i=0;i<100;i++)r.older();assert(r.offset==83&&r.start()==0);r.newer();assert(r.offset==82);r.append("latest");assert(r.offset==83&&!strcmp(r.at(95),"latest"));r.clear();char longline[80];memset(longline,'X',79);longline[79]=0;r.append(longline);assert(r.count==3&&strlen(r.at(0))==37&&strlen(r.at(2))==5);
+ KeyboardLine k;for(char c: "PING")if(c)k.add(c);k.remember();assert(k.count==1&&!k.n);k.load("draft");k.previous();assert(!strcmp(k.draft,"PING"));k.next();assert(!strcmp(k.draft,"draft"));k.reset();for(int i=0;i<20;i++){char x[20];snprintf(x,sizeof x,"CMD %d",i);k.load(x);k.remember();}assert(k.count==12&&!strcmp(k.commands[0],"CMD 8"));k.previous();assert(!strcmp(k.draft,"CMD 19"));k.del();assert(!strcmp(k.draft,"CMD 1"));k.reset();for(int i=0;i<150;i++)k.add('x');assert(k.n==127&&k.draft[127]==0);k.clear();assert(k.count==0&&!k.n);
+ puts("Alias, dictionary expansion, bounded scrollback and history assertions passed");
+}
