@@ -1,0 +1,199 @@
+{
+  "schema": "NH-LAB-1",
+  "firmware": "R03.0-SYNC",
+  "protocol": "CLI4",
+  "display": [
+    240,
+    135
+  ],
+  "palette": {
+    "bg": "#07060a",
+    "panel": "#100d17",
+    "panel2": "#15101e",
+    "line": "#332442",
+    "uv": "#c28aff",
+    "green": "#9bff5c",
+    "amber": "#ffb35e",
+    "cyan": "#72dcff",
+    "text": "#ece7f3",
+    "muted": "#a99db8",
+    "dim": "#746880",
+    "active": "#241236",
+    "danger": "#ff7092"
+  },
+  "modules": [
+    [
+      "terminal",
+      "TERMINAL",
+      "Command line & shared protocol",
+      "Execute verified diagnostic commands; search the firmware dictionary.",
+      [
+        "PING",
+        "VERSION",
+        "STATUS",
+        "HELP"
+      ]
+    ],
+    [
+      "wexp",
+      "WEXP",
+      "C5 wireless coprocessor",
+      "TCP bridge health, framed responses and remote diagnostics.",
+      [
+        "C5 INFO",
+        "C5 PING",
+        "C5 STATUS",
+        "C5 VERSION",
+        "C5 MEMORY",
+        "C5 CHANNEL",
+        "C5 NETINFO",
+        "C5 BRIDGE STATUS",
+        "C5 COMMANDS",
+        "C5 RESULT",
+        "C5 CANCEL"
+      ]
+    ],
+    [
+      "nfc",
+      "NFC",
+      "Near-field instrument",
+      "Read-only tag sessions; complete physical authorization on the device if requested.",
+      [
+        "NFC INFO",
+        "NFC STATUS",
+        "NFC SCAN",
+        "NFC NDEF",
+        "NFC CANCEL"
+      ]
+    ],
+    [
+      "radio",
+      "RADIO",
+      "LoRa & satellite positioning",
+      "Receive diagnostics and GNSS acquisition. One field session at a time.",
+      [
+        "LORA STATUS",
+        "LORA INIT",
+        "LORA RX",
+        "LORA STOP",
+        "GPS STATUS",
+        "GPS START",
+        "GPS STOP",
+        "FIELD STATUS",
+        "FIELD CANCEL"
+      ]
+    ],
+    [
+      "ble",
+      "BLE",
+      "Bluetooth LE discovery",
+      "Explicit passive scan, bounded device table and received signal strength.",
+      [
+        "BLE STATUS",
+        "BLE SCAN",
+        "BLE CANCEL"
+      ]
+    ],
+    [
+      "system",
+      "SYSTEM",
+      "Hardware & runtime",
+      "Chip, memory, uptime, health and passive subsystem self-test.",
+      [
+        "SYSTEM",
+        "MEMORY",
+        "UPTIME",
+        "HEALTH",
+        "CAPS",
+        "SELFTEST",
+        "CHRONOS",
+        "BUILD"
+      ]
+    ],
+    [
+      "power",
+      "POWER",
+      "Power integrity & runtime",
+      "Battery estimate, charge state, CPU load if supported, voltage and fault history.",
+      [
+        "POWER",
+        "FAULTS",
+        "HEALTH",
+        "MEMORY",
+        "UPTIME"
+      ]
+    ],
+    [
+      "bus",
+      "BUS",
+      "Peripheral topology",
+      "Inspect the implemented bus mapping. Do not probe unvalidated SD/SPI hardware.",
+      [
+        "BUS INFO",
+        "NFC INFO"
+      ]
+    ],
+    [
+      "wifi",
+      "WIFI",
+      "Network & dual-band discovery",
+      "Separate local association from C5 reachability. Remote discovery uses the C5 diagnostic path.",
+      [
+        "NETINFO",
+        "C5 INFO",
+        "CONNECT",
+        "C5 WIFI SCAN24",
+        "C5 WIFI SCAN5",
+        "C5 RESULT",
+        "C5 CANCEL",
+        "SURVEY STATUS",
+        "SURVEY START",
+        "SURVEY CANCEL"
+      ]
+    ],
+    [
+      "console",
+      "CONSOLE",
+      "Session observability",
+      "View local service state, fault events and timestamped request results.",
+      [
+        "STATUS",
+        "WEB STATUS",
+        "FIELD STATUS",
+        "FAULTS",
+        "CHRONOS",
+        "LAB STATUS",
+        "LAB CONTRACT"
+      ]
+    ],
+    [
+      "settings",
+      "SETTINGS",
+      "Local Lab preferences",
+      "Inspect display settings and choose Lab refresh cadence. Device writes remain on the firmware.",
+      [
+        "DISPLAY STATUS",
+        "ALIASES",
+        "ALIAS LIST"
+      ]
+    ],
+    [
+      "dictionary",
+      "DICTIONARY",
+      "Command & alias reference",
+      "Search the actual R02.9 firmware registry, including device-only commands.",
+      [
+        "DICT",
+        "ALIASES",
+        "ALIAS LIST"
+      ]
+    ]
+  ],
+  "survey": {
+    "capacity": 32,
+    "page_rows": 8,
+    "format": "AP|source|bssid|rssi|channel|security|ssid_hex",
+    "snapshot": "generation"
+  },
+  "id": "796fb49c488e470c"
+}

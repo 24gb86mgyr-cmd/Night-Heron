@@ -1,0 +1,5 @@
+#include "../src/DeviceSettings.h"
+#include "../src/Navigation.h"
+#include <cassert>
+#include <cstdio>
+int main(){NH::DeviceSettings p;assert(p.valid());for(int i=0;i<100;i++)p.change(0,-1);assert(p.active==10&&p.idle==10);for(int i=0;i<100;i++)p.change(1,-1);assert(p.idle==0);for(int i=0;i<100;i++)p.change(0,1);assert(p.active==255);for(int i=0;i<100;i++)p.change(2,-1);assert(p.bootSeconds==0);for(int i=0;i<100;i++)p.change(3,-1);assert(p.idleSeconds==0);p.change(4,-1);assert(p.startup==2);p.change(4,1);assert(p.startup==0);assert(p.valid());auto bad=p;bad.version=2;assert(!bad.valid());bad=p;bad.active=0;assert(!bad.valid());bad=p;bad.startup=3;assert(!bad.valid());NH::Navigation n;n.bootMs=0;n.idleMs=0;n.begin(0);n.tick(0);assert(n.state(0)==NH::Screen::Status&&n.state(999999)==NH::Screen::Status);n.idleMs=15000;assert(n.state(14999)==NH::Screen::Status&&n.state(15000)==NH::Screen::Idle);assert(!n.acceptKey(15000));assert(n.state(15000)==NH::Screen::Status);puts("PASS settings limits, startup cycling, invalid NVS values and configurable screen timing");}

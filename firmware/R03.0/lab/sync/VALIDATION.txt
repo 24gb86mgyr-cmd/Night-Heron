@@ -1,0 +1,4 @@
+R03.0 paired Lab: actual app JS checked; headless Chromium synthetic USB integration
+passed including contract matching and mismatch gating, current view link, 12 views,
+merged survey snapshot and legacy C5 result, power and dictionary, disconnect/stale,
+mobile width. No physical device or hosted Base44 deployment test.

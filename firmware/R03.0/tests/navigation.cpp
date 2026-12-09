@@ -1,0 +1,17 @@
+#include "../src/Navigation.h"
+#include <cassert>
+#include <cstdio>
+using namespace NH;
+int main(){
+ Navigation n;n.begin(100);assert(n.state(100)==Screen::Boot);assert(!n.acceptKey(15099));n.tick(15100);assert(n.state(15100)==Screen::Status);assert(n.mode()==Mode::Standalone);
+ n.move(-1);assert(n.mode()==Mode::Dictionary);n.move(1);assert(n.mode()==Mode::Standalone);n.move(1);assert(n.mode()==Mode::Wexp);n.open();n.move(1);assert(n.mode()==Mode::Wexp);
+ assert(n.state(75099)==Screen::Status);assert(n.state(75100)==Screen::Idle);assert(!n.acceptKey(75100));assert(n.state(75100)==Screen::Status&&n.inMode&&n.mode()==Mode::Wexp);assert(n.acceptKey(75101));n.home();assert(!n.inMode&&n.mode()==Mode::Wexp);
+ n.begin(UINT32_MAX-999);n.tick(13999);assert(n.state(13999)==Screen::Boot);n.tick(14000);assert(n.state(14000)==Screen::Status);assert(n.state(74000)==Screen::Idle);
+ n.begin(0);n.direction(1,0);assert(n.selected==1);n.direction(0,1);assert(n.selected==4);n.direction(0,1);assert(n.selected==7);n.direction(0,1);assert(n.selected==10);n.direction(1,0);assert(n.selected==11);n.direction(0,-1);assert(n.selected==8);n.selected=8;n.direction(0,1);assert(n.selected==11);n.direction(-1,0);assert(n.selected==10);n.open();n.direction(0,1);assert(n.selected==10);
+ // Exercise the actual key decoder, not just the movement primitive.
+ const char keys[]={';',':','.', '>',',','<','/','?'};
+ const int xs[]={0,0,0,0,-1,-1,1,1}, ys[]={-1,-1,1,1,0,0,0,0};
+ for(unsigned i=0;i<8;i++){auto a=arrowFor(keys[i]);assert(a.dx==xs[i]&&a.dy==ys[i]);n.home();n.selected=4;n.direction(a.dx,a.dy);assert(n.selected==4+xs[i]+3*ys[i]);}
+ auto none=arrowFor('x');assert(!none.dx&&!none.dy);
+ puts("Grid and carousel wrapping, 15s boot, 60s idle, wake consumption, mode preservation and rollover passed");
+}

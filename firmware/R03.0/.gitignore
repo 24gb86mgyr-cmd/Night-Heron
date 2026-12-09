@@ -1,0 +1,4 @@
+.pio/
+releases/
+build.log
+src/MarketConfig.h

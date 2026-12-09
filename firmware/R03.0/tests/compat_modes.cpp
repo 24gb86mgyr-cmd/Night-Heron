@@ -1,0 +1,5 @@
+#include "../src/Terminal.h"
+#include "../src/BitPirateModes.h"
+#include <cassert>
+#include <cstdio>
+int main(){char b[128]="m 26";assert(NH::expand(b,sizeof b)&&!strcmp(b,"MODE 26"));assert(NH::compatNumber(b+5)==26);assert(NH::compatNumber("WEXP")==26);assert(NH::compatNumber("WIRELESS EXPANDER")==26);assert(NH::compatNumber("25")==25&&!NH::compatModes[24].selectable);assert(!NH::compatNumber("27")&&!NH::compatNumber("1x")&&!NH::compatNumber("0"));for(unsigned i=1;i<=26;i++)assert(NH::compatNumber(NH::compatModes[i-1].name)==i);strcpy(b,"v");assert(NH::expand(b,sizeof b));assert(!strcmp(NH::scopedDiagnostic(26,b),"C5 VERSION"));assert(!strcmp(NH::scopedDiagnostic(1,b),"VERSION"));assert(!strcmp(NH::scopedDiagnostic(26,"CONNECT"),"CONNECT"));assert(!strcmp(NH::scopedDiagnostic(26,"NFC SCAN"),"NFC SCAN"));assert(!strcmp(NH::scopedDiagnostic(26,"WIFI SCAN 5"),"C5 WIFI SCAN5"));assert(!strcmp(NH::scopedDiagnostic(26,"COMMANDS"),"C5 COMMANDS"));assert(!strcmp(NH::scopedDiagnostic(13,"SCAN"),"BLE SCAN"));assert(!strcmp(NH::scopedDiagnostic(24,"RX"),"LORA RX"));puts("Mode numbering, explicit availability and scoped diagnostic tests passed");}

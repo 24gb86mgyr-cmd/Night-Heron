@@ -1,0 +1,4 @@
+#include "../src/FieldPolicy.h"
+#include <cassert>
+#include <cstdio>
+int main(){using namespace NH;FieldPolicy f;assert(!f.busy(false));assert(f.queue(FieldOp::NfcRead,100,true,false));assert(!f.queue(FieldOp::Ble,101,true,false));assert(f.take(599)==FieldOp::None);assert(f.take(600)==FieldOp::NfcRead);assert(!f.release(true,true));assert(f.release(false,true));assert(!f.busy(false));assert(f.queue(FieldOp::Gps,1000,false,false));f.cancel();assert(!f.release(false,true));assert(!f.busy(false));assert(f.queue(FieldOp::Ble,UINT32_MAX-100,true,false));assert(f.take(398)==FieldOp::None);assert(f.take(399)==FieldOp::Ble);assert(!f.release(false,false));assert(!f.busy(false));assert(f.queue(FieldOp::LoRaRx,400,true,false));f.cancel();assert(f.release(false,true));assert(!f.release(false,true));puts("PASS single field operation, settle window, cancellation, safe link restoration and rollover");}

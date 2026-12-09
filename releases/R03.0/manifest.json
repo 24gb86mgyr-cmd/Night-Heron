@@ -1,0 +1,15 @@
+{
+  "version": "R03.0-SYNC",
+  "status": "source-candidate",
+  "archive": "NightHeron-ADV-Unified-R03.0-Sync.zip",
+  "sha256": "0278ef177550bf17592076a1853dbdf2d2efa174cd280949da0bbf7a3bda9f35",
+  "source": "firmware/R03.0",
+  "lab": "firmware/R03.0/lab/sync",
+  "validation": {
+    "native_tests_passed": 22,
+    "target_build": "not run",
+    "hardware": "not verified",
+    "base44": "not deployed"
+  },
+  "web_lab": "https://micro-terminal-4218c138.base44.app/"
+}
