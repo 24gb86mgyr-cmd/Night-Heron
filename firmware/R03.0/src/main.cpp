@@ -479,7 +479,7 @@ void systemPanel(){auto& d=M5Cardputer.Display;char b[42];
  footer("ENTER REFRESH   DEL HOME","CORE / ESP32-S3");
 }
 void dictionaryScreen(){auto& d=M5Cardputer.Display;char b[48];d.fillScreen(BG);plateHeader("12 / DICTIONARY","COMMANDS");unsigned total=dictionaryCount();if(dictionarySelected>=total)dictionarySelected=total?total-1:0;if(dictionarySelected<dictionaryOffset)dictionaryOffset=dictionarySelected;if(dictionarySelected>=dictionaryOffset+8)dictionaryOffset=dictionarySelected-7;
- const unsigned count=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);for(unsigned row=0;row<8&&dictionaryOffset+row<total;++row){unsigned i=dictionaryOffset+row;const char* name="",*alias="";if(i<count){name=NH::dictionary[i].name;alias=NH::dictionary[i].alias;}else if(auto e=customAt(i)){name=e->target;alias=e->name;}snprintf(b,sizeof b,"%-25.25s %.10s",name,*alias?alias:"-");int y=20+row*11;uint16_t fg=i%2?VIOLET:SIGNAL;uint16_t bg=i==dictionarySelected?ACTIVE:BG;if(i==dictionarySelected){d.fillRect(0,y-1,240,11,bg);d.fillRect(0,y-1,2,11,AMBER);}ink(6,y,b,fg,bg);}
+ const unsigned count=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);for(unsigned row=0;row<8&&dictionaryOffset+row<total;++row){unsigned i=dictionaryOffset+row;const char* name="",*alias="";if(i<count){name=NH::dictionary[i].name;alias=NH::dictionary[i].alias;}else if(auto e=customAt(i)){name=e->target;alias=e->name;}snprintf(b,sizeof b,"%-25.25s %.10s",name,*alias?alias:"-");int y=20+row*11;uint16_t fg=i==dictionarySelected?IVORY:(row%2?IVORY:SIGNAL);uint16_t bg=i==dictionarySelected?ACTIVE:BG;if(i==dictionarySelected){d.fillRect(0,y-1,240,11,bg);d.fillRect(0,y-1,2,11,AMBER);}ink(6,y,b,fg,bg);}
  snprintf(b,sizeof b,"%u/%u  + NEW  E EDIT  DEL REMOVE",dictionarySelected+1,total);footer(b,"ARROWS LIST / ENTER DETAILS");}
 static void dictionaryCommand(const char* prefix,const char* name="",const char* target=""){char b[128];snprintf(b,sizeof b,"%s%s%s",prefix,name,target);keyboard.load(b);compatMode=1;choosingMode=false;commandOverlay=true;dictionaryEdit=true;terminalValid=false;dirty=true;}
 void instrumentScreen(){
@@ -489,7 +489,7 @@ void instrumentScreen(){
  if(nav.mode()==NH::Mode::Nfc){nfcPanel();return;}
  if(nav.mode()==NH::Mode::Ble){blePanel();return;}
  if(nav.mode()==NH::Mode::Radio){radioPanel();return;}
- const size_t first=modeScroll.start();for(size_t i=0;i<10;++i){const char* row=modeScroll.at(first+i);if(i%2==0)d.fillRect(0,18+int(i)*9,240,9,PAPER);ink(8,19+int(i)*9,row,i==0?IVORY:MUTED,i%2==0?PAPER:BG);}
+ const size_t first=modeScroll.start();for(size_t i=0;i<10;++i){const char* row=modeScroll.at(first+i);if(i%2==0)d.fillRect(0,18+int(i)*9,240,9,PAPER);ink(8,19+int(i)*9,row,i%2?IVORY:SIGNAL,i%2==0?PAPER:BG);}
  if(nav.mode()==NH::Mode::Ble||nav.mode()==NH::Mode::Radio)footer("ENTER START    X STOP","DEL HOME / CLI FOR MORE");
  else if(nav.mode()==NH::Mode::Nfc)footer("ENTER SCAN     X CANCEL","DEL HOME / CLI WRITE + EMU");
  else footer("ENTER NEXT/REFRESH  ; . PAGE","DEL HOME");
@@ -601,7 +601,7 @@ void statusScreen(){auto& d=M5Cardputer.Display;
  static char previous[NH::Scrollback::VIEW][38]{};static bool colors[NH::Scrollback::VIEW]{};static char oldPrompt[40]{};static size_t oldCursor=99;static uint8_t oldBright=0;
  if(!terminalValid){d.setBrightness(settings.active());oldBright=settings.active();d.fillScreen(black);memset(previous,0,sizeof previous);oldPrompt[0]=0;oldCursor=99;d.drawFastHLine(0,120,240,rgb565(80,48,78));terminalValid=true;}
  if(oldBright!=settings.active()){d.setBrightness(settings.active());oldBright=settings.active();}
- size_t first=scrollback.start();for(size_t i=0;i<NH::Scrollback::VIEW;++i){const char* r=scrollback.at(first+i);bool input=scrollback.isInput(first+i);if(strcmp(previous[i],r)||colors[i]!=input){d.fillRect(0,1+i*9,240,9,black);ink(4,1+i*9,r,input?pink:green,black);snprintf(previous[i],sizeof previous[i],"%s",r);colors[i]=input;}}
+ size_t first=scrollback.start();for(size_t i=0;i<NH::Scrollback::VIEW;++i){const char* r=scrollback.at(first+i);bool input=scrollback.isInput(first+i);if(strcmp(previous[i],r)||colors[i]!=input){d.fillRect(0,1+i*9,240,9,black);ink(4,1+i*9,r,input?pink:(i%2?IVORY:green),black);snprintf(previous[i],sizeof previous[i],"%s",r);colors[i]=input;}}
  char prompt[40];const char* name=choosingMode?"MODE":promptName();size_t prefix=strlen(name)+2,cap=37-prefix;size_t tail=keyboard.pos>cap?keyboard.pos-cap:0;snprintf(prompt,sizeof prompt,"%s> %.*s",name,int(cap),keyboard.draft+tail);size_t cursor=prefix+keyboard.pos-tail;
  if(strcmp(oldPrompt,prompt)||oldCursor!=cursor){d.fillRect(0,121,240,14,black);ink(4,124,prompt,pink,black);d.drawFastHLine(4+int(cursor)*6,132,5,pink);snprintf(oldPrompt,sizeof oldPrompt,"%s",prompt);oldCursor=cursor;}
 }
