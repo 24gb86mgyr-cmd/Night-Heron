@@ -51,6 +51,30 @@ with sync_playwright() as p:
     page.locator('[data-collect="merged"]').click();page.wait_for_function("document.querySelector('#survey-results').textContent.includes('Remote')");assert 'Local' in page.locator('#survey-results').inner_text() and 'S3' in page.locator('#survey-results').inner_text()
     assert page.evaluate('window.sent.includes(\"LOCAL LAB CONTRACT\\n\")')
     page.locator('[data-view="terminal"]').click();before=page.evaluate('window.sent.length');page.locator('#command').fill('LORA TX ABCD');page.locator('#send').click();assert page.evaluate('window.sent.length')==before
+    # Export the actual mock-verified CLI4 session and round-trip through the offline workspace.
+    page.locator('[data-view="console"]').click()
+    with page.expect_download() as download:
+        page.get_by_role('button',name='EXPORT SESSION JSON').click()
+    exported=json.loads(Path(download.value.path()).read_text())
+    assert exported['schema']==1 and exported['handshake']['contract'].startswith('CONTRACT='+contract['id'])
+    evidence=browser.new_page(accept_downloads=True)
+    evidence_errors=[];evidence.on('pageerror',lambda e:evidence_errors.append(str(e)))
+    evidence.goto('http://127.0.0.1:'+str(srv.server_port)+'/evidence.html')
+    evidence.locator('#file-a').set_input_files({'name':'session.json','mimeType':'application/json','buffer':json.dumps(exported).encode()})
+    evidence.wait_for_function("document.querySelector('#meta-a').textContent.includes('MATCH')")
+    modified=json.loads(json.dumps(exported))
+    modified['history'].append({'cmd':'STATUS','body':'<img src=x onerror=alert(1)>','time':123})
+    if len(modified['history'])>180: modified['history']=modified['history'][-180:]
+    evidence.locator('#file-b').set_input_files({'name':'comparison.json','mimeType':'application/json','buffer':json.dumps(modified).encode()})
+    evidence.wait_for_function("document.querySelector('#meta-b').textContent.includes('MATCH')")
+    evidence.locator('#search').fill('STATUS')
+    evidence.get_by_role('button',name='STATUS',exact=True).click()
+    assert '<img src=x onerror=alert(1)>' in evidence.locator('#body-b').inner_text()
+    assert evidence.locator('#body-b img').count()==0
+    assert 'same supported firmware' in evidence.locator('#compatibility').inner_text()
+    evidence.locator('#clear-evidence').click()
+    assert evidence.locator('#rows tr').count()==0 and not evidence_errors
+    evidence.close()
     page.locator('#disconnect').click();page.wait_for_function("document.querySelector('#usb-badge').textContent.includes('DISCONNECTED')")
     page.locator('[data-view="power"]').click();assert 'STALE' in page.locator('#freshness').inner_text()
     page.set_viewport_size({'width':390,'height':844});page.locator('[data-view="home"]').click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+2')
