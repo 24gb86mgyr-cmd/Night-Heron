@@ -11,6 +11,7 @@
 #include <lwip/inet.h>
 #include <errno.h>
 #include "C5Frame.h"
+#include "C5Peer.h"
 namespace Net {
 static char ssid[33]{},pass[65]{};
 static uint8_t input=0;static size_t len=0;
@@ -40,18 +41,19 @@ static uint32_t heartbeatAt=0,heartbeatMs=0,beatNext=0;
 static unsigned beatFailures=0;
 static bool linkWasUp=false;
 static uint32_t wireStarted=0;
+static NH::C5Peer peer;static bool identityProbe=false;static uint32_t peerNext=0;
 const char* health(){if(!Net::station||!Net::wasConnected||WiFi.status()!=WL_CONNECTED)return "LOCAL LINK REQUIRED";if(!heartbeatSeen)return "AWAITING PING";if(!heartbeatVerified)return "RETRYING";return millis()-heartbeatAt<=90000?"ONLINE":"STALE";}
 NH::C5Frame& activeFrame(){return automatic?heartbeatFrame:frame;}
-void finish(const char* s){if(fd>=0){close(fd);fd=-1;}phase=0;uint32_t now=millis();if(automatic){heartbeatSeen=true;heartbeatVerified=heartbeatFrame.done&&!heartbeatFrame.error; if(heartbeatVerified){heartbeatAt=now;heartbeatMs=now-wireStarted;beatFailures=0;}else if(beatFailures<6)++beatFailures;uint32_t delayMs=heartbeatVerified?30000u:(5000u<<(beatFailures?beatFailures-1:0));if(delayMs>60000)delayMs=60000;beatNext=now+delayMs+(esp_random()%3000);automatic=false;}else{elapsed=now-started;status=s;if(!strcmp(last,"PING")&&frame.done&&!frame.error){heartbeatSeen=heartbeatVerified=true;heartbeatAt=now;heartbeatMs=now-wireStarted;beatFailures=0;beatNext=now+30000;}}dirty=true;}
-void yieldHeartbeat(){if(!automatic)return;if(fd>=0){close(fd);fd=-1;}phase=0;automatic=false;beatNext=millis()+3000;dirty=true;}
+void finish(const char* s){if(fd>=0){close(fd);fd=-1;}phase=0;uint32_t now=millis();if(automatic&&identityProbe){peer.observe(heartbeatFrame.text,now,heartbeatFrame.done&&!heartbeatFrame.error&&!heartbeatFrame.truncated);peerNext=now+300000u;identityProbe=automatic=false;}else if(automatic){heartbeatSeen=true;heartbeatVerified=heartbeatFrame.done&&!heartbeatFrame.error; if(heartbeatVerified){heartbeatAt=now;heartbeatMs=now-wireStarted;beatFailures=0;}else if(beatFailures<6)++beatFailures;uint32_t delayMs=heartbeatVerified?30000u:(5000u<<(beatFailures?beatFailures-1:0));if(delayMs>60000)delayMs=60000;beatNext=now+delayMs+(esp_random()%3000);automatic=false;}else{elapsed=now-started;status=s;if(!strcmp(last,"VERSION")){peer.observe(frame.text,now,frame.done&&!frame.error&&!frame.truncated);peerNext=now+300000u;}if(!strcmp(last,"PING")&&frame.done&&!frame.error){heartbeatSeen=heartbeatVerified=true;heartbeatAt=now;heartbeatMs=now-wireStarted;beatFailures=0;beatNext=now+30000;}}dirty=true;}
+void yieldHeartbeat(){if(!automatic)return;if(fd>=0){close(fd);fd=-1;}phase=0;if(identityProbe){peerNext=millis()+30000u;identityProbe=false;}automatic=false;beatNext=millis()+3000;dirty=true;}
 void cancel(){if(phase&&!automatic)finish("CANCELLED / NOT VERIFIED");}
-void linkDown(){if(phase)finish("WIFI LOST / NOT VERIFIED");heartbeatVerified=false;heartbeatSeen=false;linkWasUp=false;dirty=true;}
+void linkDown(){if(phase)finish("WIFI LOST / NOT VERIFIED");heartbeatVerified=false;heartbeatSeen=false;linkWasUp=false;peer.invalidate();identityProbe=false;dirty=true;}
 bool start(const char* cmd,bool autoPing=false){if(!NH::allowedC5(cmd)||phase)return false;if(!Net::station||!Net::wasConnected||WiFi.status()!=WL_CONNECTED){if(!autoPing){status="WIFI NOT CONNECTED";dirty=true;}return false;}
- automatic=autoPing;wireStarted=millis();if(!automatic){started=wireStarted;elapsed=0;snprintf(last,sizeof last,"%s",cmd);}char id[9];snprintf(id,sizeof id,"%08lx",(unsigned long)esp_random());activeFrame().reset(id,!strcmp(cmd,"PING"));snprintf(request,sizeof request,"@C5 %s %s\n",id,cmd);sent=0;
+ automatic=autoPing;identityProbe=autoPing&&!strcmp(cmd,"VERSION");wireStarted=millis();if(!automatic){started=wireStarted;elapsed=0;snprintf(last,sizeof last,"%s",cmd);}char id[9];snprintf(id,sizeof id,"%08lx",(unsigned long)esp_random());activeFrame().reset(id,!strcmp(cmd,"PING"));snprintf(request,sizeof request,"@C5 %s %s\n",id,cmd);sent=0;
  fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if(fd<0){finish("SOCKET FAILED");return false;}int flags=fcntl(fd,F_GETFL,0);if(fd>=FD_SETSIZE||flags<0||fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0){finish("NONBLOCK FAILED");return false;}
  sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(2323);inet_pton(AF_INET,"10.0.0.92",&addr.sin_addr);int rc=connect(fd,(sockaddr*)&addr,sizeof addr);if(rc<0&&errno!=EINPROGRESS&&errno!=EWOULDBLOCK){finish("CONNECT FAILED");return false;}phase=rc==0?2:1;if(!automatic)status="BUSY / CONNECTING";dirty=true;return true;}
 
-void tick(uint32_t now){bool up=Net::station&&Net::wasConnected&&WiFi.status()==WL_CONNECTED;if(!up){if(linkWasUp||phase)linkDown();return;}if(!linkWasUp){linkWasUp=true;beatNext=now;beatFailures=0;heartbeatSeen=false;}if(!phase){if(NH::due(now,beatNext))start("PING",true);return;}if(now-wireStarted>=(automatic?6000u:45000u)||(phase==1&&now-wireStarted>=2000)){finish("TIMEOUT / NOT VERIFIED");return;}
+void tick(uint32_t now){bool up=Net::station&&Net::wasConnected&&WiFi.status()==WL_CONNECTED;if(!up){if(linkWasUp||phase)linkDown();return;}if(!linkWasUp){linkWasUp=true;beatNext=now;peerNext=now;beatFailures=0;heartbeatSeen=false;}if(!phase){if(NH::due(now,beatNext))start("PING",true);else if(heartbeatVerified&&uint32_t(now-heartbeatAt)<=90000u&&NH::due(now,peerNext))start("VERSION",true);return;}if(now-wireStarted>=(automatic?6000u:45000u)||(phase==1&&now-wireStarted>=2000)){finish("TIMEOUT / NOT VERIFIED");return;}
  if(phase==1){fd_set w;FD_ZERO(&w);FD_SET(fd,&w);timeval tv{};int ready=select(fd+1,nullptr,&w,nullptr,&tv);if(ready<0){finish("SELECT FAILED");return;}if(!ready)return;int e=0;socklen_t l=sizeof e;if(getsockopt(fd,SOL_SOCKET,SO_ERROR,&e,&l)<0||e){finish("CONNECT FAILED");return;}phase=2;}
  if(phase==2){int n=send(fd,request+sent,strlen(request)-sent,0);if(n<0){if(errno!=EAGAIN&&errno!=EWOULDBLOCK)finish("SEND FAILED");return;}sent+=n;if(sent<strlen(request))return;phase=3;if(!automatic)status="BUSY / WAITING FRAME";dirty=true;}
  if(phase==3){unsigned char b[512];int n=recv(fd,b,sizeof b,0);if(n<0){if(errno!=EAGAIN&&errno!=EWOULDBLOCK)finish("RECEIVE FAILED");return;}if(!n){finish("INCOMPLETE FRAME");return;}auto& f=activeFrame();for(int i=0;i<n;++i)f.push(b[i]);if(f.error)finish("INVALID FRAME / NOT VERIFIED");else if(f.done)finish(f.truncated?"FRAME COMPLETE / TRUNCATED":"FRAME COMPLETE");}
