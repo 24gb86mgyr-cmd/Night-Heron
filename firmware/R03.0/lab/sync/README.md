@@ -30,3 +30,9 @@ Connect the Cardputer USB port using the browser permission picker. Close other 
 ## Validation
 
 See VALIDATION.txt. Hardware access, actual Web Serial permission/transport, live weather data, target firmware compatibility on the physical board, and Base44 publication require local acceptance. The original hosted application is unchanged.
+
+## COEXIST: independent C5 and remembered Wi-Fi
+
+Start Lab.command now launches lab_server.py on 127.0.0.1. A fixed read-only /api/c5/health endpoint performs a framed PING to the existing bridge, with a 3-second deadline, bounded response and shared 20-second cache. Visible browser pages poll approximately every 30 seconds. ONLINE requires matching frame and PONG. UNREACHABLE means a failed Mac-side probe, not proof the C5 is off; UNKNOWN means the local helper is unavailable. The S3 route is separately labeled. No generic proxy, arbitrary target, C5 firmware change, or credentials sent. A plain static server is still usable, without independent health. For a different port use python3 lab_server.py --port 8766.
+
+Wi-Fi configuration is normally one-time. The S3 loads the saved NVS profile and auto-connects when enabled; C reconnects using saved credentials. W changes them. After a brownout, check power and press physical R to acknowledge the hold and resume the saved profile. Do not re-enter a password unless the profile is absent or credentials changed. The default SSID spelling is Dave1; previously saved SSIDs are preserved, not silently renamed. AUTO_WIFI and BROWNOUT_HOLD in NETINFO distinguish preferences from protective hold. Never bypass the brownout detector.

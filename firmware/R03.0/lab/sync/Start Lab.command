@@ -5,7 +5,7 @@ command -v python3 >/dev/null || { echo 'Python 3 is required.'; exit 1; }
 URL='http://127.0.0.1:8765/'
 echo "Night Heron Lab R03.0 — $URL"
 echo 'Use Chrome or Edge. Press Ctrl-C here to stop the local server.'
-python3 -m http.server 8765 --bind 127.0.0.1 &
+python3 lab_server.py --port 8765 &
 PID=$!
 trap 'kill "$PID" 2>/dev/null || true' EXIT INT TERM
 sleep 0.5
