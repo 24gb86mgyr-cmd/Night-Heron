@@ -393,5 +393,25 @@
     "name": "TAPE",
     "alias": "TP",
     "detail": "Desktop ticker guidance"
+  },
+  {
+    "name": "LAB EVIDENCE STATUS",
+    "alias": "",
+    "detail": "Read volatile edge journal status"
+  },
+  {
+    "name": "LAB EVIDENCE SNAPSHOT",
+    "alias": "",
+    "detail": "Freeze metadata-only journal copy"
+  },
+  {
+    "name": "LAB EVIDENCE PAGE",
+    "alias": "",
+    "detail": "Read frozen journal page 1-8"
+  },
+  {
+    "name": "C5 PEER",
+    "alias": "",
+    "detail": "Observed bridge identity and freshness"
   }
 ]

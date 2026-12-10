@@ -24,6 +24,7 @@
 #include "ScopedList.h"
 #include "LabContract.h"
 #include "LabSurvey.h"
+#include "EdgeEvidence.h"
 
 // Shared dispatcher; USB framing is independent of the local keyboard terminal.
 static bool dirty=true;
@@ -125,7 +126,24 @@ static unsigned bleOffset=0;
 static bool surveyDetails=false;
 static bool remoteSurvey=false,remoteSurveyPending=false;static uint32_t remoteSurveyAt=0;
 static NH::Screen shown=NH::Screen::Boot;
-static bool startSharedSurvey(uint32_t now){if(remoteSurveyPending||Web::active()||fieldBusy()||!PowerStats::monitor.allow()||ESP.getFreeHeap()<32000||Survey::running)return false;remoteSurvey=false;surveyDetails=false;return Survey::start(now);}
+static NH::EvidenceJournal evidence;
+ static void evidenceTick(){
+  static uint32_t lastPoll=0;uint32_t now=millis();if(uint32_t(now-lastPoll)<250)return;lastPoll=now;
+  NH::EvidenceSample s;s.ms=uint64_t(esp_timer_get_time()/1000);s.heap=ESP.getFreeHeap();s.faults=PowerStats::faults.seq;s.packets=BenchRadio::packets;
+  s.adc=PowerStats::mv>0?uint16_t(PowerStats::mv):0;
+  const bool live=BenchGps::active&&BenchGps::fix.fresh(now),peer=C5::peer.fresh(now);
+  if(live)s.satellites=uint8_t(BenchGps::fix.satellites);
+  s.flags=uint16_t((!PowerStats::monitor.allow()?NH::PowerCaution:0)|(Net::station&&Net::wasConnected&&WiFi.status()==WL_CONNECTED?NH::WifiUp:0)|(!strcmp(C5::health(),"ONLINE")?NH::C5Online:0)|(fieldBusy()?NH::FieldBusy:0)|(live?NH::GnssLive:0)|(Nfc::state==Nfc::RESULT?NH::NfcResult:0)|(Nfc::state==Nfc::ERROR||Nfc::rfWarning?NH::NfcFault:0)|(BenchRadio::listening?NH::RadioRx:0)|(BenchRadio::fault?NH::RadioFault:0)|(BenchBle::running?NH::BleActive:0)|(Survey::running?NH::SurveyActive:0)|(peer?NH::PeerFresh:0)|(peer&&!strcmp(C5::peer.version,"v6.7-bridge-safe-candidate")?NH::PeerKnown:0));
+  s.c5Failures=uint8_t(C5::beatFailures>255?255:C5::beatFailures);s.surveyCount=uint8_t(Survey::count);evidence.sample(s);
+ }
+ static void evidenceMeta(Reply& out){out.add("EDGE_EVIDENCE=1 BOOT=%08lX SNAP=%lu COUNT=%u PAGES=%u DROPPED=%lu\n",(unsigned long)evidence.boot,(unsigned long)evidence.generation,evidence.frozenCount,evidence.pages(),(unsigned long)evidence.frozenDropped);}
+ static void evidencePageReply(Reply& out,unsigned page){
+  if(!evidence.generation||!page||page>evidence.pages()){out.add("ERR evidence snapshot page unavailable\n");return;}
+  evidenceMeta(out);out.add("PAGE=%u\n",page);
+  for(unsigned i=0;i<NH::EvidenceJournal::PAGE;++i){const auto* r=evidence.pageRow(page,i);if(!r)break;
+   out.add("EV|%lu|%llu|%lu|%u|%u|%lu|%lu|%u|%u|%u\n",(unsigned long)r->seq,(unsigned long long)r->ms,(unsigned long)r->heap,unsigned(r->adc),unsigned(r->flags),(unsigned long)r->faults,(unsigned long)r->packets,unsigned(r->satellites),unsigned(r->c5Failures),unsigned(r->surveyCount));}
+ }
+ static bool startSharedSurvey(uint32_t now){if(remoteSurveyPending||Web::active()||fieldBusy()||!PowerStats::monitor.allow()||ESP.getFreeHeap()<32000||Survey::running)return false;remoteSurvey=false;surveyDetails=false;return Survey::start(now);}
 static void surveySnapshot(Reply& out,unsigned page=0){
  out.add("SURVEY_GEN=%lu COUNT=%u RUNNING=%u OBSERVED=%u CLIPPED=%u\n",(unsigned long)Survey::generation,Survey::count,unsigned(Survey::running),unsigned(Survey::observed),unsigned(Survey::table.clipped));
  out.add("STATE=%s\nAGE_MS=%lu\n",Survey::message,(unsigned long)(Survey::observed?millis()-Survey::started:0));
@@ -205,14 +223,17 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  }
  else if(is("STATUS")){out.add("LOCAL CLI: READY\nUSB CLI: READY at 115200\nCommands: %lu\n",(unsigned long)commands);if(usbSeen)out.add("Last USB command %lu s ago\n",(unsigned long)((millis()-lastUsb)/1000));else out.add("No USB command observed since boot\n");out.add("NFC: %s\nWi-Fi: %s\nWeb: %s\n",Nfc::message,Net::status,Web::active()?"ON":"OFF");}
  else if(is("CLEAR"))out.add("Local keyboard: CLS clears screen and history.\n");
- else if(is("LAB CONTRACT")){out.add("CONTRACT=%s\nFIRMWARE=%s\nPROTOCOL=CLI4\nDISPLAY=240x135\nMODULES=12\nSURVEY_PAGE_ROWS=8\n",NHLab::ID,NHLab::VERSION);for(unsigned i=0;i<NHLab::COUNT;++i)out.add("%02u|%s|%s\n",i+1,NHLab::modules[i].id,NHLab::modules[i].title);}
+ else if(is("LAB CONTRACT")){out.add("CONTRACT=%s\nFIRMWARE=%s\nPROTOCOL=CLI4\nDISPLAY=240x135\nMODULES=12\nSURVEY_PAGE_ROWS=8\nEDGE_EVIDENCE=1\nEDGE_FIRMWARE=%s\n",NHLab::ID,NHLab::VERSION,NH::EDGE_VERSION);for(unsigned i=0;i<NHLab::COUNT;++i)out.add("%02u|%s|%s\n",i+1,NHLab::modules[i].id,NHLab::modules[i].title);}
+ else if(is("LAB EVIDENCE STATUS")){out.add("EDGE_EVIDENCE=1 LIVE_COUNT=%u LIVE_DROPPED=%lu\n",evidence.count,(unsigned long)evidence.dropped);evidenceMeta(out);}
+ else if(is("LAB EVIDENCE SNAPSHOT")){evidence.capture();evidenceMeta(out);}
+ else if(!strncmp(cmd,"LAB EVIDENCE PAGE ",18)){unsigned page=0;if(!NH::evidencePage(cmd+18,page))out.add("ERR evidence page 1-8\n");else evidencePageReply(out,page);}
  else if(is("LAB STATUS")){const auto state=nav.state(millis());out.add("CONTRACT=%s\nVIEW=%s\nMODULE=%s\nFIELD_BUSY=%u\nSURVEY_RUNNING=%u\n",NHLab::ID,state==NH::Screen::Boot?"BOOT":state==NH::Screen::Idle?"IDLE":commandOverlay?"TERMINAL":nav.inMode?"INSTRUMENT":"CAROUSEL",NHLab::modules[nav.selected].id,unsigned(fieldBusy()),unsigned(Survey::running));}
  else if(is("SURVEY STATUS"))surveySnapshot(out);
  else if(is("SURVEY START")){if(startSharedSurvey(millis()))out.add("SURVEY STARTED\n");else out.add("ERR survey not started / power, link or busy guard\n");surveySnapshot(out);}
  else if(is("SURVEY CANCEL")){Survey::stop();surveySnapshot(out);}
  else if(!strncmp(cmd,"SURVEY PAGE ",12)){unsigned page=0;if(!NHLab::pageNumber(cmd+12,page))out.add("ERR page 1-4\n");else surveySnapshot(out,page);}
- else if(is("BUILD"))out.add("Unified R03.0-SYNC; CLI4 USB protocol\n");
- else if(is("VERSION"))out.add("Night Heron ADV R03.0-SYNC / CLI4\n");
+ else if(is("BUILD"))out.add("Unified %s; CLI4 USB protocol\n",NH::EDGE_VERSION);
+ else if(is("VERSION"))out.add("Night Heron ADV %s / CLI4\n",NH::EDGE_VERSION);
  else if(is("PING"))out.add("PONG\n");
  else if(is("CHRONOS"))out.add("MONOTONIC_US=%llu\nC5_LAST_MS=%lu\nC5_FRAME=%s\nClock is boot-relative; not UTC or exchange latency.\n",(unsigned long long)esp_timer_get_time(),(unsigned long)C5::elapsed,C5::frame.done?"COMPLETE":"UNVERIFIED");
  else if(is("FIELD STATUS")){out.add("FIELD=%s\nWi-Fi restore=%s\nNFC=%s\nBLE=%s\nLORA=%s\nGNSS=%s\n",pendingField!=FieldOp::None?"QUEUED":fieldActive()?"ACTIVE":"IDLE",restoreWifi?"YES":"NO",Nfc::message,BenchBle::status,BenchRadio::status,BenchGps::status);}
@@ -233,6 +254,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: direct launcher, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
  else if(is("BUS INFO"))out.add("Grove I2C SDA=2 SCL=1 100kHz NFC=0x50; explicit NFC sessions\n");
  else if(is("C5 INFO"))out.add("C5 endpoint: 10.0.0.92:2323\nWi-Fi: %s\nHeartbeat: %s\nLast verified RTT: %lu ms; failures: %u\nLast: %s / %s\nCommands: C5 PING, STATUS, MEMORY, VERSION, NETINFO, UPTIME, CHANNEL, CAPS, TIME, BRIDGE STATUS, C5 REMOTE INFO, C5 COMMANDS\nC5 RESULT | C5 CANCEL\n",Net::status,C5::health(),(unsigned long)C5::heartbeatMs,C5::beatFailures,C5::last,C5::status);
+ else if(is("C5 PEER")){uint32_t now=millis();out.add("PEER=%s\nVERSION=%s\nAGE_MS=",C5::peer.state(now),C5::peer.seen?C5::peer.version:"N/A");if(C5::peer.seen)out.add("%lu\n",(unsigned long)(now-C5::peer.observedAt));else out.add("N/A\n");out.add("HEARTBEAT=%s\nIdentity is a framed observation, not authentication.\n",C5::health());}
  else if(is("C5 RESULT")||is("C5 RESULT 1")||is("C5 RESULT 2")||is("C5 RESULT 3")){unsigned page=is("C5 RESULT 2")?1:is("C5 RESULT 3")?2:0;out.add("%s: %s (%lu ms)\n",C5::last,C5::status,(unsigned long)C5::elapsed);if(C5::frame.done){unsigned offset=page*1400;out.add("Page %u/3; %u retained bytes%s\n",page+1,C5::frame.used,C5::frame.truncated?" / TRUNCATED":"");if(offset<C5::frame.used){unsigned limit=offset+1400;if(limit>C5::frame.used)limit=C5::frame.used;out.add("| ");for(unsigned i=offset;i<limit;++i){char c=C5::frame.text[i];out.add("%c",c);if(c=='\n'&&i+4<limit&&!strncmp(C5::frame.text+i+1,"NH> ",4))out.add("| ");}out.add("\n");}}}
  else if(is("C5 CANCEL")){if(Survey::running){Survey::stop();out.add("%s\n",Survey::message);}else{C5::cancel();out.add("%s\n",C5::status);}}
  else if(NH::weatherRequest(cmd)||(!strncmp(cmd,"C5 ",3)&&NH::weatherRequest(cmd+3))){
@@ -476,7 +498,7 @@ void systemPanel(){auto& d=M5Cardputer.Display;char b[42];
  d.fillRect(8,54,224,5,RULE);d.fillRect(8,54,224*pct/100,5,pct<15?RED:SIGNAL);
  snprintf(b,sizeof b,"MIN %u KiB   MAX BLOCK %u KiB",(unsigned)heap_caps_get_minimum_free_size(caps)/1024,(unsigned)heap_caps_get_largest_free_block(caps)/1024);line(8,65,b,MUTED);
  snprintf(b,sizeof b,"UPTIME %llu s",(unsigned long long)(esp_timer_get_time()/1000000));line(8,80,b);snprintf(b,sizeof b,"RESET %d / CPU %u MHz",(int)esp_reset_reason(),(unsigned)ESP.getCpuFreqMHz());line(8,94,b,esp_reset_reason()==ESP_RST_BROWNOUT?RED:MUTED);
- footer("ENTER REFRESH   DEL HOME","CORE / ESP32-S3");
+ snprintf(b,sizeof b,"JOURNAL %u/64 / LOST %lu",evidence.count,(unsigned long)evidence.dropped);footer("ENTER REFRESH   DEL HOME",b);
 }
 void dictionaryScreen(){auto& d=M5Cardputer.Display;char b[48];d.fillScreen(BG);plateHeader("12 / DICTIONARY","COMMANDS");unsigned total=dictionaryCount();if(dictionarySelected>=total)dictionarySelected=total?total-1:0;if(dictionarySelected<dictionaryOffset)dictionaryOffset=dictionarySelected;if(dictionarySelected>=dictionaryOffset+8)dictionaryOffset=dictionarySelected-7;
  const unsigned count=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);for(unsigned row=0;row<8&&dictionaryOffset+row<total;++row){unsigned i=dictionaryOffset+row;const char* name="",*alias="";if(i<count){name=NH::dictionary[i].name;alias=NH::dictionary[i].alias;}else if(auto e=customAt(i)){name=e->target;alias=e->name;}snprintf(b,sizeof b,"%-25.25s %.10s",name,*alias?alias:"-");int y=20+row*11;uint16_t fg=i==dictionarySelected?IVORY:(row%2?IVORY:SIGNAL);uint16_t bg=i==dictionarySelected?ACTIVE:BG;if(i==dictionarySelected){d.fillRect(0,y-1,240,11,bg);d.fillRect(0,y-1,2,11,AMBER);}ink(6,y,b,fg,bg);}
@@ -633,10 +655,10 @@ void setup(){
  Console::displayOK=d.width()==240&&d.height()==135;
  // Physical opt-in after any reboot: brownouts may appear as a subsequent software reset.
  Console::nfcGuard.begin(true);
- Console::scrollback.append("NIGHT HERON / R03.0\nH help / D dictionary\n");
+ Console::scrollback.append("NIGHT HERON / R03.2\nH help / D dictionary\nLAB EVIDENCE STATUS\n");Console::evidence.boot=esp_random();
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::settings.active());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
- Console::usbReply.begin("Night Heron R03.0-SYNC / CLI4 / HELP\n");
+ Console::usbReply.begin("Night Heron R03.2-EDGE-WEXP / CLI4 / HELP\n");
 }
 void loop(){
  M5Cardputer.update();Console::localC5Tick();Console::keyboardTick();
@@ -648,5 +670,5 @@ void loop(){
  static const char* prev=nullptr;static const char* netPrev=nullptr;static uint32_t prevStart=0;static const char* prevHealth=nullptr;if(C5::status!=prev||Net::status!=netPrev||prevStart!=C5::started||prevHealth!=C5::health()){prev=C5::status;netPrev=Net::status;prevStart=C5::started;prevHealth=C5::health();dirty=true;}
  static uint32_t lastSystemRefresh=0;
  if(Console::nav.inMode&&(Console::nav.mode()==NH::Mode::Diagnostics||Console::nav.mode()==NH::Mode::Radio)&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=1000){lastSystemRefresh=now;dirty=true;}
- Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:10);
+ Console::evidenceTick();Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:10);
 }
