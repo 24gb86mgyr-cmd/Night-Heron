@@ -1,7 +1,7 @@
 name: Night Heron compatibility
 on:
   push:
-    branches: [main, r03.1-evidence-workbench, r03.2-edge-evidence]
+    branches: [main, r03.1-evidence-workbench, r03.2-edge-evidence, r03.2.1-coexistence]
   pull_request:
     branches: [main]
 permissions:
@@ -29,6 +29,8 @@ jobs:
         run: bash test-native.sh
       - name: Evidence parser and compatibility regression suite
         run: node lab/sync/test-evidence.cjs
+      - name: Independent C5 health protocol and loopback tests
+        run: python lab/sync/test_c5_health.py
       - name: Browser and mocked serial integration
         run: |
           python -m pip install playwright==1.51.0

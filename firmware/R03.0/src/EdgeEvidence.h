@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 namespace NH {
-constexpr char EDGE_VERSION[]="R03.2-EDGE-WEXP";
+constexpr char EDGE_VERSION[]="R03.2.1-COEXIST";
 enum EvidenceFlag:uint16_t {PowerCaution=1,WifiUp=2,C5Online=4,FieldBusy=8,GnssLive=16,NfcResult=32,NfcFault=64,RadioRx=128,RadioFault=256,BleActive=512,SurveyActive=1024,PeerFresh=2048,PeerKnown=4096};
 struct EvidenceSample {uint64_t ms=0;uint32_t heap=0,faults=0,packets=0;uint16_t adc=0,flags=0;uint8_t satellites=255,c5Failures=0,surveyCount=0;};
 struct EvidenceRecord {uint64_t ms;uint32_t seq,heap,faults,packets;uint16_t adc,flags;uint8_t satellites,c5Failures,surveyCount;};
