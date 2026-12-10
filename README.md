@@ -1,71 +1,185 @@
+<p align="center">
+  <img src="assets/night-heron/hero.svg" alt="Night Heron — Field Intelligence System" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/24gb86mgyr-cmd/Night-Heron/actions/workflows/night-heron-compatibility.yml"><img src="https://github.com/24gb86mgyr-cmd/Night-Heron/actions/workflows/night-heron-compatibility.yml/badge.svg?branch=main" alt="Main branch CI"></a>
+  <a href="firmware/R03.0/docs/EDGE-R032.md"><img src="https://img.shields.io/badge/firmware-R03.2%20EDGE%20WEXP-9bff5c?style=flat-square&amp;labelColor=16101e" alt="R03.2 Edge WEXP"></a>
+  <img src="https://img.shields.io/badge/protocol-CLI4-c28aff?style=flat-square&amp;labelColor=16101e" alt="CLI4 protocol">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e7b451?style=flat-square&amp;labelColor=16101e" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#system-architecture">Architecture</a> · <a href="#instrument-suite">Instruments</a> · <a href="#release-status">Release status</a> · <a href="#quick-start">Quick start</a> · <a href="#engineering-and-validation">Engineering</a>
+</p>
+
 # Night Heron
 
-**Markets · Economics · Intelligence · Hardware Lab**
+**A modular embedded field intelligence platform built around the M5Stack Cardputer ADV and an independent ESP32-C5 wireless coprocessor.**
 
-Night Heron is the unified identity for the independent Cardputer ADV / ESP32-C5 terminal and its web lab. [Micro Ticker Flow](https://micro-ticker-flow.base44.app/) is the visual and workflow reference.
+Night Heron combines local hardware instrumentation, bounded remote diagnostics, a native handheld command interface and a synchronized browser operations lab. Its two processors retain independent firmware, memory and reset domains, while an application-level TCP bridge extends the S3 with C5 capabilities.
 
-## Current development target
+The project emphasizes reproducible builds, explicit instrument control, recoverable deployment and local-first evidence. It grew from an experimental financial terminal into a broader embedded systems platform; the original market research remains a distinct, historical workstream.
 
-- Firmware: Unified R02.4, ultraviolet / institutional noir visual refresh. Native tests and ESP32-S3 compilation passed on the owner's Mac on 2026-12-07; physical acceptance remains pending.
-- Local web lab: 0.11.6 source baseline; full Base44 source merger is not yet complete.
-- ESP32-C5: preserve existing bridge firmware; do not erase or flash it as part of S3 migration.
-- Standalone installation: existing launcher partition layout is incompatible. Back up the entire S3 flash before replacing bootloader, partition table and app. No application-only write at 0x10000 into the old layout.
+## Release status
 
-The R02.4 source archive and migration scripts are not yet committed to this repository. The historical source below remains available until the import is completed. Do not treat the old sketch as R02.4.
+| Component | Current position |
+| --- | --- |
+| **Edge firmware** | R03.2-EDGE-WEXP merged into main; actual Cardputer ADV build passed |
+| **WEXP** | Existing C5 v6.7 bridge-safe protocol retained; no C5 reflash |
+| **Operations Lab** | R03.0 synchronized interface plus R03.1 Evidence Workbench |
+| **Hardware acceptance** | R03.0 GNSS acquisition, LoRa receive and NFC reads reported working by the owner; R03.2 physical acceptance outstanding |
 
-## Historical baseline (10005 / MicroTerminal)
+**December 10, 2026 — R03.2 qualification:** [PR #3](https://github.com/24gb86mgyr-cmd/Night-Heron/pull/3) · [Passing CI run #5](https://github.com/24gb86mgyr-cmd/Night-Heron/actions/runs/48499662144) · [Source at tested commit](https://github.com/24gb86mgyr-cmd/Night-Heron/tree/d7dbb61523aa751a49e75df517a36777e8d7f500) · [Build artifact](https://github.com/24gb86mgyr-cmd/Night-Heron/actions/runs/48499662144/artifacts/16378964886) (GitHub sign-in and retention apply).
 
-10005 is an independent financial intelligence product in development. The Cardputer ADV is its first hardware reference client, not the entire product. No affiliation with Bloomberg or any exchange is claimed.
+This is a compiled development candidate, not a hardware-qualified production release. The source directory and archived binary retain the R03.0 name for installer compatibility; runtime VERSION is the authoritative R03.2 identity.
 
-| Component | Purpose | Status |
-| --- | --- | --- |
-| 10005 Terminal | Browser-based research and market interface | Private offline web candidate |
-| 10005 Embedded | Cardputer ADV reference client | Offline firmware candidate |
-| 10005 Data | Acquisition, normalization, storage and provenance | Planned |
-| 10005 API | Controlled programmatic delivery | Planned |
+## System architecture
 
-The existing repository name and sketch path are retained for compatibility. They are not the product name.
+<img src="assets/night-heron/architecture.svg" width="100%" alt="S3 host, C5 coprocessor, USB Lab and offline evidence architecture">
 
-## Local web terminal
+| Layer | Responsibility |
+| --- | --- |
+| Edge | ESP32-S3 handheld UI, NFC, LoRa/GNSS, BLE, Wi-Fi, diagnostics and RAM evidence |
+| WEXP | Independent ESP32-C5 dual-band wireless diagnostics over framed TCP/2323 |
+| Contract | Generated C++/JavaScript/JSON/CSS interface specification; 12 modules, CLI4 and survey format |
+| Lab | Local Web Serial interface, instrument status, command dictionary and session export |
+| Evidence | Offline import and comparison of CLI4 session exports; reported compatibility checks |
 
-Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory web` from the repository root and open http://127.0.0.1:8000. See [local preview and acceptance](docs/WEB.md). The website uses demo data only and includes an opt-in USB serial interface. No public deployment.
+The C5 route uses request identifiers, bounded frame parsing, timeouts and a diagnostic allowlist. R03.2 adds peer-version observation after verified PING, freshness expiry and isolation from manual command results. A recognized version is not device authentication. See [WEXP interoperability](docs/WEXP-INTEROP.md) and the [companion C5 project](https://github.com/24gb86mgyr-cmd/BitPirateC5WirelessExpander).
 
-## Historical baseline: v0.1.1-demo (uncompiled candidate)
+## Instrument suite
 
-The first milestone isolates display, keyboard and watchlist navigation from all network services. Quotes are fixed illustrative values, explicitly labeled DEMO / OFFLINE. They are not current prices or investment signals.
+<p align="center"><img src="firmware/R03.0/assets/carousel-preview.png" alt="Actual firmware artwork preview showing all twelve instrument carousel screens" width="100%"></p>
 
-- 12 sample rows; bounded scrolling, page navigation and refresh.
-- Amber financial terminal theme, market and about views.
-- Bounded case-insensitive USB command interface and framed demo tape export.
-- Portable data-provider fixture and parser tests; see [build gate](docs/BUILD.md) and [serial protocol](docs/SERIAL.md).
-- Landscape display detection and orientation toggle.
-- Off-screen rendering with direct-draw fallback.
-- USB serial diagnostics at 115200 baud (when USB CDC is available).
-- No Wi-Fi, credentials, live market calls, Base44 or ArduinoJson dependencies.
+<details><summary>Original Night Heron boot artwork</summary>
+<p align="center"><img src="firmware/R03.0/assets/boot-original.png" alt="Original Night Heron boot artwork: heron emblem in gold on black" width="480"></p>
+</details>
 
-[Arduino sketch](firmware/MicroTerminal/MicroTerminal.ino) · [Hardware acceptance](docs/ACCEPTANCE.md) · [Architecture and next steps](docs/ARCHITECTURE.md)
+| Instrument | Function |
+| --- | --- |
+| Terminal / Dictionary | Native command entry, bounded scrollback, scoped help and aliases |
+| WEXP / Wi-Fi | Framed C5 diagnostics and bounded, explicitly started S3/C5 survey; results may be partial |
+| NFC | ST25R3916 local NFC-A workflows with firmware safety interlocks |
+| Radio | SX1262 LoRa receive and GNSS status/acquisition; guarded test operations |
+| BLE / Bus | Local Bluetooth discovery and bus diagnostics |
+| Power / System | ADC estimates, heap, uptime, reset state and health |
+| Console / Settings | Device and Lab contract diagnostics, display and configuration controls |
 
-## Build
+The artwork is from the actual repository; the architecture graphic above is explanatory, not a screenshot. No claim of simultaneous peripheral operation or universal hardware support is made.
 
-1. Preserve the working BitPirate / Wireless Expander source and flashable binary before replacing firmware on the Cardputer. Do not flash if you cannot restore it.
-2. Install the M5Stack board package in Arduino IDE and select **M5Cardputer**. Install an ADV-compatible M5Cardputer library and its declared dependencies (M5Unified, M5GFX). See the [official Arduino guide](https://docs.m5stack.com/en/arduino/m5cardputer/program) and [library](https://github.com/m5stack/M5Cardputer).
-3. Clone this private repository locally, open firmware/MicroTerminal/MicroTerminal.ino and Verify. Record the actual installed core/library versions and flash settings.
-4. Upload only to the Cardputer, using its verified download-mode serial port. Disconnect the ESP32-C5 from the computer first. Follow the official board instructions. Restore the prior firmware if acceptance fails.
+## On-device evidence · R03.2
 
-No binary is supplied and this candidate has not yet been cross-compiled or tested on a physical Cardputer.
+The firmware can retain **64 numeric health observations** in a volatile ring, sample periodically every five seconds or on observed state/fault changes (minimum 250 ms), and freeze a generation-tagged snapshot for paginated reading.
 
-## Research foundation
+```text
+C5 PEER
+LAB EVIDENCE STATUS
+LAB EVIDENCE SNAPSHOT
+LAB EVIDENCE PAGE 1
+```
 
-[The Moat Portfolio — 2026-11-29 research snapshot](research/moat/2026-11-29/README.md) documents the proposed five-factor franchise-quality methodology, original historical GS scenario and separate proposed JPM scenario. The structured snapshot is research-only, not live market data or an implemented scoring engine. The original PDF remains to be archived separately.
+The journal includes heap, power estimates, C5 reachability, GNSS fix availability, NFC/radio state and counters, not raw payloads, coordinates or network identifiers. The snapshot can contain up to eight pages; all pages must share boot and snapshot identifiers. Reboot clears the RAM journal.
 
-## Privacy
+[Edge protocol and implementation notes](firmware/R03.0/docs/EDGE-R032.md) · [Journal source](firmware/R03.0/src/EdgeEvidence.h) · [Peer parser](firmware/R03.0/src/C5Peer.h)
 
-10005 remains a private development project. No public distribution or release is authorized at this stage.
+## Synchronized Lab & Evidence Workbench
 
-## Original prototype
+The paired browser Lab uses local USB Web Serial at 115200 baud, checks the shared CLI4 contract and presents the firmware instrument registry. Matching firmware supports the merged survey interface. The Evidence Workbench imports one or two session JSON exports and compares the latest recorded response for each command, with timestamps and reported firmware identity.
 
-The historical Prototype file remains in the private repo for reference, but it is not the baseline. It contains an embedded feed access credential and disables TLS verification. Treat the credential as exposed: revoke/rotate it before reuse, do not copy it into new code, and keep the repository private. Rotation and history cleanup are owner-managed follow-up actions.
+| Live Lab | Offline Evidence |
+| --- | --- |
+| [Instrument interface](firmware/R03.0/lab/sync/index.html) | [Evidence Workbench](firmware/R03.0/lab/sync/evidence.html) |
+| Explicit commands, timestamped observations | Added / missing / changed / unchanged response text |
+| Local session export | Local import and change-index export |
 
-## License
+Open both through the local server in Quick start. GitHub source links are not hosted application links. Automated collection of R03.2 journal pages into the Workbench is not yet implemented; the journal is available directly through CLI4. Evidence comparison is not fault diagnosis or cryptographic attestation.
 
-MIT. See LICENSE.
+[Lab documentation](firmware/R03.0/lab/sync/README.md) · [Evidence documentation](firmware/R03.0/lab/sync/EVIDENCE-R031.md)
+
+## Quick start
+
+### 1. Download and build (macOS)
+
+[Download the exact R03.2 CI-tested source ZIP](https://github.com/24gb86mgyr-cmd/Night-Heron/archive/d7dbb61523aa751a49e75df517a36777e8d7f500.zip).
+
+```bash
+git clone https://github.com/24gb86mgyr-cmd/Night-Heron.git
+cd Night-Heron
+git checkout d7dbb61523aa751a49e75df517a36777e8d7f500
+cd firmware/R03.0
+bash build-only.sh
+```
+
+The build script defaults to the existing `~/.venvs/bitpirate/bin/python` PlatformIO environment. For another installation, set `NH_PYTHON` to its Python executable. Build only; no upload is performed. The archive contains the application, bootloader, partitions and checksums.
+
+### 2. Launch the Lab (no firmware flash required)
+
+From `firmware/R03.0`:
+
+```bash
+bash 'lab/sync/Start Lab.command'
+```
+
+Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) in Chrome or Edge. The Evidence Workbench is available from the sidebar or at `/evidence.html`.
+
+### 3. Hardware qualification and recovery
+
+Do not flash simply to explore the browser Lab. Before candidate installation, preserve a verified rollback and full-flash backup, confirm the physical S3 device and live partition map, disconnect competing USB clients and the C5 upload connection, and enter G0 ROM download mode. Use the existing guarded `flash.command` only on its supported standalone layout; never write a standalone app to an incompatible Launcher partition layout. The C5 is not part of this upload.
+
+See [R03.0 deployment and acceptance notes](firmware/R03.0/RELEASE-R030.md), [R03.2 candidate notes](firmware/R03.0/docs/EDGE-R032.md), and the [historical R02.7 rollback documentation](firmware/R03.0/docs/legacy/R027-README.md). A successful build is not permission to bypass installer checks.
+
+## Engineering and validation
+
+**Verified CI measurements — December 10, 2026**, at commit `d7dbb61`.
+
+| Measurement | Result |
+| --- | ---: |
+| ESP32-S3 application binary | 2,006,480 bytes |
+| Static RAM reported by PlatformIO | 97,828 / 327,680 bytes (29.9%) |
+| Physical flash utilization reported by PlatformIO | 23.9% |
+| Application budget enforced by build script | 3.5 MiB |
+| Journal static size bound | <4,300 bytes |
+
+The flash percentage uses physical flash capacity, not the application partition. Runtime heap and actual instrument coexistence require physical testing.
+
+| Automated gate | Result on CI run #5 |
+| --- | --- |
+| Source SHA-256 verification | PASS |
+| Generated interface contract | PASS |
+| Native C++ regression suite | PASS |
+| Evidence parser / compatibility suite | PASS |
+| Chromium / mocked serial integration | PASS |
+| Actual ESP32-S3 target build and artifact upload | PASS |
+| R03.2 hardware acceptance | NOT YET QUALIFIED |
+
+[Workflow](.github/workflows/night-heron-compatibility.yml) · [Test suite](firmware/R03.0/tests) · [Build script](firmware/R03.0/build-only.sh) · [Shared contract](firmware/R03.0/contract/lab.json)
+
+## Repository map
+
+```text
+firmware/R03.0/       Active source tree (R03.2 runtime)
+  src/                Embedded C++ / transport / instruments
+  contract/           Shared interface specification
+  lab/sync/           Local operations and evidence workspace
+  tests/              Native and integration regression tests
+releases/             Historical source archives
+docs/                 Architecture and interoperability
+research/moat/        Historical financial research
+web/                  Earlier web terminal prototype
+firmware/MicroTerminal/  Historical offline firmware
+```
+
+## Development direction
+
+Next priorities: versioned S3/C5 capability discovery, coordinated instrument lifecycle, correlated processor diagnostics, automated device-journal collection and longer hardware endurance testing. These are planned engineering objectives, not shipped features. The complete C5 bridge source is not currently published in the companion repository.
+
+## Historical research and security
+
+The project originated as 10005 / MicroTerminal. [Moat portfolio research](research/moat/2026-11-29/README.md) and the [historical browser terminal](web/) remain research/demo material, not live market prices or investment signals. External Base44 services are linked, not fully migrated.
+
+Use only equipment and networks you own or are authorized to test. The legacy C5 bridge is unauthenticated and unencrypted: keep it on a trusted isolated LAN; do not expose it to the public internet. Local session exports can contain network identifiers and coordinates, so inspect before sharing. The historical Prototype file was previously documented as containing an embedded credential and disabled TLS verification. Treat that credential as exposed, revoke/rotate it and assess Git history; this documentation change does not remediate it. Do not use that prototype as a deployment baseline.
+
+## License and acknowledgments
+
+[MIT license](LICENSE). See [upstream license notice](firmware/R03.0/UPSTREAM-LICENSE.txt) and the corresponding dependency licenses. Built using [M5Stack](https://github.com/m5stack) libraries, [RadioLib](https://github.com/jgromes/RadioLib), and prior [ESP32-Bit-Pirate](https://github.com/geo-tp/ESP32-Bit-Pirate) integration work. Independent project; no endorsement or affiliation is implied.
