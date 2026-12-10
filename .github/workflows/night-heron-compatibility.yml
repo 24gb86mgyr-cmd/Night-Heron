@@ -1,7 +1,7 @@
 name: Night Heron compatibility
 on:
   push:
-    branches: [main, r03.1-evidence-workbench]
+    branches: [main, r03.1-evidence-workbench, r03.2-edge-evidence]
   pull_request:
     branches: [main]
 permissions:
@@ -36,3 +36,24 @@ jobs:
           chromium_path="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           sudo ln -sf "$chromium_path" /usr/bin/chromium
           python lab/sync/test_browser.py
+
+  esp32-s3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: firmware/R03.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PlatformIO
+        run: python -m pip install platformio==6.1.18
+      - name: Compile actual Cardputer ADV target
+        run: NH_PYTHON="$(command -v python)" bash build-only.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cardputer-adv-candidate
+          path: firmware/R03.0/releases/
+          if-no-files-found: error
