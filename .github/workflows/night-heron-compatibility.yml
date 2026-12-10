@@ -1,7 +1,7 @@
 name: Night Heron compatibility
 on:
   push:
-    branches: [main, r03.1-evidence-workbench, r03.2-edge-evidence]
+    branches: [main, r03.1-evidence-workbench, r03.2-edge-evidence, r03.2.1-coexistence]
   pull_request:
     branches: [main]
 permissions:
