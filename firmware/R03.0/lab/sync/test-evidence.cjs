@@ -5,4 +5,15 @@ const a=E.parse(fixture([['POWER','1',1],['POWER','2',2],['STATUS','ok',3],['BUI
 assert.deepEqual(Object.fromEntries(E.compare(a,b).map(r=>[r.cmd,r.state])),{BUILD:'MISSING','GPS STATUS':'ADDED',POWER:'CHANGED',STATUS:'UNCHANGED'});
 assert.equal(E.latest(a).get('POWER').body,'2');assert.deepEqual(E.summary(a),{count:4,commands:3,first:1,last:4});
 for(const bad of ['{}','bad',fixture([['X','x',-1]]),fixture([['X','x'.repeat(32769),1]]),fixture(Array.from({length:181},()=>['X','x',1]))])assert.throws(()=>E.parse(bad));
-console.log('Evidence core: PASS');
+const spec=require('./contract.json'),version='Night Heron ADV R03.0-SYNC / CLI4',contract='CONTRACT='+spec.id+'\n'+spec.modules.map((m,i)=>String(i+1).padStart(2,'0')+'|'+m[0]+'|'+m[1]).join('\n');
+const pack=(history,handshake)=>E.parse(JSON.stringify({schema:1,source:'CLI4 USB',history,...(handshake?{handshake}:{})}));
+const obs=(cmd,body,time=1)=>({cmd,body,time});
+assert.equal(E.compatibility(pack([],{version,contract}),spec).state,'MATCH');
+assert.equal(E.compatibility(pack([obs('VERSION',version),obs('LAB CONTRACT',contract)]),spec).state,'MATCH');
+assert.equal(E.compatibility(pack([],{version,contract:contract.replace(spec.id,'0000000000000000')}),spec).state,'MISMATCH');
+assert.equal(E.compatibility(pack([],{version,contract:contract.replace('01|terminal|TERMINAL','01|terminal|WRONG')}),spec).state,'MISMATCH');
+assert.equal(E.compatibility(pack([],{version,contract:''}),spec).state,'LEGACY / NO CONTRACT');
+assert.equal(E.compatibility(pack([]),spec).state,'UNKNOWN');
+assert.equal(E.compatibility(pack(Array.from({length:180},(_,i)=>obs('POWER','x',i)),{version,contract}),spec).state,'MATCH');
+assert.throws(()=>pack([],{version:4,contract}));
+console.log('Evidence core and firmware compatibility: PASS');
