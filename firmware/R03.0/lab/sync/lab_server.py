@@ -78,7 +78,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     def do_GET(self):
-        if self.path != PATH:
+        if self.path not in (PATH, "/api/mqtt/status"):
             return super().do_GET()
         authority = f"127.0.0.1:{self.server.server_port}"
         if (self.headers.get("Host") != authority
@@ -86,7 +86,12 @@ class Handler(SimpleHTTPRequestHandler):
                 or self.headers.get("Origin") not in (None, "http://" + authority)):
             self.send_error(403)
             return
-        body = json.dumps(self.server.health.get()).encode("utf-8")
+        if self.path == "/api/mqtt/status":
+            fabric = getattr(self.server, "fabric", None)
+            value = fabric.status() if fabric else {"schema":1,"broker":"NOT STARTED","delivery":"WAITING","observation":None,"history":[]}
+        else:
+            value = self.server.health.get()
+        body = json.dumps(value).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
