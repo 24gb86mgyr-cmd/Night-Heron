@@ -1,0 +1,7 @@
+# R03.5 SENTINEL deck candidate
+
+A 16-position local carousel on the native 240x135 Cardputer display. Twelve CLI4 contract instruments retain indexes and shortcuts. Four local-only cards: SENTINEL (existing heartbeat and observed version), EVIDENCE (volatile journal summary and explicit snapshot), MESH (explicit read-only ZB STATUS through the existing bounded C5 route), NEXUS (planned host, no fake connectivity).
+
+Native RGB565 navy/mint/blue theme, high contrast text, pixel-aligned vector glyphs and large 2x card titles. Original boot artwork and legacy assets retained. Arrows cycle all 16 positions; Enter opens. Escape/Del backs out of additional cards; R requests mesh status, Enter freezes evidence. Mesh status is a bounded observation, not initialization, joining, commissioning or authentication. The current SENTINEL v7.1.1 firmware's support for this command is unverified. BLE reception stays with an external observer; no simultaneous scan is initiated. NEXUS is not deployed or discovered.
+
+LAB CONTRACT and original 12 indexes unchanged; LAB STATUS adds LOCAL_CARD and LOCAL_VIEW where relevant. BUILD and serial startup banner identify the UI candidate separately from the existing EDGE protocol version. No C5 firmware change, no OTA service, no automatic flash. CI and physical display, keyboard, radio guard, power/heap and WEXP/CLI4 regression acceptance required before installation.
