@@ -20,3 +20,12 @@ For initial compatibility testing, use only PING, VERSION and INFO against the o
 ## Status
 
 Documentation only. No Base44 deployment, gateway firmware change, upstream fork, or physical connectivity test performed. The existing protocol documentation records historical hardware validation, not a fresh test of the installed device.
+
+## Addendum: v6.9 Zigbee/Thread diagnostics (experimental)
+
+Two new allowlisted verbs, `ZB STATUS` and `ZB SCAN`, follow the exact transport rules above: same one-shot `@C5 BEGIN/END` framing, same 45-second deadline, same 64 KiB cap, same "do not reflash C5 solely to add a UI" principle — the UI side (`lab/sync/zigbee-thread.html`) works whether or not the C5 side has them, and simply surfaces the firmware's own response either way.
+
+- `src/C5Frame.h`'s `allowedC5()` and `src/BitPirateModes.h`'s `scopedDiagnostic()` gained matching entries so the S3 is willing to frame and dispatch these two verbs. This does not claim the attached C5 understands them.
+- The C5 side is implemented, documented and explicitly **not validated on hardware**, in `BitPirateC5WirelessExpander` `experimental/v69/` (see that repo's `docs/EXPERIMENTAL-v6.9-ZIGBEE-THREAD.md`).
+- `src/ZbPeer.h` is a new, standalone, read-only status-text parser mirroring `C5Peer.h`'s pattern, for a future passive status header. It is not wired into `main.cpp` or `Navigation.h` by this change — see `docs/ZIGBEE-THREAD-PROPOSAL.md` for what that would require and why it's deferred.
+- Correction to the historical record: earlier guidance assumed Zigbee/Thread would need a second chip (ESP32-C6/H2) alongside the C5. That's incorrect — the ESP32-C5 already on this board has its own native IEEE 802.15.4 radio (Zigbee 3.0, Thread 1.4). No second board, no new wiring.

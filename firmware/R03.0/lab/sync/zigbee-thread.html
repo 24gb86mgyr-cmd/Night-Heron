@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night Heron / Zigbee-Thread Status</title><link rel="stylesheet" href="contract.css"><link rel="stylesheet" href="style.css"><style>
+main{max-width:980px;margin:auto}
+.zb-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;margin-bottom:20px}
+.zb-head h1{font:700 25px var(--mono);color:var(--green);margin:0}
+.zb-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.zb-top .status{display:inline-flex;align-items:center;gap:6px}
+.zb-actions{display:flex;gap:10px;flex-wrap:wrap}
+#zb-raw{min-height:160px}
+#log{min-height:220px;max-height:360px}
+</style></head><body><main>
+
+<div class="zb-head">
+  <div><p class="eyebrow">EXTENDED SERVICE / v6.9 EXPERIMENTAL</p><h1>ZIGBEE / THREAD STATUS</h1></div>
+  <a class="button" href="index.html">RETURN TO LIVE LAB</a>
+</div>
+
+<p class="note">
+This page talks to the ESP32-C5 bridge's native 802.15.4 radio through the same one-shot
+<code>@C5 BEGIN/END</code> framing the rest of the WEXP mode already uses — no second chip, no new
+transport. It calls two commands added alongside this page: <code>ZB STATUS</code> (stack state,
+read-only) and <code>ZB SCAN</code> (a passive channel scan — no pairing, no join). Both require a
+C5 firmware build with <code>NH_ZIGBEE_EXPERIMENTAL</code> enabled; see
+BitPirateC5WirelessExpander <code>docs/EXPERIMENTAL-v6.9-ZIGBEE-THREAD.md</code>. On a bridge
+without that build, or a Cardputer build without this page's small <code>C5Frame.h</code> /
+<code>BitPirateModes.h</code> allowlist additions, you'll see the firmware's own error for an
+unrecognized command — not a simulated result.
+</p>
+
+<section class="panel">
+  <h2>01 / USB SESSION</h2>
+  <div class="zb-top">
+    <span id="usb-badge" class="status"><i></i> USB DISCONNECTED</span>
+    <button id="connect" class="primary">CONNECT USB</button>
+    <button id="disconnect" hidden>DISCONNECT</button>
+    <span id="device-id" class="stamp">UNVERIFIED DEVICE</span>
+  </div>
+  <p id="link-status" class="note" role="status">Connect the Cardputer ADV via USB to begin. This opens its own serial session — close the main Lab tab's connection first if both are open, since only one page can hold the port.</p>
+</section>
+
+<section class="panel">
+  <h2>02 / DIAGNOSTICS</h2>
+  <div class="zb-actions">
+    <button id="status-btn" disabled>ZB STATUS</button>
+    <button id="scan-btn" disabled>ZB SCAN (passive, ~45s)</button>
+  </div>
+  <p class="note">Commands are explicitly initiated. No automatic radio start, no background polling.</p>
+  <pre id="zb-raw" class="response">No request sent yet.</pre>
+</section>
+
+<section class="panel">
+  <h2>03 / TRANSCRIPT</h2>
+  <div id="log" class="log" role="log" aria-label="Serial transcript">No live session.</div>
+</section>
+
+<p class="note">
+Companion change: the Cardputer ADV side also gains a read-only <code>ZbPeer.h</code> status
+mirror (modeled on the existing <code>C5Peer.h</code> version-observation pattern), staged as a
+new file, not yet wired into the main firmware UI pending its own hardware review. See
+<code>docs/ZIGBEE-THREAD-PROPOSAL.md</code> for the proposed 13th carousel panel this page is a
+precursor to.
+</p>
+
+<footer>LOCAL / USB ONLY · NO AUTHENTICATION ON THE C5 LINK · EXPERIMENTAL, NOT HARDWARE-VALIDATED</footer>
+</main>
+<script src="zigbee-thread.js"></script>
+</body></html>
