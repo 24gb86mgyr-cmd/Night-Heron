@@ -9,7 +9,7 @@ struct C5Peer {
  bool seen=false,valid=false;
  void invalidate(){valid=false;}
  bool fresh(uint32_t now)const{return valid&&uint32_t(now-observedAt)<=300000u;}
- const char* state(uint32_t now)const{return fresh(now)?(!strcmp(version,"v6.7-bridge-safe-candidate")?"KNOWN V6.7":"UNRECOGNIZED VERSION"):seen?"STALE / UNVERIFIED":"NOT OBSERVED";}
+ const char* state(uint32_t now)const{return fresh(now)?(!strcmp(version,"v6.7-bridge-safe-candidate")?"KNOWN V6.7":!strcmp(version,"v6.9-aurora-candidate")?"AURORA CANDIDATE":"UNRECOGNIZED VERSION"):seen?"STALE / UNVERIFIED":"NOT OBSERVED";}
  bool observe(const char* text,uint32_t now,bool complete){
   valid=false;if(!complete||!text)return false;
   constexpr char prefix[]="ESP32-C5 BRIDGE VERSION: ";

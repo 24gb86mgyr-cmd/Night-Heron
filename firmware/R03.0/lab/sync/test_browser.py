@@ -43,6 +43,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(Path(os.environ.get('NH_PREVIEW_DIR',tempfile.gettempdir()))/'Night-Heron-Lab-R030-Preview.png'),full_page=True)
     for mid in ['terminal','wexp','nfc','radio','ble','system','power','bus','wifi','console','settings','dictionary','weather','home']:
         page.locator(f'[data-view="{mid}"]').click();assert page.locator('#main').inner_text()
+    page.locator('[data-view="bus"]').click();assert page.locator('[data-send="H2 STATUS"]').is_disabled()
     page.locator('[data-view="dictionary"]').click();page.locator('#dict-search').fill('GNSS');assert page.locator('tbody tr').count()>0
     page.locator('#connect').click();page.wait_for_function("document.querySelector('#usb-badge').textContent.includes('VERIFIED')&&!document.querySelector('#usb-badge').textContent.includes('UNVERIFIED')")
     page.locator('[data-view="home"]').click();page.locator('[data-collect="device-view"]').click();page.wait_for_function("document.querySelector('#crumb').textContent.includes('POWER')");page.locator('[data-send="POWER"]').click();page.wait_for_function("document.querySelector('#instrument-data').textContent.includes('82%')");assert '—' in page.locator('#instrument-data').inner_text();page.locator('[data-send="POWER"]').click();page.wait_for_function("window.sent.filter(x=>x==='LOCAL POWER\\n').length===2");page.wait_for_timeout(100)

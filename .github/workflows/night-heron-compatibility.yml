@@ -1,9 +1,9 @@
 name: Night Heron compatibility
 on:
   push:
-    branches: [main, r03.1-evidence-workbench, r03.2-edge-evidence, r03.2.1-coexistence, r03.3-mqtt-fabric]
+    branches: [main, r03.1-evidence-workbench, r03.2-edge-evidence, r03.2.1-coexistence, r03.3-mqtt-fabric, aurora-fabric-integration]
   pull_request:
-    branches: [main]
+    branches: [main, r03.3-mqtt-fabric]
 permissions:
   contents: read
 jobs:
