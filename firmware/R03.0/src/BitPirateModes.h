@@ -50,6 +50,12 @@ inline const char* scopedDiagnostic(unsigned mode,const char* cmd){
   if(!strcmp(cmd,"WIFI HELP"))return "C5 WIFI HELP";
   if(!strcmp(cmd,"SCAN 24")||!strcmp(cmd,"SCAN24")||!strcmp(cmd,"WIFI SCAN24")||!strcmp(cmd,"WIFI SCAN 24")||!strcmp(cmd,"WIFI SCAN 2.4"))return "C5 WIFI SCAN24";
   if(!strcmp(cmd,"SCAN 5")||!strcmp(cmd,"SCAN5")||!strcmp(cmd,"WIFI SCAN5")||!strcmp(cmd,"WIFI SCAN 5"))return "C5 WIFI SCAN5";
+  // v6.9 experimental: Zigbee/Thread (802.15.4) diagnostics on the C5's
+  // native radio. See BitPirateC5WirelessExpander docs/EXPERIMENTAL-v6.9-
+  // ZIGBEE-THREAD.md. Passed through only; the C5 firmware itself decides
+  // whether it recognizes these (requires its NH_ZIGBEE_EXPERIMENTAL build).
+  if(!strcmp(cmd,"ZB STATUS"))return "C5 ZB STATUS";
+  if(!strcmp(cmd,"ZB SCAN"))return "C5 ZB SCAN";
  }
  if(mode==13){if(!strcmp(cmd,"SCAN"))return "BLE SCAN";if(!strcmp(cmd,"STOP"))return "BLE CANCEL";if(!strcmp(cmd,"STATUS"))return "BLE STATUS";}
  if(mode==24){if(!strcmp(cmd,"RX"))return "LORA RX";if(!strcmp(cmd,"INIT"))return "LORA INIT";if(!strcmp(cmd,"STOP"))return "LORA STOP";if(!strcmp(cmd,"STATUS"))return "LORA STATUS";}
