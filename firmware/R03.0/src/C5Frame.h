@@ -4,7 +4,7 @@
 #include <cstdint>
 #include "FourCast.h"
 namespace NH {
-inline bool allowedC5(const char* c){if(!c)return false;if(!strncmp(c,"4CAST ",6))return validWeatherZip(c+6);const char* a[]={"PING","INFO","STATUS","NETINFO","VERSION","UPTIME","MEMORY","CHANNEL","CAPS","TIME","BRIDGE STATUS","COMMANDS","WIFI HELP","WIFI SCAN24","WIFI SCAN5"};for(auto s:a)if(!strcmp(c,s))return true;return false;}
+inline bool allowedC5(const char* c){if(!c)return false;if(!strncmp(c,"4CAST ",6))return validWeatherZip(c+6);const char* a[]={"PING","INFO","STATUS","NETINFO","VERSION","UPTIME","MEMORY","CHANNEL","CAPS","TIME","BRIDGE STATUS","COMMANDS","WIFI HELP","WIFI SCAN24","WIFI SCAN5","MESH STATUS"};for(auto s:a)if(!strcmp(c,s))return true;return false;}
 struct C5Frame {
  static constexpr unsigned LIMIT=65536, LINE=512, OUT=4096;
  char begin[32]{},end[32]{},line[LINE+1]{},text[OUT+1]{};unsigned n=0,used=0,total=0;bool begun=false,done=false,error=false,pong=false,truncated=false,needPong=false;

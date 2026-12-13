@@ -413,5 +413,40 @@ const DICTIONARY=[
     "name": "C5 PEER",
     "alias": "",
     "detail": "Observed bridge identity and freshness"
+  },
+  {
+    "name": "C5 MESH STATUS",
+    "alias": "",
+    "detail": "Read native C5 mesh profile / state"
+  },
+  {
+    "name": "H2 STATUS",
+    "alias": "",
+    "detail": "Read local H2 UART state"
+  },
+  {
+    "name": "H2 RESULT",
+    "alias": "",
+    "detail": "Read bounded raw H2 capture"
+  },
+  {
+    "name": "H2 STATE",
+    "alias": "",
+    "detail": "Query armed H2 role / address"
+  },
+  {
+    "name": "H2 CHANNEL",
+    "alias": "",
+    "detail": "Query armed H2 channel"
+  },
+  {
+    "name": "H2 ADDRESS",
+    "alias": "",
+    "detail": "Query armed H2 addresses"
+  },
+  {
+    "name": "H2 NEIGHBORS",
+    "alias": "",
+    "detail": "Query armed Thread H2 neighbors"
   }
 ];
