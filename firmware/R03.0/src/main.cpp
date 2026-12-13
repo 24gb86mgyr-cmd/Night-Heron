@@ -228,7 +228,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  }
  else if(is("STATUS")){out.add("LOCAL CLI: READY\nUSB CLI: READY at 115200\nCommands: %lu\n",(unsigned long)commands);if(usbSeen)out.add("Last USB command %lu s ago\n",(unsigned long)((millis()-lastUsb)/1000));else out.add("No USB command observed since boot\n");out.add("NFC: %s\nWi-Fi: %s\nWeb: %s\n",Nfc::message,Net::status,Web::active()?"ON":"OFF");}
  else if(is("CLEAR"))out.add("Local keyboard: CLS clears screen and history.\n");
- else if(is("LAB CONTRACT")){out.add("CONTRACT=%s\nFIRMWARE=%s\nPROTOCOL=CLI4\nDISPLAY=240x135\nMODULES=12\nSURVEY_PAGE_ROWS=8\nEDGE_EVIDENCE=1\nEDGE_FIRMWARE=%s\n",NHLab::ID,NHLab::VERSION,NH::EDGE_VERSION);for(unsigned i=0;i<NHLab::COUNT;++i)out.add("%02u|%s|%s\n",i+1,NHLab::modules[i].id,NHLab::modules[i].title);}
+ else if(is("LAB CONTRACT")){out.add("CONTRACT=%s\nFIRMWARE=%s\nPROTOCOL=CLI4\nDISPLAY=240x135\nMODULES=12\nSURVEY_PAGE_ROWS=8\nEDGE_EVIDENCE=1\nAURORA_MESH=1\nEDGE_FIRMWARE=%s\n",NHLab::ID,NHLab::VERSION,NH::EDGE_VERSION);for(unsigned i=0;i<NHLab::COUNT;++i)out.add("%02u|%s|%s\n",i+1,NHLab::modules[i].id,NHLab::modules[i].title);}
  else if(is("LAB EVIDENCE STATUS")){out.add("EDGE_EVIDENCE=1 LIVE_COUNT=%u LIVE_DROPPED=%lu\n",evidence.count,(unsigned long)evidence.dropped);evidenceMeta(out);}
  else if(is("LAB EVIDENCE SNAPSHOT")){evidence.capture();evidenceMeta(out);}
  else if(!strncmp(cmd,"LAB EVIDENCE PAGE ",18)){unsigned page=0;if(!NH::evidencePage(cmd+18,page))out.add("ERR evidence page 1-8\n");else evidencePageReply(out,page);}
@@ -238,7 +238,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("SURVEY CANCEL")){Survey::stop();surveySnapshot(out);}
  else if(!strncmp(cmd,"SURVEY PAGE ",12)){unsigned page=0;if(!NHLab::pageNumber(cmd+12,page))out.add("ERR page 1-4\n");else surveySnapshot(out,page);}
  else if(is("BUILD"))out.add("Unified %s; CLI4 USB protocol\n",NH::EDGE_VERSION);
- else if(is("VERSION"))out.add("Night Heron ADV %s / CLI4\n",NH::EDGE_VERSION);
+ else if(is("VERSION"))out.add("Night Heron ADV R03.3-AURORA-CANDIDATE / CLI4\n");
  else if(is("PING"))out.add("PONG\n");
  else if(is("CHRONOS"))out.add("MONOTONIC_US=%llu\nC5_LAST_MS=%lu\nC5_FRAME=%s\nClock is boot-relative; not UTC or exchange latency.\n",(unsigned long long)esp_timer_get_time(),(unsigned long)C5::elapsed,C5::frame.done?"COMPLETE":"UNVERIFIED");
  else if(is("FIELD STATUS")){out.add("FIELD=%s\nWi-Fi restore=%s\nNFC=%s\nBLE=%s\nLORA=%s\nGNSS=%s\n",pendingField!=FieldOp::None?"QUEUED":fieldActive()?"ACTIVE":"IDLE",restoreWifi?"YES":"NO",Nfc::message,BenchBle::status,BenchRadio::status,BenchGps::status);}
@@ -369,7 +369,7 @@ constexpr Plate plates[]={
  {"BLE","Passive survey","Bluetooth LE","WIRELESS",4},
  {"SYSTEM","Memory / uptime","Chip diagnostics","CORE",5},
  {"POWER","Voltage monitor","ADC estimate","ENERGY",6},
- {"BUS","I2C pin map","Grove interface","INTERFACE",11},
+ {"BUS","Thread / Zigbee","Grove interface","INTERFACE",11},
  {"WIFI","Wi-Fi station","Local connection","LINK",1},
  {"CONSOLE","Local web AP","Isolated session","CONTROL",9},
  {"SETTINGS","Display / USB","Device preferences","CONFIG",8},
@@ -427,7 +427,7 @@ void carouselScreen(){
   const uint16_t bg=sel?ACTIVE:PAPER,fg=sel?SIGNAL:IVORY;
   d.fillRoundRect(x,y,74,20,4,bg);d.drawRoundRect(x,y,74,20,4,sel?SIGNAL:RULE);
   if(sel)d.fillRect(x+2,y+5,2,10,SIGNAL);
-  ink(x+7,y+6,NHLab::modules[n].title,fg,bg);
+  ink(x+7,y+6,n==unsigned(NH::Mode::Bus)?"MESH BUS":NHLab::modules[n].title,fg,bg);
  }
  footer(plates[i].detail1,"ARROWS / ENTER  |  1-9 0 S D");
 }
@@ -439,7 +439,7 @@ void h2Panel(){
   line(8,47,"Attach H2 CLI profile only.",IVORY);
   line(8,60,"Disconnect NFC before arming.",AMBER);
   line(8,74,"T Thread / Z Zigbee",SIGNAL);
-  line(8,88,"No automatic radio commands.",MUTED);
+  line(8,88,"C5: Fn+T / C5 MESH STATUS",MUTED);
   footer("T / Z ARM  |  DEL HOME","115200 8N1 / G1 RX G2 TX");return;
  }
  line(8,23,H2Console::profileName(),SIGNAL,2);
@@ -682,10 +682,10 @@ void setup(){
  Console::displayOK=d.width()==240&&d.height()==135;
  // Physical opt-in after any reboot: brownouts may appear as a subsequent software reset.
  Console::nfcGuard.begin(true);
- Console::scrollback.append("NIGHT HERON / R03.2.1\nH help / D dictionary\nLAB EVIDENCE STATUS\n");Console::evidence.boot=esp_random();
+ Console::scrollback.append("NIGHT HERON / AURORA\nH help / D dictionary\nLAB EVIDENCE STATUS\n");Console::evidence.boot=esp_random();
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::settings.active());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
- Console::usbReply.begin("Night Heron R03.2.1-COEXIST / CLI4 / HELP\n");
+ Console::usbReply.begin("Night Heron R03.3-AURORA-CANDIDATE / CLI4 / HELP\n");
 }
 void loop(){
  M5Cardputer.update();Console::localC5Tick();Console::keyboardTick();
