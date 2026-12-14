@@ -34,6 +34,8 @@ static bool dirty=true;
 #include "NetworkSurvey.h"
 #include "BenchBle.h"
 #include "BenchRadio.h"
+#include <SD.h>
+#include "NfcArchive.h"
 namespace Web { extern bool active(); }
 namespace PowerStats {
 static NH::PowerMonitor monitor;static NH::FaultRing faults;static uint32_t last=0;
@@ -76,6 +78,7 @@ static uint32_t localC5Started=0;
 static bool displayOK=false;
 static NH::Navigation nav;
 static NH::LocalDeck deck;
+static bool meshThreadPage=false;
 static bool meshPending=false,meshSeen=false;static uint32_t meshStarted=0,meshAt=0;static char meshText[3][37]{};static const char* meshNotice="R: request ZB STATUS";
 static NH::UserSettings settings,settingsDraft;
 static NH::UserAliases userAliases;
@@ -165,6 +168,12 @@ static bool listCommands(const char* cmd,Reply& out,bool scoped){
 }
 static unsigned dictionaryCount(){unsigned n=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);for(const auto& e:userAliases.entries)if(*e.name)++n;return n;}
 static const NH::UserAliases::Entry* customAt(unsigned i){const unsigned n=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);if(i<n)return nullptr;i-=n;for(const auto& e:userAliases.entries)if(*e.name){if(!i)return &e;--i;}return nullptr;}
+static const char* archiveNotice="";
+static void archiveNfc(){
+ if(Nfc::state!=Nfc::RESULT||Nfc::operation!=Nfc::READ_TAG||!Nfc::identified||Nfc::rfWarning){archiveNotice="NO COMPLETE READ TO SAVE";dirty=true;return;}
+ if(fieldBusy()||Survey::running||Web::active()||Net::joining||Net::pending||BenchRadio::switchEnabled||BenchRadio::fault||C5::phase||!PowerStats::monitor.allow()||ESP.getFreeHeap()<32000){archiveNotice="BUSY / POWER / HEAP GUARD";dirty=true;return;}
+ archiveNotice=NHArchive::save();dirty=true;
+}
 void nfcResult(Reply& out,bool includeNdef){
   out.add("%s\n",Nfc::message);if(Nfc::state==Nfc::RESULT){out.add("UID=%s\nType=%s ATQA=%04X SAK=%02X\nCapacity=%u/%u B\n%s\n",Nfc::uid,Nfc::type,Nfc::atqa,Nfc::sak,Nfc::userBytes,Nfc::totalBytes,Nfc::ndefStatus);if(includeNdef)for(unsigned i=0;i<Nfc::shownCount;i++){const auto& r=Nfc::records[i];out.add("%u TNF=%u type=%s bytes=%u %s%s\n",i+1,r.tnf,r.type,r.bytes,r.preview,r.clipped?" [truncated]":"");}}out.add("RF shutdown warning=%s\nI2C last code=%d attempts=%u\n",Nfc::rfWarning?"YES":"NO",Nfc::lastAck,Nfc::attempts);
 }
@@ -235,7 +244,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("SURVEY START")){if(startSharedSurvey(millis()))out.add("SURVEY STARTED\n");else out.add("ERR survey not started / power, link or busy guard\n");surveySnapshot(out);}
  else if(is("SURVEY CANCEL")){Survey::stop();surveySnapshot(out);}
  else if(!strncmp(cmd,"SURVEY PAGE ",12)){unsigned page=0;if(!NHLab::pageNumber(cmd+12,page))out.add("ERR page 1-4\n");else surveySnapshot(out,page);}
- else if(is("BUILD"))out.add("Unified %s; CLI4 USB protocol; SENTINEL DECK R03.5 candidate\n",NH::EDGE_VERSION);
+ else if(is("BUILD"))out.add("Unified %s; CLI4 USB protocol; PHOSPHOR R03.5.1 candidate\n",NH::EDGE_VERSION);
  else if(is("VERSION"))out.add("Night Heron ADV %s / CLI4\n",NH::EDGE_VERSION);
  else if(is("PING"))out.add("PONG\n");
  else if(is("CHRONOS"))out.add("MONOTONIC_US=%llu\nC5_LAST_MS=%lu\nC5_FRAME=%s\nClock is boot-relative; not UTC or exchange latency.\n",(unsigned long long)esp_timer_get_time(),(unsigned long)C5::elapsed,C5::frame.done?"COMPLETE":"UNVERIFIED");
@@ -315,7 +324,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("NFC WRITE TEST")||is("NFC EMU TEST")){
   beginNfc(out,is("NFC WRITE TEST")?Nfc::WRITE_TEST:Nfc::EMU_TEST);
  }
- else if(is("NFC SCAN")){beginNfc(out);}
+ else if(is("NFC SCAN")){archiveNotice="";beginNfc(out);}
  else if(is("NFC CANCEL")){if(pendingField==FieldOp::NfcRead||pendingField==FieldOp::NfcWrite||pendingField==FieldOp::NfcEmu)pendingField=FieldOp::None;nfcGuard.clear();Nfc::leave();out.add("NFC session closed; RF shutdown warning=%s\n",Nfc::rfWarning?"YES":"NO");}
  else if(is("NFC STATUS")||is("NFC NDEF")){
   if(pendingField==FieldOp::NfcRead||pendingField==FieldOp::NfcWrite||pendingField==FieldOp::NfcEmu){out.add("NFC QUEUED; poll again\n");return;}
@@ -416,21 +425,39 @@ void glyph(int id,int x,int y,uint16_t c,int scale=2){auto& d=M5Cardputer.Displa
  }}
 static_assert(NHCarousel::COUNT==NH::MODE_COUNT,"carousel art count");
 static_assert(NH::BASE_CARDS==NH::MODE_COUNT,"local deck must preserve shared module count");
+// Original RGB565 artwork and distinct neon signs; no canvas allocation.
+void neonExtra(unsigned n){
+ auto& d=M5Cardputer.Display;
+ const uint16_t colors[]={rgb565(75,255,155),rgb565(70,225,255),rgb565(240,70,255),rgb565(95,150,255)};
+ const uint16_t glow[]={rgb565(12,65,37),rgb565(11,52,76),rgb565(64,12,65),rgb565(20,37,78)};
+ auto seg=[&](int x,int y,int a,int b){for(int j=-2;j<=2;j++){d.drawLine(x+j,y,a+j,b,glow[n]);d.drawLine(x,y+j,a,b+j,glow[n]);}d.drawLine(x,y,a,b,colors[n]);d.drawLine(x,y+1,a,b+1,colors[n]);};
+ auto ring=[&](int x,int y,int r){for(int j=-2;j<=2;j++)d.drawCircle(x,y,r+j,glow[n]);d.drawCircle(x,y,r,colors[n]);d.drawCircle(x,y,r-1,colors[n]);};
+ if(n==0){
+ seg(120,22,151,33);seg(151,33,145,64);seg(145,64,120,81);seg(120,81,95,64);seg(95,64,89,33);seg(89,33,120,22);
+ seg(99,51,109,51);seg(109,51,114,40);seg(114,40,122,63);seg(122,63,129,48);seg(129,48,140,48);
+ }else if(n==1){
+ seg(93,25,147,25);seg(147,25,147,79);seg(147,79,93,79);seg(93,79,93,25);seg(101,35,139,35);seg(101,68,139,68);
+ seg(101,52,111,52);seg(111,52,117,43);seg(117,43,124,61);seg(124,61,130,52);seg(130,52,139,52);
+ }else if(n==2){
+ const int x[]={120,145,145,120,95,95},y[]={24,38,66,80,66,38};
+ for(int k=0;k<6;k++){seg(x[k],y[k],x[(k+1)%6],y[(k+1)%6]);seg(120,52,x[k],y[k]);}
+ for(int k=0;k<6;k++)ring(x[k],y[k],4);ring(120,52,6);
+ }else{
+ for(int k=0;k<3;k++){int y=26+k*19;seg(91,y,149,y);seg(149,y,149,y+12);seg(149,y+12,91,y+12);seg(91,y+12,91,y);ring(100,y+6,3);seg(112,y+6,140,y+6);}
+ }
+}
 void carouselScreen(){
- auto& d=M5Cardputer.Display;d.setBrightness(settings.active());d.fillScreen(BG);
+ auto& d=M5Cardputer.Display;d.setBrightness(settings.active());d.fillScreen(0);
  const unsigned i=deck.index(nav.selected);char counter[16];snprintf(counter,sizeof counter,"%02u/%02u",i+1,unsigned(NH::DECK_CARDS));
  plateHeader("NIGHT HERON",counter);
  const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;
- const char* title=extra?NH::extraNames[n]:plates[i].name;
- const char* detail=extra?NH::extraDetails[n]:plates[i].detail1;
- const uint16_t accent=extra&&n>=2?AMBER:SIGNAL;
- d.fillRoundRect(36,21,168,78,7,PAPER);d.drawRoundRect(36,21,168,78,7,RULE);
- d.drawLine(18,50,10,58,VIOLET);d.drawLine(10,58,18,66,VIOLET);d.drawLine(222,50,230,58,VIOLET);d.drawLine(230,58,222,66,VIOLET);
- const int icons[]={10,11,1,5};glyph(extra?icons[n]:plates[i].glyph,120,49,accent,2);
- ink((240-int(strlen(title))*12)/2,74,title,IVORY,PAPER,2);
- line((240-int(strlen(detail))*6)/2,101,detail,MUTED);
- for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect(8+j*14,113,10,3,j==i?accent:RULE);
- ink(8,124,"ARROWS BROWSE / ENTER OPEN",IVORY,BG);
+ if(!extra){d.setSwapBytes(true);d.pushImage(56,18,NHCarousel::WIDTH,NHCarousel::HEIGHT,NHCarousel::artwork[i]);d.setSwapBytes(false);}else neonExtra(n);
+ const char* title=extra?NH::extraNames[n]:NHLab::modules[i].title;
+ const uint16_t accent=extra&&n==2?rgb565(240,70,255):rgb565(75,255,155);
+ d.drawLine(15,49,8,56,AMBER);d.drawLine(8,56,15,63,AMBER);d.drawLine(225,49,232,56,AMBER);d.drawLine(232,56,225,63,AMBER);
+ ink((240-int(strlen(title))*12)/2,91,title,accent,0,2);
+ for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect(8+j*14,110,10,3,j==i?accent:RULE);
+ ink(8,120,"ARROWS / ENTER   M: ZB/THREAD",IVORY,0);
 }
 void meshPoll(){
  if(!meshPending)return;
@@ -463,14 +490,15 @@ void localDeckScreen(){
   if(evidence.count){const auto& e=evidence.at(evidence.count-1);snprintf(b,sizeof b,"HEAP %lu K / ADC %u mV",(unsigned long)e.heap/1024,unsigned(e.adc));line(8,39,b,IVORY);snprintf(b,sizeof b,"FLAGS %04X / FAULTS %lu",unsigned(e.flags),(unsigned long)e.faults);line(8,55,b,IVORY);}
   snprintf(b,sizeof b,"SNAP %lu / %u rows",(unsigned long)evidence.generation,evidence.frozenCount);line(8,72,b,VIOLET);line(8,91,"RAM only / reboot clears",MUTED);break;
  case 3:
-  line(8,22,"C5 ZB STATUS / read only",IVORY);line(8,37,meshNotice,AMBER);
+  if(meshThreadPage){line(8,22,"THREAD / 802.15.4",VIOLET,2);line(8,45,"C5 Thread role not verified",AMBER);line(8,62,"H2 gateway not configured",MUTED);line(8,80,"No join or commissioning",MUTED);break;}
+  line(8,22,"ZIGBEE / C5 ZB STATUS",IVORY);line(8,37,meshNotice,AMBER);
   if(meshSeen&&uint32_t(now-meshAt)<=300000u){for(unsigned j=0;j<3;++j)line(8,52+j*12,meshText[j],VIOLET);}else if(meshSeen)line(8,52,"Reply stale",AMBER);
   line(8,93,"No join / no stack start",MUTED);break;
  case 4:
   line(8,22,"NEXUS / ORANGE PI",VIOLET,2);line(8,45,"Linux service host: planned",AMBER);line(8,60,"FABRIC / OBSERVER / CHRONICLE",IVORY);line(8,75,"No host discovery or OTA",MUTED);line(8,90,"USB recovery remains separate",MUTED);break;
  default:break;
  }
- footer(deck.extra==2?"ENTER FREEZE / ESC BACK":deck.extra==3?"R REQUEST STATUS / ESC BACK":"ESC BACK","LOCAL VIEW / CLI4 UNCHANGED");
+ footer(deck.extra==2?"ENTER FREEZE / ESC BACK":deck.extra==3?"LEFT/RIGHT TAB / R ZB STATUS":"ESC BACK","LOCAL VIEW / CLI4 UNCHANGED");
 }
 void metricCard(int x,int y,int w,const char* label,const char* value,uint16_t color=SIGNAL){auto& d=M5Cardputer.Display;d.fillRoundRect(x,y,w,27,3,PAPER);d.drawRoundRect(x,y,w,27,3,RULE);char a[40],b[40];int cap=(w-8)/6;if(cap>39)cap=39;snprintf(a,sizeof a,"%.*s",cap,label);snprintf(b,sizeof b,"%.*s",cap,value);ink(x+4,y+3,a,MUTED,PAPER);ink(x+4,y+15,b,color,PAPER);}
 void powerScreen(){char b[48];auto& d=M5Cardputer.Display;d.fillScreen(BG);plateHeader("07 / POWER",powerPage?"DETAIL":"LIVE");
@@ -496,7 +524,8 @@ void nfcPanel(){auto& d=M5Cardputer.Display;char b[48];
  d.drawFastHLine(8,39,224,RULE);
  if(Nfc::state==Nfc::RESULT){line(8,44,Nfc::rfWarning?"UID / RF SHUTDOWN WARNING":"UID",Nfc::rfWarning?RED:MUTED);line(8,55,Nfc::uid);line(8,68,Nfc::type);snprintf(b,sizeof b,"CAP %u/%u B  ATQA %04X  SAK %02X",Nfc::userBytes,Nfc::totalBytes,Nfc::atqa,Nfc::sak);line(8,81,b);line(8,94,Nfc::ndefStatus,MUTED);}
  else {glyph(2,199,67,IVORY,2);line(8,46,"GROVE / 13.56 MHz",MUTED);if(Nfc::attempts)snprintf(b,sizeof b,"I2C CODE %d",Nfc::lastAck);else snprintf(b,sizeof b,"I2C / --");line(8,60,b,IVORY,2);snprintf(b,sizeof b,"ATTEMPTS %u",Nfc::attempts);line(8,80,b);line(8,94,Nfc::rfWarning?"RF SHUTDOWN WARNING":"RF SHUTDOWN WARNING: NO",Nfc::rfWarning?RED:MUTED);}
- if(nfcGuard.restricted)footer(nfcGuard.available(millis())?"ARMED: ENTER READ  W/E TEST":"ENTER TO ARM","X CANCEL / DEL HOME");else footer("ENTER SCAN     X CANCEL","DEL HOME / CLI WRITE + EMU");
+ if(Nfc::state==Nfc::RESULT&&Nfc::operation==Nfc::READ_TAG){footer("S SAVE LAB OBSERVATION / ENTER SCAN",*archiveNotice?archiveNotice:"SD METADATA ONLY / DEL HOME");}
+ else if(nfcGuard.restricted)footer(nfcGuard.available(millis())?"ARMED: ENTER READ  W/E TEST":"ENTER TO ARM","X CANCEL / DEL HOME");else footer("ENTER SCAN     X CANCEL","DEL HOME / CLI WRITE + EMU");
 }
 void blePanel(){auto& d=M5Cardputer.Display;char b[48];BenchBle::Entry entries[4];unsigned count,reports;bool full;
  portENTER_CRITICAL(&BenchBle::mux);count=BenchBle::count;reports=BenchBle::reports;full=BenchBle::full;if(bleOffset>=count)bleOffset=0;unsigned remaining=count-bleOffset;unsigned n=remaining<4?remaining:4;memcpy(entries,BenchBle::entries+bleOffset,n*sizeof(entries[0]));portEXIT_CRITICAL(&BenchBle::mux);
@@ -591,13 +620,13 @@ void keyboardTick(){
  if(deck.open&&!commandOverlay){
  if(escape||keys.del){deck.back();return;}
  if(deck.extra==2&&enterEdge){evidence.capture();return;}
- if(deck.extra==3)for(char c:keys.word)if(c=='r'||c=='R'){meshRequest();return;}
+ if(deck.extra==3){if(dx||dy){meshThreadPage=!meshThreadPage;return;}for(char c:keys.word)if(c=='r'||c=='R'){meshThreadPage=false;meshRequest();return;}}
  return;
  }
  if(!commandOverlay&&!nav.inMode){
   if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
   if(enterEdge){if(deck.extra)deck.enter();else enterInstrument();return;}
-  for(char c:keys.word){int m=c>='1'&&c<='9'?c-'1':c=='0'?9:c=='s'||c=='S'?10:c=='d'||c=='D'?11:-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
+  for(char c:keys.word){if(c=='m'||c=='M'){deck.select(14,nav.selected);meshThreadPage=false;return;}int m=c>='1'&&c<='9'?c-'1':c=='0'?9:c=='s'||c=='S'?10:c=='d'||c=='D'?11:-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
  }
  if(!commandOverlay&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){
   if(nav.mode()==NH::Mode::Dictionary){unsigned n=dictionaryCount();if(escape){nav.home();return;}if(dy&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dy)%int(n));return;}if(dx&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dx*8)%int(n));return;}const auto* e=customAt(dictionarySelected);if(keys.del&&e){dictionaryCommand("ALIAS DEL ",e->name);return;}if(enterEdge){if(e){dictionaryCommand("ALIAS SET ",e->name," ");}else{const auto& entry=NH::dictionary[dictionarySelected];scrollback.append(entry.name);scrollback.append(entry.detail);keyboard.reset();commandOverlay=true;dictionaryEdit=true;terminalValid=false;}return;}for(char c:keys.word){if(c=='+'||c=='n'||c=='N'){dictionaryCommand("ALIAS SET ");return;}if((c=='e'||c=='E')&&e){char tail[72];snprintf(tail,sizeof tail," %s",e->target);dictionaryCommand("ALIAS SET ",e->name,tail);return;}}return;}
@@ -628,7 +657,7 @@ void keyboardTick(){
   if(nav.mode()==NH::Mode::Web){if(enterEdge){if(Web::active())Web::webStop();else if(!fieldBusy()&&!Survey::running&&PowerStats::monitor.allow())Web::webStart();}return;}
   if(nav.mode()==NH::Mode::Power){if(dx||dy){powerPage^=1;return;}if(enterEdge){commandOverlay=true;compatMode=1;auto& r=panelReply;r.len=0;r.text[0]=0;dispatch("FAULTS",r);scrollback.append(r.text);return;}for(char c:keys.word){if(c=='r'||c=='R'){PowerStats::reset();return;}}}
 
-  for(char c:keys.word){if(c=='c'||c=='C'||c=='s'||c=='S'||c=='v'||c=='V'){commandOverlay=true;compatMode=1;choosingMode=false;char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);scrollback.append(r.text);return;}}
+  for(char c:keys.word){if(nav.mode()==NH::Mode::Nfc&&(c=='s'||c=='S')){archiveNfc();return;}if(c=='c'||c=='C'||c=='s'||c=='S'||c=='v'||c=='V'){commandOverlay=true;compatMode=1;choosingMode=false;char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);scrollback.append(r.text);return;}}
   if(nav.mode()==NH::Mode::Radio){
    if(dx){if(!BenchRadio::active()&&!BenchGps::active&&!radioQueued()){radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;}return;}
    if(dy&&radioPage==NH::RadioPage::Profile){radioProfileRow=uint8_t((int(radioProfileRow)+dy+6)%6);return;}
@@ -710,7 +739,7 @@ void setup(){
  Console::scrollback.append("NIGHT HERON / R03.2\nH help / D dictionary\nLAB EVIDENCE STATUS\n");Console::evidence.boot=esp_random();
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::settings.active());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
- Console::usbReply.begin("Night Heron R03.2-EDGE-WEXP / CLI4 / R03.5 DECK / HELP\n");
+ Console::usbReply.begin("Night Heron R03.2-EDGE-WEXP / CLI4 / R03.5.1 PHOSPHOR / HELP\n");
 }
 void loop(){
  M5Cardputer.update();Console::localC5Tick();Console::keyboardTick();
