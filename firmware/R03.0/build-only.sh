@@ -6,6 +6,7 @@ PY="${NH_PYTHON:-$HOME/.venvs/bitpirate/bin/python}"
 shasum -a 256 -c SOURCE-SHA256SUMS
 "$PY" tools/generate-lab-contract.py --check
 bash test-native.sh
+"$PY" tools/prepare-meshcore.py
 "$PY" -m platformio run -e cardputer-adv 2>&1 | tee build.log
 APP=.pio/build/cardputer-adv/firmware.bin
 [[ $(wc -c < "$APP") -gt 0 && $(wc -c < "$APP") -le 3670016 ]] || { echo 'ERROR: exceeds 3.5 MiB app budget'; exit 1; }

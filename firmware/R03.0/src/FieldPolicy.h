@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 namespace NH {
-enum class FieldOp { None, NfcRead, NfcWrite, NfcEmu, Ble, LoRaInit, LoRaRx, LoRaTx, Gps };
+enum class FieldOp { None, NfcRead, NfcWrite, NfcEmu, Ble, LoRaInit, LoRaRx, LoRaTx, Gps, Mesh };
 // No hardware effects here. All actions are run by the foreground loop.
 struct FieldPolicy {
  FieldOp pending=FieldOp::None;
