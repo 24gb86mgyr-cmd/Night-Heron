@@ -7,6 +7,7 @@
   <a href="firmware/R03.0/docs/EDGE-R032.md"><img src="https://img.shields.io/badge/firmware-R03.2%20EDGE%20WEXP-9bff5c?style=flat-square&amp;labelColor=16101e" alt="R03.2 Edge WEXP"></a>
   <img src="https://img.shields.io/badge/protocol-CLI4-c28aff?style=flat-square&amp;labelColor=16101e" alt="CLI4 protocol">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e7b451?style=flat-square&amp;labelColor=16101e" alt="MIT license"></a>
+  <a href="https://claude.ai/artifact/TXF485Do12QQSrwqSEQzfm"><img src="https://img.shields.io/badge/%E2%9A%A1-Flash%20NH--1.0%20in%20your%20browser-39ff7a?style=flat-square&amp;labelColor=0d140e" alt="One-click browser flasher for NH-1.0"></a>
 </p>
 
 <p align="center">
@@ -98,6 +99,10 @@ Open both through the local server in Quick start. GitHub source links are not h
 [Lab documentation](firmware/R03.0/lab/sync/README.md) · [Evidence documentation](firmware/R03.0/lab/sync/EVIDENCE-R031.md)
 
 ## Quick start
+
+### 0. One-click flash, no build (NH-1.0, browser)
+
+[Flash NH-1.0 from your browser](https://claude.ai/artifact/TXF485Do12QQSrwqSEQzfm) — Chrome or Edge, Web Serial, nothing to install. Writes the exact [NH-1.0 release](https://github.com/24gb86mgyr-cmd/Night-Heron/releases/tag/NH-1.0) binary (bootloader, partitions, app) to a Cardputer ADV over USB without a full erase. Same safety notes as step 3 apply: this is a compiled candidate, not a hardware-qualified release — preserve a rollback backup first if the device already holds working firmware you care about.
 
 ### 1. Download and build (macOS)
 
