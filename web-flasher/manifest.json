@@ -1,6 +1,6 @@
 {
   "name": "Night Heron — Cardputer ADV",
-  "version": "NH-1.0 / R03.0 Sync",
+  "version": "NH-1.1 / R03.5.2 PHOSPHOR",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -16,7 +16,7 @@
           "offset": 32768
         },
         {
-          "path": "NightHeron-ADV-Unified-R03.0-Sync.bin",
+          "path": "NightHeron-ADV-Unified-R03.5.2-Phosphor.bin",
           "offset": 65536
         }
       ]

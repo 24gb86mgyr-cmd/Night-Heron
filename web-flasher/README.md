@@ -1,11 +1,9 @@
 # Public web flasher
 
-The installer is hosted on GitHub Pages at https://24gb86mgyr-cmd.github.io/Night-Heron/ using ESP Web Tools 10.4.0. No Claude account, local server, or manual binary download is required. GitHub Actions fetches the exact NH-1.0 release assets, rejects any checksum/size/offset mismatch, and deploys the files together under one HTTPS origin. The manifest intentionally identifies the R03.0 Sync candidate, not a newer main-branch build.
+Default: NH-1.1 / R03.5.2 PHOSPHOR, pinned to source 20f1d808de0a8c80f0679632b8a70426617e1f7c and the exact application from compatibility run 49260072510. No automatic main-head flashing. NH-1.0 remains at /Night-Heron/nh-1.0/. Both use the same working GitHub Pages origin and ESP Web Tools 10.4.0.
 
-## Maintainer setup (once)
+The workflow downloads the pinned CI artifact until NH-1.1 exists, then downloads its release binaries. It validates fixed SHA-256 values, offsets, image headers, lengths and application bounds before deployment. The main-branch release job publishes a prerelease only if NH-1.1 does not already exist. No overwrite. Pages publication is independent of the release job. If the release job fails, the live installer can still work, but the pinned CI artifact expires and must be preserved in a release before then.
 
-In repository Settings > Pages, select GitHub Actions as the publishing source. Merge this change and run **Publish Night Heron web flasher** on main if it does not run automatically. Confirm the deployment succeeds and the manifest and binaries return HTTP 200 from the published site. The workflow does not edit release assets or build a different firmware version.
+## Physical acceptance
 
-## Acceptance
-
-Open the published page in Chrome or Edge, connect a backed-up Cardputer ADV in G0 mode, select the port and confirm installation. Observe write completion, reboot normally, check runtime VERSION and basic input/display. The stock ESP Web Tools connection and flash path is not the guarded application-only CLI updater; only use this page for intentional standalone installation, never as a data-preserving Launcher upgrade. It cannot identify a Cardputer ADV uniquely among all ESP32-S3 boards. Physical acceptance is outstanding. Report the serial error verbatim if the board cannot be flashed; do not claim acceptance from CI alone.
+Standalone flash overwrites bootloader, partition table and application. Back up first, use only Cardputer ADV, and choose the S3 port; C5 is untouched. Optional full erase removes stored data. Verify BUILD or the boot banner reports PHOSPHOR R03.5.2 (legacy VERSION may show R03.2), navigate all 16 carousel positions and test relevant peripherals. Mesh status is read-only; Thread/NEXUS are not validated. No physical qualification claim until tested.

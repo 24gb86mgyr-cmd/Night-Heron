@@ -15,13 +15,14 @@
 <header><span class="brand">NIGHT HERON</span><span class="mono">DEPLOY / 01</span></header>
 <span class="status">RELEASE CANDIDATE</span>
 <h1>Flash Night Heron.</h1>
-<p class="lead">Connect your M5Stack Cardputer ADV over USB. Install the published firmware directly from this page.</p>
+<p class="lead">Connect your M5Stack Cardputer ADV over USB. Install the latest PHOSPHOR candidate directly from this page.</p>
 <section class="panel" aria-label="Firmware installation">
-<div class="mono">NH-1.0 &nbsp; / &nbsp; R03.0 SYNC</div>
+<div class="mono">NH-1.1 &nbsp; / &nbsp; R03.5.2 PHOSPHOR</div>
 <h2>Cardputer ADV · ESP32-S3 · 8 MB</h2>
 <p>Plug in with a USB data cable, close other serial monitors, then select your device in the browser's port dialog.</p>
+<p>16-instrument carousel · Zigbee/Thread status · neon artwork · larger terminal · battery and instrument refinements.</p>
 <p id="loading" role="status">Loading installer…</p>
-<esp-web-install-button manifest="./manifest.json">
+<esp-web-install-button manifest="./nh-1.1/manifest.json">
 <button slot="activate" type="button">Connect &amp; Install</button>
 <span slot="unsupported">Use desktop Chrome or Edge with Web Serial support.</span>
 <span slot="not-allowed">Open this page directly over HTTPS, not inside another app.</span>
@@ -29,7 +30,7 @@
 <p class="warning"><strong>Standalone installation:</strong> replaces the existing bootloader, partition table and firmware, including Launcher. Existing flash data may become inaccessible even without a full erase. Back up anything you need first. Install only on a Cardputer ADV you intend to overwrite. This release is not yet physically qualified.</p>
 <details><summary>Device not detected?</summary><p>Disconnect other ESP devices and close the Lab or other serial clients. With the Cardputer off, hold G0 while connecting USB to enter ROM download mode; release G0 after connecting. Select the ESP32-S3 USB serial port, not the C5 coprocessor. Do not disconnect the cable during installation. After completion, reboot normally with G0 released.</p></details>
 </section>
-<footer>Firmware source and <a href="https://github.com/24gb86mgyr-cmd/Night-Heron/releases/tag/NH-1.0">release notes</a> · <a href="./SHA256SUMS">SHA-256 checksums</a> · <a href="https://github.com/24gb86mgyr-cmd/Night-Heron">GitHub</a></footer>
+<footer>Firmware source and <a href="https://github.com/24gb86mgyr-cmd/Night-Heron/releases/tag/NH-1.1">release notes</a> · <a href="./nh-1.1/SHA256SUMS">SHA-256 checksums</a> · <a href="./nh-1.0/">Previous NH-1.0 installer</a> · <a href="https://github.com/24gb86mgyr-cmd/Night-Heron">GitHub</a></footer>
 </main>
 <script>
 const loading=document.getElementById('loading');
