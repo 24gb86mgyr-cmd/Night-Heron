@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 namespace NHLab {
-constexpr char ID[]="796fb49c488e470c";
+constexpr char ID[]="f1dc32defb893569";
 constexpr char VERSION[]="R03.0-SYNC";
 constexpr uint16_t rgb(unsigned r,unsigned g,unsigned b){return uint16_t(((r&248)<<8)|((g&252)<<3)|(b>>3));}
 constexpr uint16_t BG=rgb(7,6,10);

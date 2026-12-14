@@ -1,29 +1,37 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night Heron / Zigbee-Thread Status</title><link rel="stylesheet" href="contract.css"><link rel="stylesheet" href="style.css"><style>
-main{max-width:980px;margin:auto}
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night Heron / Zigbee-Thread Instrument</title><link rel="stylesheet" href="contract.css"><link rel="stylesheet" href="style.css"><style>
+main{max-width:1180px;margin:auto}
 .zb-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;margin-bottom:20px}
 .zb-head h1{font:700 25px var(--mono);color:var(--green);margin:0}
-.zb-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.zb-top,.zb-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .zb-top .status{display:inline-flex;align-items:center;gap:6px}
-.zb-actions{display:flex;gap:10px;flex-wrap:wrap}
-#zb-raw{min-height:160px}
-#log{min-height:220px;max-height:360px}
+.zb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.zb-grid div{background:#0d0a13;padding:10px 12px;min-width:0}
+.zb-grid small{display:block;color:var(--muted);font:10px var(--mono);margin-bottom:4px}
+.zb-grid b{display:block;font:600 13px var(--mono);color:var(--green);overflow-wrap:anywhere}
+.state{font:700 12px var(--mono);letter-spacing:.1em;padding:4px 9px;border:1px solid currentColor;border-radius:4px;color:var(--amber)}
+.state.ok{color:var(--green)}.state.bad{color:var(--danger)}.state.dim{color:var(--dim)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button[aria-pressed="true"]{color:var(--green);border-color:var(--green)}
+.form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.form input{width:9.5em}.form input.wide{width:20em}
+.form label{font:10px var(--mono);color:var(--muted)}
+.danger{color:var(--danger)!important;border-color:#7a2f45!important}
+#records td{font-size:11px}#records td:nth-child(2){color:var(--muted)}
+#log{min-height:200px;max-height:320px}
+.job{font:11px var(--mono);color:var(--muted);margin-top:8px}
 </style></head><body><main>
 
 <div class="zb-head">
-  <div><p class="eyebrow">EXTENDED SERVICE / v6.9 EXPERIMENTAL</p><h1>ZIGBEE / THREAD STATUS</h1></div>
+  <div><p class="eyebrow">INSTRUMENT / NH-MESH v1 / R03.8.0 CANDIDATE</p><h1>ZIGBEE / THREAD</h1></div>
   <a class="button" href="index.html">RETURN TO LIVE LAB</a>
 </div>
 
 <p class="note">
-This page talks to the ESP32-C5 bridge's native 802.15.4 radio through the same one-shot
-<code>@C5 BEGIN/END</code> framing the rest of the WEXP mode already uses — no second chip, no new
-transport. It calls two commands added alongside this page: <code>ZB STATUS</code> (stack state,
-read-only) and <code>ZB SCAN</code> (a passive channel scan — no pairing, no join). Both require a
-C5 firmware build with <code>NH_ZIGBEE_EXPERIMENTAL</code> enabled; see
-BitPirateC5WirelessExpander <code>docs/EXPERIMENTAL-v6.9-ZIGBEE-THREAD.md</code>. On a bridge
-without that build, or a Cardputer build without this page's small <code>C5Frame.h</code> /
-<code>BitPirateModes.h</code> allowlist additions, you'll see the firmware's own error for an
-unrecognized command — not a simulated result.
+This page drives the SENTINEL ESP32-C5's native IEEE 802.15.4 radio through the Cardputer over USB.
+Read-only requests travel as <code>C5 MESH …</code> on the existing one-shot <code>@C5 BEGIN/END</code> link;
+network changes go through <code>ZT DO …</code>: the request appears on the Cardputer's open Zigbee/Thread card, and only
+a physical ENTER there signs it with the locally provisioned key before the C5 will accept it. Everything shown below is parsed from records the C5 actually returned —
+nothing is simulated. A C5 running the general WEXP image reports <b>UNSUPPORTED</b>; flash the Zigbee or
+Thread profile to use this instrument.
 </p>
 
 <section class="panel">
@@ -34,33 +42,78 @@ unrecognized command — not a simulated result.
     <button id="disconnect" hidden>DISCONNECT</button>
     <span id="device-id" class="stamp">UNVERIFIED DEVICE</span>
   </div>
-  <p id="link-status" class="note" role="status">Connect the Cardputer ADV via USB to begin. This opens its own serial session — close the main Lab tab's connection first if both are open, since only one page can hold the port.</p>
+  <p id="link-status" class="note" role="status">Connect the Cardputer ADV via USB to begin. Only one page can hold the port, so disconnect the main Lab first.</p>
 </section>
 
 <section class="panel">
-  <h2>02 / DIAGNOSTICS</h2>
-  <div class="zb-actions">
-    <button id="status-btn" disabled>ZB STATUS</button>
-    <button id="scan-btn" disabled>ZB SCAN (passive, ~45s)</button>
+  <h2>02 / SENTINEL</h2>
+  <div class="zb-top"><span id="mesh-state" class="state dim">NO USB</span>
+    <button id="caps-btn" disabled>MESH CAPS</button><button id="status-btn" disabled>MESH STATUS</button>
+    <span id="fresh" class="stamp">No observation yet.</span></div>
+  <div id="identity" class="zb-grid" style="margin-top:12px"></div>
+  <div id="network" class="zb-grid" style="margin-top:10px"></div>
+</section>
+
+<section class="panel">
+  <h2>03 / DISCOVERY &amp; READ-ONLY JOBS</h2>
+  <div class="tabs" role="group" aria-label="Protocol"><button id="tab-zb" aria-pressed="true">ZIGBEE</button><button id="tab-th" aria-pressed="false">THREAD</button></div>
+  <div class="zb-actions"><button id="scan-btn" disabled>SCAN</button><button id="energy-btn" disabled>ENERGY SCAN</button><button id="cancel-btn" disabled>CANCEL JOB</button></div>
+  <div id="zb-jobs" class="form">
+    <label for="zb-short">SHORT</label><input id="zb-short" placeholder="0X1A2B" autocomplete="off">
+    <button id="interview-btn" disabled>INTERVIEW</button><button id="nbr-btn" disabled>NEIGHBOR TABLE</button>
+    <label for="zb-ep">EP</label><input id="zb-ep" placeholder="1" autocomplete="off">
+    <label for="zb-cluster">CLUSTER</label><input id="zb-cluster" placeholder="0X0000" autocomplete="off">
+    <label for="zb-attrs">ATTRS</label><input id="zb-attrs" class="wide" placeholder="0X0004,0X0005" autocomplete="off">
+    <button id="read-btn" disabled>READ</button>
   </div>
-  <p class="note">Commands are explicitly initiated. No automatic radio start, no background polling.</p>
-  <pre id="zb-raw" class="response">No request sent yet.</pre>
+  <div id="th-jobs" class="form" hidden>
+    <label for="th-addr">IPv6</label><input id="th-addr" class="wide" placeholder="FD00:DB8::1" autocomplete="off">
+    <label for="th-count">COUNT</label><input id="th-count" placeholder="3" autocomplete="off">
+    <button id="ping-btn" disabled>PING</button><button id="svc-btn" disabled>ECHO SERVICE</button>
+  </div>
+  <p id="job-line" class="job">No job.</p>
 </section>
 
 <section class="panel">
-  <h2>03 / TRANSCRIPT</h2>
+  <h2>04 / INVENTORY</h2>
+  <div id="zb-lists" class="zb-actions"><button data-list="MESH ZB DEVICES" disabled>DEVICES</button><button data-list="MESH ZB NEIGHBORS" disabled>NEIGHBORS</button><button data-list="MESH ZB REPORTS" disabled>REPORTS</button>
+    <input id="dev-short" placeholder="0X1A2B" autocomplete="off"><button id="device-btn" disabled>DEVICE DETAIL</button></div>
+  <div id="th-lists" class="zb-actions" hidden><button data-list="MESH TH NEIGHBORS" disabled>NEIGHBORS</button><button data-list="MESH TH ROUTERS" disabled>ROUTERS</button><button data-list="MESH TH ADDRS" disabled>ADDRESSES</button><button data-list="MESH TH BR" disabled>BORDER ROUTER</button></div>
+  <div class="zb-actions" style="margin-top:10px"><button id="prev-page" disabled>‹ PAGE</button><span id="page-line" class="stamp">—</span><button id="next-page" disabled>PAGE ›</button></div>
+</section>
+
+<section class="panel">
+  <h2>05 / AUTHORIZED OPERATIONS</h2>
+  <p class="note" style="margin-top:0">Open the ZIGBEE/THREAD card on the Cardputer first (M, then ENTER). Each operation is confirmed here, then again with ENTER on the Cardputer, signed by the Cardputer (HMAC-SHA256, per-boot counter) and verified by the C5.
+  Both devices need the same key, provisioned over USB only: <code>KEY GEN</code> on the C5 console, then <code>ZT KEY SET &lt;64 hex&gt;</code>
+  on the Cardputer's USB console. Compare fingerprints; this page never sees or stores the key.</p>
+  <div class="zb-top" style="margin-top:10px"><span id="key-line" class="stamp">Cardputer key: unknown</span><button id="key-btn" disabled>CHECK KEY</button></div>
+  <div id="zb-ops" class="form">
+    <label for="op-ch">CH</label><input id="op-ch" placeholder="15" autocomplete="off"><button data-op="form" class="danger" disabled>FORM PAN</button>
+    <label for="op-permit">SECONDS</label><input id="op-permit" placeholder="60" autocomplete="off"><button data-op="permit" disabled>PERMIT JOIN</button><button data-op="close" disabled>CLOSE JOIN</button>
+    <label for="op-short">SHORT</label><input id="op-short" placeholder="0X1A2B" autocomplete="off"><label for="op-ep">EP</label><input id="op-ep" placeholder="1" autocomplete="off">
+    <button data-op="on" disabled>ON</button><button data-op="off" disabled>OFF</button><button data-op="toggle" disabled>TOGGLE</button>
+    <label for="op-ieee">IEEE</label><input id="op-ieee" class="wide" placeholder="0X00124B0001020304" autocomplete="off"><button data-op="remove" class="danger" disabled>REMOVE DEVICE</button>
+    <button data-op="leave" class="danger" disabled>LEAVE + ERASE NETWORK</button>
+  </div>
+  <div id="th-ops" class="form" hidden>
+    <label for="op-thch">CH</label><input id="op-thch" placeholder="15" autocomplete="off"><button data-op="thform" class="danger" disabled>FORM NETWORK</button>
+    <button data-op="thjoin" disabled>JOIN (STORED DATASET)</button><button data-op="thleave" class="danger" disabled>LEAVE + ERASE DATASET</button>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>06 / RECORDS</h2>
+  <div class="zb-actions"><span id="records-line" class="stamp">No records.</span><button id="export-btn" disabled>EXPORT OBSERVATIONS JSON</button></div>
+  <div class="tablewrap" style="margin-top:10px"><table id="records"><thead><tr><th>TYPE</th><th>FROM</th><th>FIELDS</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="panel">
+  <h2>07 / TRANSCRIPT</h2>
   <div id="log" class="log" role="log" aria-label="Serial transcript">No live session.</div>
 </section>
 
-<p class="note">
-Companion change: the Cardputer ADV side also gains a read-only <code>ZbPeer.h</code> status
-mirror (modeled on the existing <code>C5Peer.h</code> version-observation pattern), staged as a
-new file, not yet wired into the main firmware UI pending its own hardware review. See
-<code>docs/ZIGBEE-THREAD-PROPOSAL.md</code> for the proposed 13th carousel panel this page is a
-precursor to.
-</p>
-
-<footer>LOCAL / USB ONLY · NO AUTHENTICATION ON THE C5 LINK · EXPERIMENTAL, NOT HARDWARE-VALIDATED</footer>
+<footer>LOCAL / USB ONLY · MUTATIONS SIGNED ON THE CARDPUTER · CANDIDATE FIRMWARE, NOT HARDWARE-QUALIFIED</footer>
 </main>
 <script src="zigbee-thread.js"></script>
 </body></html>

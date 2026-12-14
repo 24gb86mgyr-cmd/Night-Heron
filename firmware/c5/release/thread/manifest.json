@@ -1,0 +1,85 @@
+{
+  "schema": "NH-RELEASE-C5-1",
+  "profile": "thread",
+  "firmware_id": "v8.0.0-mesh-thread",
+  "target": "esp32c5",
+  "idf_version": "v5.5.6",
+  "chip": "esp32c5",
+  "flash": {
+    "mode": "dio",
+    "freq": "80m",
+    "size": "8MB",
+    "extra_esptool_args": {
+      "after": "hard_reset",
+      "before": "default_reset",
+      "stub": true,
+      "chip": "esp32c5"
+    }
+  },
+  "images": [
+    {
+      "offset": "0x2000",
+      "file": "bootloader.bin",
+      "bytes": 21696,
+      "sha256": "05f925fc6ca44cfd18a0204f809ae864885a8952465d7cd4c9c42f9dbacf27b7"
+    },
+    {
+      "offset": "0x8000",
+      "file": "partition-table.bin",
+      "bytes": 3072,
+      "sha256": "e7d2f36460d562a13860057187a4bba27f8f888c877a33de3950f7a83a3896b7"
+    },
+    {
+      "offset": "0x10000",
+      "file": "nh-sentinel-thread.bin",
+      "bytes": 1162848,
+      "sha256": "0c4f57bf2f0f55f43687ff788d5dfd76342d4447149d535657c0c859ad02d7a5"
+    }
+  ],
+  "app_partition_bytes": 3145728,
+  "app_bytes": 1162848,
+  "app_partition_used_pct": 36.97,
+  "config": {
+    "CONFIG_NH_PROFILE_THREAD": "y",
+    "CONFIG_NH_FW_VERSION": "v8.0.0",
+    "CONFIG_ESP_COEX_SW_COEXIST_ENABLE": "y",
+    "CONFIG_SPIRAM": "y",
+    "CONFIG_OPENTHREAD_ENABLED": "y"
+  },
+  "sdk": {
+    "lock": {
+      "schema": "NH-SDK-LOCK-1",
+      "esp_idf": {
+        "repo": "https://github.com/espressif/esp-idf",
+        "tag": "v5.5.6",
+        "commit": "880a203ae603d08a94d06aa01e0d6761958e5e9e"
+      },
+      "esp_zigbee_sdk": {
+        "repo": "https://github.com/espressif/esp-zigbee-sdk",
+        "version": "2.1.1",
+        "commit": "9787e9b2727afbc67923f6f55d407a441cc45e29",
+        "note": "esp-zigbee-lib 2.1.1 prebuilt for esp32c5 is consumed from this commit, not the component registry"
+      },
+      "toolchain": "riscv32-esp-elf esp-14.2.0_20260121 (installed by ESP-IDF idf_tools.py for v5.5.6)"
+    },
+    "esp_idf_commit": "880a203ae603d08a94d06aa01e0d6761958e5e9e",
+    "esp_zigbee_sdk_commit": "9787e9b2727afbc67923f6f55d407a441cc45e29",
+    "matches_lock": true
+  },
+  "source": {
+    "sha256": "e0979cd7251b7f62ced3f40dae13676434a56c0041411223e5eedbc1c7be55b3",
+    "files": 38,
+    "roots": [
+      "CMakeLists.txt",
+      "partitions.csv",
+      "sdkconfig.defaults",
+      "sdk.lock",
+      "profiles",
+      "main",
+      "components"
+    ]
+  },
+  "flashed": false,
+  "hardware_qualified": false,
+  "note": "Build artifact only. Follow README 'Before flashing' (full flash backup, chip/flash id) first."
+}

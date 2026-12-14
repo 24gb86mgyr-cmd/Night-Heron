@@ -1,0 +1,33 @@
+# /etc/night-heron/nexus.toml (owner root, group nightheron, mode 0640)
+
+[nexus]
+state_dir = "/var/lib/night-heron"   # CHRONICLE lives here: chronicle.sqlite (WAL)
+retention_days = 90                  # published observations older than this are pruned
+
+[health]
+bind = "127.0.0.1"                   # loopback or this host's private LAN address only
+port = 8787                          # GET /healthz (503 if the loop stalls), GET /status
+
+# One table per SENTINEL. NEXUS sends read-only NH-MESH commands only.
+[[sentinel]]
+name = "sentinel"
+host = "10.0.0.92"
+port = 2323
+poll_seconds = 60                    # MESH CAPS + MESH STATUS; minimum 30
+# Optional scheduled read-only jobs (minimum interval 600 s). Skipped when the
+# C5 runs a different image (a ZB job is skipped on the Thread image).
+# jobs = [ { command = "MESH START ZB SCAN", every_seconds = 3600 } ]
+
+[mqtt]
+enabled = false
+host = "127.0.0.1"
+port = 1883
+username = "nexus-fabric"
+password_file = "/etc/night-heron/mqtt-fabric.pass"   # mode 0640 root:nightheron
+tls = false
+# ca_file = "/etc/night-heron/broker-ca.pem"
+
+# CENTINEL v8 telemetry: read-only import from the SENTINEL repo's receiver.py
+# journal. The receiver keeps its own process, port and key.
+# [centinel]
+# receiver_db = "/var/lib/night-heron/centinel-v8.sqlite"
