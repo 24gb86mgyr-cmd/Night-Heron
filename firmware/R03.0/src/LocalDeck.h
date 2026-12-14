@@ -11,7 +11,7 @@ struct LocalDeck {
  void back(){open=false;}
  void reset(){extra=0;open=false;}
 };
-constexpr const char* extraNames[]={"SENTINEL","EVIDENCE","ZIGBEE/THREAD","NEXUS"};
-constexpr const char* extraDetails[]={"C5 health / observed peer","RAM journal / local history","Mesh status / explicit query","Linux host / planned"};
+constexpr const char* extraNames[]={"SENTINEL","EVIDENCE","GNSS","NEXUS"};
+constexpr const char* extraDetails[]={"C5 health / observed peer","RAM journal / local history","Navigation / saved waypoint","Linux host / planned"};
 static_assert(sizeof(extraNames)/sizeof(extraNames[0])==DECK_CARDS-BASE_CARDS,"deck count");
 }
