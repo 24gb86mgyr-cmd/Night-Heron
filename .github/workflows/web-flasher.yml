@@ -1,0 +1,70 @@
+name: Publish Night Heron web flasher
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ['web-flasher/**', '.github/workflows/web-flasher.yml']
+  push:
+    branches: [main]
+    paths: ['web-flasher/**', '.github/workflows/web-flasher.yml']
+permissions:
+  contents: read
+concurrency:
+  group: web-flasher-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage the public installer and exact published firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          cp web-flasher/{index.html,manifest.json,SHA256SUMS} _site/
+          cd _site
+          base=https://github.com/24gb86mgyr-cmd/Night-Heron/releases/download/NH-1.0
+          while read -r digest file; do
+            curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' "$base/$file" --output "$file"
+          done < SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
+          python3 - <<'PY'
+          import json, pathlib
+          m = json.loads(pathlib.Path('manifest.json').read_text())
+          assert m['builds'][0]['chipFamily'] == 'ESP32-S3'
+          assert m['new_install_prompt_erase'] is True
+          parts = m['builds'][0]['parts']
+          expected = [
+              ('bootloader.bin', 0, 19984),
+              ('partitions.bin', 0x8000, 3072),
+              ('NightHeron-ADV-Unified-R03.0-Sync.bin', 0x10000, 2006272),
+          ]
+          assert len(parts) == len(expected)
+          for part, (name, offset, size) in zip(parts, expected):
+              assert part == {'path': name, 'offset': offset}
+              assert pathlib.Path(name).stat().st_size == size
+          assert parts[-1]['offset'] + expected[-1][2] <= 0x410000
+          assert pathlib.Path('bootloader.bin').read_bytes()[0] == 0xe9
+          assert pathlib.Path(expected[-1][0]).read_bytes()[0] == 0xe9
+          assert pathlib.Path('partitions.bin').read_bytes()[:2] == b'\xaa\x50'
+          print('Pinned release bytes, sizes, flash offsets and image headers verified.')
+          PY
+          touch .nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy public HTTPS flasher
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Night Heron | Web Flasher</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#101418;color:#eef4f2;--esp-tools-button-color:#d4ff69;--esp-tools-button-text-color:#101418;--esp-tools-button-border-radius:10px}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 20% 0%,#213329 0,transparent 55%),#101418}main{max-width:850px;margin:auto;padding:38px 22px 64px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #34413c;padding-bottom:18px;margin-bottom:46px}.brand{font-weight:800;letter-spacing:.16em;color:#d4ff69}.mono{font-family:ui-monospace,monospace;font-size:.82rem;letter-spacing:.05em;color:#a8b9b0}h1{font-size:clamp(2.3rem,7vw,4.4rem);letter-spacing:-.055em;line-height:1;margin:15px 0 18px}p{line-height:1.65;color:#c5d0cb}.lead{font-size:1.12rem;max-width:580px}.panel{margin-top:30px;border:1px solid #3b5144;border-radius:18px;background:#141d19;padding:clamp(20px,5vw,34px)}.status{display:inline-block;border:1px solid #65764d;border-radius:99px;padding:5px 10px;color:#d4ff69;font-size:.75rem;letter-spacing:.06em}button{font:inherit;font-weight:800;border:0;border-radius:10px;padding:18px 30px;min-height:58px;background:#d4ff69;color:#111914;cursor:pointer;width:100%;font-size:1.08rem}button:hover{background:#e8ffad}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #f0d878;outline-offset:4px}esp-web-install-button:not(:defined){display:none}#loading{margin:16px 0}a{color:#d4ff69}small{color:#a8b9b0}.warning{font-size:.88rem;color:#d6cba8;margin:18px 0 0}details{border-top:1px solid #34413c;margin-top:24px;padding-top:18px}summary{cursor:pointer;font-weight:650}footer{margin-top:26px;color:#8d9e96;font-size:.82rem}
+</style>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+</head>
+<body><main>
+<header><span class="brand">NIGHT HERON</span><span class="mono">DEPLOY / 01</span></header>
+<span class="status">RELEASE CANDIDATE</span>
+<h1>Flash Night Heron.</h1>
+<p class="lead">Connect your M5Stack Cardputer ADV over USB. Install the published firmware directly from this page.</p>
+<section class="panel" aria-label="Firmware installation">
+<div class="mono">NH-1.0 &nbsp; / &nbsp; R03.0 SYNC</div>
+<h2>Cardputer ADV · ESP32-S3 · 8 MB</h2>
+<p>Plug in with a USB data cable, close other serial monitors, then select your device in the browser's port dialog.</p>
+<p id="loading" role="status">Loading installer…</p>
+<esp-web-install-button manifest="./manifest.json">
+<button slot="activate" type="button">Connect &amp; Install</button>
+<span slot="unsupported">Use desktop Chrome or Edge with Web Serial support.</span>
+<span slot="not-allowed">Open this page directly over HTTPS, not inside another app.</span>
+</esp-web-install-button>
+<p class="warning"><strong>Standalone installation:</strong> replaces the existing bootloader, partition table and firmware, including Launcher. Existing flash data may become inaccessible even without a full erase. Back up anything you need first. Install only on a Cardputer ADV you intend to overwrite. This release is not yet physically qualified.</p>
+<details><summary>Device not detected?</summary><p>Disconnect other ESP devices and close the Lab or other serial clients. With the Cardputer off, hold G0 while connecting USB to enter ROM download mode; release G0 after connecting. Select the ESP32-S3 USB serial port, not the C5 coprocessor. Do not disconnect the cable during installation. After completion, reboot normally with G0 released.</p></details>
+</section>
+<footer>Firmware source and <a href="https://github.com/24gb86mgyr-cmd/Night-Heron/releases/tag/NH-1.0">release notes</a> · <a href="./SHA256SUMS">SHA-256 checksums</a> · <a href="https://github.com/24gb86mgyr-cmd/Night-Heron">GitHub</a></footer>
+</main>
+<script>
+const loading=document.getElementById('loading');
+if(!window.isSecureContext || !('serial' in navigator)){loading.textContent='Open this page directly in desktop Chrome or Edge over HTTPS.';}
+else{
+customElements.whenDefined('esp-web-install-button').then(()=>{loading.hidden=true;});
+setTimeout(()=>{if(!customElements.get('esp-web-install-button'))loading.textContent='Installer failed to load. Check your internet connection and reload this page.';},12000);
+}
+</script>
+</body></html>
