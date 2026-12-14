@@ -2,8 +2,8 @@
 #include "CommandDictionary.h"
 namespace NH {
 // Fixed-size volatile scrollback, no heap allocation or persistence.
-template<size_t R=96,size_t V=13> struct BasicScrollback {
- static constexpr size_t COLS=37, ROWS=R, VIEW=V;
+template<size_t R=96,size_t V=13,size_t C=37> struct BasicScrollback {
+ static constexpr size_t COLS=C, ROWS=R, VIEW=V;
  char rows[ROWS][COLS+1]{};bool inputRow[ROWS]{};size_t first=0,count=0,offset=0;
  void clear(){first=count=offset=0;}
  void row(const char* s,size_t n,bool input=false){size_t i=(first+count)%ROWS;if(count==ROWS){i=first;first=(first+1)%ROWS;}else ++count;if(n>COLS)n=COLS;memcpy(rows[i],s,n);rows[i][n]=0;inputRow[i]=input;if(offset)offset=offset<maxOffset()?offset+1:maxOffset();}
@@ -16,6 +16,7 @@ template<size_t R=96,size_t V=13> struct BasicScrollback {
  const char* at(size_t i)const{return i<count?rows[(first+i)%ROWS]:"";}
 };
 using Scrollback=BasicScrollback<>;
+using LargeScrollback=BasicScrollback<96,11,29>;
 using PanelScrollback=BasicScrollback<32,10>;
 struct KeyboardLine {
  static constexpr size_t LIMIT=127, HISTORY=12;
