@@ -9,6 +9,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${IDF_PATH:?source tools/env.sh first (see README.md)}"
 : "${ESP_ZIGBEE_SDK_PATH:?source tools/env.sh first (see README.md)}"
+# ESP-IDF embeds a build timestamp in OpenThread's version string; CMake takes
+# it from SOURCE_DATE_EPOCH when set. Use the pinned ESP-IDF commit's time so
+# every machine produces the same bytes.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$IDF_PATH" log -1 --format=%ct HEAD)}"
 PROFILES=("$@")
 [[ ${#PROFILES[@]} -gt 0 ]] || PROFILES=(wexp zigbee thread)
 for p in "${PROFILES[@]}"; do
