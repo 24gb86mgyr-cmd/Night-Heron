@@ -522,7 +522,7 @@ void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
  if(dy){if(page==1&&contacts())selected=unsigned((int(selected)+dy+int(contacts()))%int(contacts()));if(page==2&&count)inboxIndex=unsigned((int(inboxIndex)+dy+int(count))%int(count));return;}
  if(enter&&page==0){if(active()||pendingField==FieldOp::Mesh){fieldCancel();return;}Reply out;if(!fieldReady(out)){notice="BUSY / POWER / HEAP";return;}if(!prepareIdentity(Net::station&&WiFi.status()==WL_CONNECTED))return;if(!queueField(out,FieldOp::Mesh)){notice="RADIO QUEUE FAILED";return;}notice="STARTING / WIFI QUIET";return;}
  for(char ch:keys.word){char c=char(toupper((unsigned char)ch));if(c=='L'&&!fieldBusy()){lab=!lab;notice=lab?"LAB PROFILE / TX LOCKED":"BOSTON RX ONLY";}
- else if(c=='A'){notice=policy.arm(now,clockOK())?"TX ARMED / LAB ONLY":"ARM REFUSED / CHECK LAB UTC";}
+ else if(c=='A'){notice=policy.arm(now,true,clockOK())?"TX ARMED / LAB ONLY":"ARM REFUSED / CHECK LAB UTC";}
  else if(c=='V'){notice=canSend()&&chat->advert()?"ADVERT QUEUED":"ADVERT BLOCKED";}
  else if(c=='P'||c=='D'){if(!canSend()){notice="TX LOCKED / BUSY";break;}ContactInfo contact;if(c=='D'&&!selectedContact(contact)){notice="SELECT CONTACT FIRST";break;}dm=c=='D';compose=true;draftLen=0;draft[0]=0;}break;}
 }
