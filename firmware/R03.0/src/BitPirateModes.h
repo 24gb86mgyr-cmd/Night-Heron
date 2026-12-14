@@ -25,7 +25,7 @@ constexpr CompatMode compatModes[]={
 static_assert(sizeof compatModes/sizeof compatModes[0]==26,"Mode numbering");
 inline unsigned compatNumber(const char* s){
  if(!s||!*s)return 0;
- if(!strcmp(s,"WIRELESS EXPANDER"))return 26;
+ if(!strcmp(s,"WIRELESS EXPANDER")||!strcmp(s,"ESP32-C5 BRIDGE")||!strcmp(s,"C5 BRIDGE"))return 26;
  unsigned n=0;bool digits=true;for(const char* c=s;*c;++c){if(*c<'0'||*c>'9'){digits=false;break;}n=n*10+unsigned(*c-'0');if(n>26)return 0;}
  if(digits)return n;
  for(unsigned i=0;i<26;++i)if(!strcmp(s,compatModes[i].name))return i+1;
