@@ -40,7 +40,7 @@ static bool prepareIdentity(bool entropy){
  if(size){if(size!=sizeof key||p.getBytes("identity",key,sizeof key)!=sizeof key||!mesh::LocalIdentity::validatePrivateKey(key)){memset(key,0,sizeof key);p.end();notice="IDENTITY INVALID / KEEP NVS";return false;}identity.readFrom(key,sizeof key);}
  else{if(!entropy){p.end();notice="CONNECT WIFI FIRST FOR ID";return false;}
   bool ok=false;for(unsigned i=0;i<32;i++){identity=mesh::LocalIdentity(&rng);if(identity.pub_key[0]!=0&&identity.pub_key[0]!=255){ok=true;break;}}
-  if(!ok||p.putBytes("identity",identity.prv_key,PRV_KEY_SIZE)!=PRV_KEY_SIZE){p.end();notice="IDENTITY SAVE FAILED";return false;}
+  if(!ok||identity.writeTo(key,sizeof key)!=sizeof key||p.putBytes("identity",key,sizeof key)!=sizeof key){memset(key,0,sizeof key);p.end();notice="IDENTITY SAVE FAILED";return false;}
  }
  memset(key,0,sizeof key);p.end();identityReady=true;snprintf(nodeName,sizeof nodeName,"NH-%02X%02X%02X",identity.pub_key[0],identity.pub_key[1],identity.pub_key[2]);return true;
 }
