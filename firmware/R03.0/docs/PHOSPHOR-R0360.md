@@ -7,3 +7,6 @@
 - LoRa: TEXT tab and LORA TEXT/LMSG for 1–56 printable bytes; receiver shows printable packet preview. Uses existing explicit arm and restricted US bench profile, raw P2P only, not MeshCore or Meshtastic. No encryption, delivery acknowledgment or routing. Independent compatible receiver required. Existing hex and status commands retained.
 - Visible mode menu hides unavailable modes; aliases added for previously blank dictionary entries. ESP32-C5 BRIDGE display label with WEXP compatibility. NFC retains read/test write but hides metadata archive and fixed emulator from the device UI; old CLI test commands retained for compatibility, no saved tag emulation claim.
 - Experimental firmware: compile and on-device validation required; no C5 firmware or partitions changed. Actual mesh integration and Zigbee/Thread stack are not implemented in this commit.
+
+
+Historical branch note: superseded by R03.7.1 reconciliation. GNSS is appended as card 18; Zigbee/Thread and MeshCore retain cards 15 and 17. G selects GNSS, M selects Zigbee/Thread, K selects MeshCore. Background BLE presence discovery is restricted to Wi-Fi disabled so it cannot delay a scheduled association. Native boot-delay test now checks the actual 6500 ms boundary. Hardware validation remains outstanding.
