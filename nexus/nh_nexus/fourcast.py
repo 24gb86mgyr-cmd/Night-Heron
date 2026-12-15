@@ -312,14 +312,34 @@ class AsyncWeather:
         raise Pending()
 
 
-def make_server(bind, port, clients, weather):
+def make_server(bind, port, clients, weather, health_port=None):
     ip=ipaddress.ip_address(bind)
     if ip.is_unspecified or not (ip.is_loopback or ip.is_private):
         raise ValueError("4CAST requires loopback or explicitly restricted private LAN")
     allowed={ipaddress.ip_address(x) for x in clients}
     if not ip.is_loopback and not allowed:
         raise ValueError("private LAN requires explicit client IP allowlist")
+    if health_port is not None and (type(health_port) is not int or not 1<=health_port<=65535):
+        raise ValueError("invalid loopback handoff port")
     class Handler(BaseHTTPRequestHandler):
+        server_version="NEXUS"
+        sys_version=""
+        def do_POST(self):
+            from .health_handoff import signed_request,reply,forward
+            from .ingest_health import Reject
+            peer=ipaddress.ip_address(self.client_address[0])
+            if not peer.is_loopback and peer not in allowed:
+                reply(self,403);return
+            if self.path!="/v1/health" or health_port is None:
+                reply(self,404);return
+            if time.monotonic()-self.server.last_health<1:
+                reply(self,429);return
+            self.server.last_health=time.monotonic()
+            try:
+                headers,body=signed_request(self)
+                status=forward(headers,body,health_port)
+            except Reject as exc:status=exc.status
+            reply(self,status)
         def log_message(self,*args):
             pass  # do not persist ZIP or coordinates
         def do_GET(self):
@@ -360,6 +380,7 @@ def make_server(bind, port, clients, weather):
     class Server(HTTPServer):
         address_family=__import__("socket").AF_INET6 if ip.version==6 else __import__("socket").AF_INET
         last_request=float("-inf")
+        last_health=float("-inf")
         def get_request(self):
             sock,addr=super().get_request()
             sock.settimeout(3)
@@ -375,7 +396,7 @@ def main(argv=None):
         cfg=tomllib.load(f)["fourcast"]
     zcta=load_zcta(cfg["zcta_file"]) if cfg.get("zcta_file") else {}
     weather=AsyncWeather(Weather(zcta,Fetcher(cfg["contact"]))) if cfg.get("async_cache",False) else Weather(zcta,Fetcher(cfg["contact"]))
-    with make_server(cfg.get("bind","127.0.0.1"),cfg.get("port",8788),cfg.get("allowed_clients",[]),weather) as server:
+    with make_server(cfg.get("bind","127.0.0.1"),cfg.get("port",8788),cfg.get("allowed_clients",[]),weather,cfg.get("health_core_port")) as server:
         try:
             server.serve_forever()
         except KeyboardInterrupt:

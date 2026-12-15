@@ -11,3 +11,6 @@ allowed_clients = []
 
 # Enable only with an ADV build supporting bounded retry on 503/429.
 async_cache = false
+
+# Optional fixed loopback handoff; enables POST /v1/health only when set.
+# health_core_port = 8787
