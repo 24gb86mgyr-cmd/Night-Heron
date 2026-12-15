@@ -120,6 +120,23 @@ class Budget:
             raise
         return removed
 
+    def checkpoint(self,db,path):
+        """Measure WAL and reclaim it under pressure if readers permit.
+        TRUNCATE is bounded by a short busy timeout. A pinned reader is
+        not killed, and inability to truncate is not success.
+        """
+        before=self.space(path)
+        passive=db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+        if before["bytes"]>=self.max_bytes or before["free_bytes"]<self.min_free:
+            old=db.execute("PRAGMA busy_timeout").fetchone()[0]
+            try:
+                db.execute("PRAGMA busy_timeout=50")
+                db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            finally:
+                db.execute(f"PRAGMA busy_timeout={old}")
+        self.space(path)
+        return passive
+
     def pressure(self,db,path):
         result=self.space(path)
         reasons=[]

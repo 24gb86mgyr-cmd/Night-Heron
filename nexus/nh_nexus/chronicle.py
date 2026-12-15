@@ -147,32 +147,46 @@ class Chronicle:
     def record(self, source: str, command: str, records: list[dict], received_at: float | None = None) -> bool:
         """Stores one NH-MESH reply. Returns False for a duplicate or a reply
         without a valid header (those are not observations)."""
-        if not records or records[0].get("t") != "hdr" or records[0].get("v") != 1:
+        if type(records) is not list or not 1<=len(records)<=128 or type(records[0]) is not dict or records[0].get("t") != "hdr" or records[0].get("v") != 1:
             return False
         hdr = privacy.header(records[0])
         boot, seq = hdr.get("boot"), hdr.get("seq")
         if not privacy.match(privacy.NAME)(source) or not privacy.boot(boot) or not privacy.counter(seq):
             return False
         at = self.clock() if received_at is None else received_at
+        if not privacy.real(0,2**53)(at):return False
         body, _ = privacy.records(records[1:])
+        encoded=json.dumps(body,separators=(",",":"))
+        if len(encoded)>65536:return False
         command = privacy.command(command)
-        cur = self.db.execute(
-            "INSERT OR IGNORE INTO observations(source,boot_id,sequence,received_at,mcu_uptime_ms,command,op,ok,code,"
-            "detail,fw,profile,records) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (source, boot.lower(), seq, at, hdr.get("up"), command, hdr.get("op"), int(bool(hdr.get("ok"))),
-             hdr.get("code"), hdr.get("detail"), hdr.get("fw"), hdr.get("profile"), json.dumps(body, separators=(",", ":"))))
-        if cur.rowcount != 1:
-            return False
-        for job in (r for r in body if r.get("t") == "job" and privacy.token(r.get("job"))):
-            self.db.execute(
-                "INSERT INTO jobs(source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,boot_id,token) DO UPDATE SET state=excluded.state,"
-                "code=excluded.code,detail=excluded.detail,records=excluded.records,last_seen=excluded.last_seen,"
-                "event_seq=CASE WHEN jobs.state IS excluded.state AND jobs.code IS excluded.code THEN jobs.event_seq ELSE jobs.event_seq+1 END,"
-                "published=CASE WHEN jobs.state IS excluded.state AND jobs.code IS excluded.code THEN jobs.published ELSE 0 END",
-                (source, job["job"].lower(), boot.lower(), job.get("op"), job.get("args"), job.get("state"), job.get("code"),
-                 job.get("detail"), job.get("records"), int(bool(job.get("mut"))), at, at))
-        return cur.rowcount == 1
+        # One reply plus its bounded job updates is atomic. SAVEPOINT also
+        # composes with the explicit offline restore transaction.
+        self.db.execute("SAVEPOINT nh_reply")
+        try:
+            cur = self.db.execute(
+                "INSERT OR IGNORE INTO observations(source,boot_id,sequence,received_at,mcu_uptime_ms,command,op,ok,code,"
+                "detail,fw,profile,records) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (source, boot.lower(), seq, at, hdr.get("up"), command, hdr.get("op"), int(bool(hdr.get("ok"))),
+                 hdr.get("code"), hdr.get("detail"), hdr.get("fw"), hdr.get("profile"), encoded))
+            if cur.rowcount != 1:
+                self.db.execute("RELEASE nh_reply")
+                return False
+            for job in (r for r in body if r.get("t") == "job" and privacy.token(r.get("job"))):
+                self.db.execute(
+                    "INSERT INTO jobs(source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,boot_id,token) DO UPDATE SET state=excluded.state,"
+                    "code=excluded.code,detail=excluded.detail,records=excluded.records,last_seen=excluded.last_seen,"
+                    "event_seq=CASE WHEN jobs.state IS excluded.state AND jobs.code IS excluded.code THEN jobs.event_seq ELSE jobs.event_seq+1 END,"
+                    "published=CASE WHEN jobs.state IS excluded.state AND jobs.code IS excluded.code THEN jobs.published ELSE 0 END",
+                    (source, job["job"].lower(), boot.lower(), job.get("op"), job.get("args"), job.get("state"), job.get("code"),
+                     job.get("detail"), job.get("records"), int(bool(job.get("mut"))), at, at))
+            self.db.execute("RELEASE nh_reply")
+            return True
+        except BaseException:
+            self.db.execute("ROLLBACK TO nh_reply")
+            self.db.execute("RELEASE nh_reply")
+            raise
+
 
     def transport_error(self, source: str, command: str, error: str) -> None:
         self.db.execute("INSERT INTO transport_events(source,at,command,error) VALUES(?,?,?,?)",
