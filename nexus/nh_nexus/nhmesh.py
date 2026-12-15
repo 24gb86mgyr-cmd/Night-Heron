@@ -84,13 +84,17 @@ def request(host: str, command: str, port: int = 2323, deadline: float = RESPONS
     rid = secrets.token_hex(4)
     t0 = time.monotonic()
     with socket.create_connection((host, port), timeout=CONNECT_TIMEOUT) as s:
-        s.settimeout(max(0.5, deadline))
+        def remaining():
+            left = deadline - (time.monotonic() - t0)
+            if left <= 0:
+                raise FrameError("response deadline exceeded")
+            return left
+        s.settimeout(remaining())
         s.sendall(f"@C5 {rid} {command}\n".encode())
         buf = b""
         begin, end = f"@C5 BEGIN {rid}", f"@C5 END {rid}"
         while True:
-            if time.monotonic() - t0 > deadline:
-                raise FrameError("response deadline exceeded")
+            s.settimeout(remaining())
             chunk = s.recv(4096)
             if not chunk:
                 raise FrameError("connection closed before END")
@@ -101,15 +105,18 @@ def request(host: str, command: str, port: int = 2323, deadline: float = RESPONS
                 break
         # The server closes after a one-shot frame; drain briefly so a forged
         # extra END line (which a correct server can never emit) is detected.
-        s.settimeout(0.3)
+        drain_until = min(t0 + deadline, time.monotonic() + 0.3)
         try:
-            while len(buf) <= FRAME_LIMIT:
+            while len(buf) <= FRAME_LIMIT and time.monotonic() < drain_until:
+                s.settimeout(max(0.001, drain_until - time.monotonic()))
                 chunk = s.recv(4096)
                 if not chunk:
                     break
                 buf += chunk
         except (socket.timeout, OSError):
             pass
+    if len(buf) > FRAME_LIMIT:
+        raise FrameError("frame exceeds 64 KiB")
     text = buf.decode("ascii", "replace")
     lines = [l.rstrip("\r") for l in text.split("\n")]
     if lines.count(begin) != 1 or lines.count(end) != 1:

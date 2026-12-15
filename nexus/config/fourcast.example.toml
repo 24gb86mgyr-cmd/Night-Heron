@@ -1,0 +1,10 @@
+# Optional independent 4CAST process. Copy to /etc/night-heron/fourcast.toml.
+[fourcast]
+bind = "127.0.0.1"
+port = 8788
+# Set a real application contact before launch.
+contact = ""
+# Local Census ZCTA Gazetteer TSV (optional for GPS requests, required for ZIP).
+# zcta_file = "/etc/night-heron/zcta.tsv"
+# For a private LAN bind, explicitly enroll ADV client IP(s).
+allowed_clients = []

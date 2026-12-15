@@ -98,56 +98,8 @@ class Health:
 
 
 def run(cfg: dict, once: bool = False) -> int:
-    if not once:
-        from .convergence import run_supervised
-        return run_supervised(cfg)
-    chronicle = Chronicle(db_path(cfg))
-    targets = targets_from(cfg)
-    observer = Observer(chronicle, targets)
-    publisher = None
-    mqtt_cfg = cfg.get("mqtt", {})
-    if mqtt_cfg.get("enabled"):
-        client = make_paho_client(mqtt_cfg, client_id=f"nexus-{os.uname().nodename}")
-        publisher = Publisher(chronicle, client, __version__, [t.sentinel.name for t in targets])
-        client.on_connect, client.on_disconnect = publisher.on_connect, publisher.on_disconnect
-        client.connect_async(mqtt_cfg.get("host", "127.0.0.1"), int(mqtt_cfg.get("port", 1883)), keepalive=30)
-        client.loop_start()
-    health = Health(chronicle, publisher, time.time())
-    srv = health.serve(cfg["health"]["bind"], int(cfg["health"]["port"]))
-    stop = threading.Event()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: stop.set())
-    receiver_db = cfg.get("centinel", {}).get("receiver_db")
-    next_prune = 0.0
-    log.info("NEXUS %s: %d sentinel(s), chronicle %s, health %s:%s", __version__, len(targets), db_path(cfg),
-             cfg["health"]["bind"], cfg["health"]["port"])
-    try:
-        while not stop.is_set():
-            with health.lock:
-                observer.tick()
-                if receiver_db:
-                    centinel.ingest(chronicle, receiver_db)
-                if publisher:
-                    publisher.flush()
-                if time.time() >= next_prune:
-                    removed = chronicle.prune(float(cfg["nexus"]["retention_days"]))
-                    if removed:
-                        log.info("retention: removed %d rows", removed)
-                    next_prune = time.time() + 3600
-            health.last_tick = time.time()
-            if once:
-                break
-            stop.wait(1.0)
-    finally:
-        srv.shutdown()
-        srv.server_close()
-        if publisher:
-            publisher.client.publish("night-heron/nexus/status",
-                                     json.dumps({"state": "offline", "version": __version__}).encode(), qos=1, retain=True)
-            publisher.client.loop_stop()
-            publisher.client.disconnect()
-        chronicle.close()
-    return 0
+    from .convergence import run_supervised
+    return run_supervised(cfg, once=once)
 
 
 def main(argv=None) -> int:

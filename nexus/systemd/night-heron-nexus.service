@@ -15,7 +15,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/night-heron/nexus/current/venv/bin/python -s -m nh_nexus --config /etc/night-heron/nexus.toml run
 Restart=on-failure
 RestartSec=5
-TimeoutStopSec=20
+TimeoutStopSec=60
 StateDirectory=night-heron
 StateDirectoryMode=0750
 NoNewPrivileges=true

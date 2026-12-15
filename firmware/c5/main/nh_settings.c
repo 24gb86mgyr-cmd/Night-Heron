@@ -9,35 +9,47 @@
 #define PART "nhcfg"
 static const char *TAG = "nh_cfg";
 
-/* First boot of this partition layout only (no marker in nhcfg yet): the
- * Zigbee and Thread storage partitions have never been used by this firmware,
- * but after an upgrade from another layout they can hold leftover bytes that
- * are not NVS, which would stop the stack from starting. Format them then, and
- * record the marker so a partition holding a real network is never erased
- * automatically afterwards. Partitions that already read as valid NVS are left
- * untouched even on first boot. */
+/* The Zigbee and OpenThread stacks only *open* their storage partition
+ * (nvs_open_from_partition) and abort if it is not initialized, so both are
+ * initialized here on every boot and left initialized.
+ *
+ * Formatting is allowed only on the first boot of this layout (no marker in
+ * nhcfg yet): after an upgrade from another layout these regions can hold
+ * leftover bytes that are not NVS. After that, an unreadable partition is never
+ * erased automatically (it may hold a real network); it is reported instead and
+ * that stack is not started, so the C5 stays up and reachable. */
+static bool s_storage_ready[2];
+static const char *const s_stack_parts[2] = {"zbstore", "otstore"};
+
 static void prepare_stack_storage(void)
 {
     nvs_handle_t h;
     uint8_t done = 0;
-    if (nvs_open_from_partition(PART, "nhlayout", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_get_u8(h, "v1", &done) == ESP_OK && done) {
-        nvs_close(h);
-        return;
-    }
-    static const char *const parts[] = {"zbstore", "otstore"};
-    for (size_t i = 0; i < sizeof parts / sizeof parts[0]; ++i) {
-        esp_err_t e = nvs_flash_init_partition(parts[i]);
-        if (e == ESP_ERR_NOT_FOUND) continue;
-        if (e != ESP_OK) {
-            ESP_LOGW(TAG, "first boot of this layout: %s is not NVS (%s); formatting it", parts[i], esp_err_to_name(e));
-            if (nvs_flash_erase_partition(parts[i]) == ESP_OK) e = nvs_flash_init_partition(parts[i]);
+    bool marker = nvs_open_from_partition(PART, "nhlayout", NVS_READWRITE, &h) == ESP_OK;
+    bool first = marker && !(nvs_get_u8(h, "v1", &done) == ESP_OK && done);
+    for (size_t i = 0; i < 2; ++i) {
+        esp_err_t e = nvs_flash_init_partition(s_stack_parts[i]);
+        if (e != ESP_OK && e != ESP_ERR_NOT_FOUND && first) {
+            ESP_LOGW(TAG, "first boot of this layout: %s is not NVS (%s); formatting it", s_stack_parts[i], esp_err_to_name(e));
+            if (nvs_flash_erase_partition(s_stack_parts[i]) == ESP_OK) e = nvs_flash_init_partition(s_stack_parts[i]);
+        } else if (e != ESP_OK && e != ESP_ERR_NOT_FOUND) {
+            ESP_LOGE(TAG, "%s unreadable (%s); not erased automatically", s_stack_parts[i], esp_err_to_name(e));
         }
-        if (e == ESP_OK) nvs_flash_deinit_partition(parts[i]); /* the stack opens it itself */
+        s_storage_ready[i] = e == ESP_OK;
     }
-    nvs_set_u8(h, "v1", 1);
-    nvs_commit(h);
-    nvs_close(h);
+    if (first) {
+        nvs_set_u8(h, "v1", 1);
+        nvs_commit(h);
+    }
+    if (marker) nvs_close(h);
+}
+
+bool nh_settings_storage_ready(const char *partition)
+{
+    for (size_t i = 0; i < 2; ++i) {
+        if (!strcmp(partition, s_stack_parts[i])) return s_storage_ready[i];
+    }
+    return false;
 }
 
 esp_err_t nh_settings_init(void)

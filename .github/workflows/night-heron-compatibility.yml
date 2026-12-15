@@ -60,3 +60,14 @@ jobs:
           name: cardputer-adv-candidate
           path: firmware/R03.0/releases/
           if-no-files-found: error
+      - name: Verify matching ADV debug outputs
+        run: |
+          test -s .pio/build/cardputer-adv/firmware.elf
+          test -s .pio/build/cardputer-adv/firmware.map
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cardputer-adv-debug-symbols
+          path: |
+            firmware/R03.0/.pio/build/cardputer-adv/firmware.elf
+            firmware/R03.0/.pio/build/cardputer-adv/firmware.map
+          if-no-files-found: error

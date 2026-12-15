@@ -55,6 +55,14 @@ jobs:
           name: sentinel-mesh-candidate-unflashed
           path: firmware/c5/release/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-mesh-debug-symbols
+          path: |
+            firmware/c5/build/*/nh_sentinel_mesh.elf
+            firmware/c5/build/*/nh_sentinel_mesh.map
+            firmware/c5/build/*/sdkconfig
+          if-no-files-found: error
 
   nexus:
     runs-on: ubuntu-24.04

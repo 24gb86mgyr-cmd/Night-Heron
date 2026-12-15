@@ -3,18 +3,18 @@
   "profiles": {
     "thread": {
       "firmware_id": "v8.0.0-mesh-thread",
-      "app_sha256": "8a119e5adc1c7af03ca5b49308992f81c9fe6fbe07dbee4f7c07498a3713acf0",
-      "app_bytes": 1162848
+      "app_sha256": "f0d61d955be4618ce95c6cb1b9eff445c02806d3e77a5cfbc7dd19b24c0bf53b",
+      "app_bytes": 1163280
     },
     "wexp": {
       "firmware_id": "v8.0.0-mesh-wexp",
-      "app_sha256": "fe4165fa87704fa8ebbfcd1cb3da66fca7fb5753bb12097f612e9f8db9e76830",
-      "app_bytes": 913168
+      "app_sha256": "d24989863e29943e4f8b343174252f67ee5ae2a9b83305ea214dc5ac8cabb3ce",
+      "app_bytes": 913296
     },
     "zigbee": {
       "firmware_id": "v8.0.0-mesh-zigbee",
-      "app_sha256": "b2bc448dcebfc0c53af5dde71ae62ef0bb85b08d076ae276914a548906b9880d",
-      "app_bytes": 1266368
+      "app_sha256": "f93591f765aeff64e49d98327a297f6b0ed46e1e4e429746d5554e1992af8b82",
+      "app_bytes": 1266816
     }
   },
   "sdk": {
@@ -38,7 +38,7 @@
     "matches_lock": true
   },
   "source": {
-    "sha256": "e0979cd7251b7f62ced3f40dae13676434a56c0041411223e5eedbc1c7be55b3",
+    "sha256": "84908be1938942a214566da47b20478f4f32b86be5fb7324c06c31ca6f785e81",
     "files": 38,
     "roots": [
       "CMakeLists.txt",

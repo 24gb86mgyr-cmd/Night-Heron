@@ -22,8 +22,8 @@ explicit enrollment, not cryptographic identity. Capability negotiation uses
 MESH CAPS and matching-boot MESH STATUS; on a text response, VERSION/PING.
 No broad LAN scans, auto-join, network mutations or inferred BLE identity.
 
-The previous MQTT single-node retained payload remains unchanged. For multiple
-configured nodes, the same topic carries NH-STATUS-AGGREGATE-1 keyed by source.
+As of 0.3.0, the retained topic always carries NH-STATUS-AGGREGATE-1 keyed by
+source, including zero or one node. Consumers must migrate from the legacy shape.
 New retained QoS1 topic night-heron/nexus/watchtower carries normalized snapshots
 (updated approximately every ten seconds while connected). Existing mesh outbox
 and job topics are unchanged. This is not a durable all-transport MQTT event log.
@@ -36,9 +36,14 @@ worker, snapshot worker and optional MQTT worker. Each owns a SQLite connection;
 HTTP serves only cached state, never performs a probe or waits on the database.
 Worker heartbeat has a bounded age; 503 means a worker has stopped progressing,
 not necessarily that a device is offline. A broker outage does not block collection.
-Jobs are still bounded by the parent protocol; shutdown waits at most 15 seconds
-for workers, returns failure on timeout and leaves unfinished device jobs to expire.
-The existing --once command stays a compatibility smoke test, not the supervisor.
+The response deadline is configurable via [nexus] response_deadline_s (default 15,
+range 1–45 seconds). MQTT drains at most 50 rows of each class per cycle with a
+four-second send budget; unacknowledged rows remain durable. Shutdown waits at
+most 50 seconds for workers, returning failure on timeout. --once now runs the
+same workers for one observation/import/snapshot pass and one bounded MQTT flush.
+An unavailable broker leaves the outbox intact; --once returns nonzero if
+MQTT is enabled and connection, WATCHTOWER acknowledgement or outbox drain
+is incomplete. QoS 1 may redeliver a previously delivered but unacknowledged row.
 The service account and versioned installer from PR 16 are retained.
 
 Open http://127.0.0.1:8787/watchtower on NEXUS or via an SSH tunnel. /api/watchtower,
