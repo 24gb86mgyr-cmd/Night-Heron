@@ -131,7 +131,7 @@ def watchtower(ch, names, ttl_by_node, now=None):
     return {"schema":"NH-WATCHTOWER-1","generated_at":now,"nodes":nodes}
 
 
-def import_ble(ch, path, source):
+def import_ble(ch, path, source, admit=lambda:True):
     """Read only the explicitly configured collector journal. Re-read a bounded
     recent window; the destination primary key deduplicates across restarts."""
     try:
@@ -141,6 +141,7 @@ def import_ble(ch, path, source):
         return 0
     count = 0
     for boot,seq,at,raw in reversed(rows):
+        if not admit():break
         try:
             sample = json.loads(raw)
             if not isinstance(sample,dict) or sample.get("transport")!="ble" or not re.fullmatch(r"ble:[0-9a-f]{32}",boot):
@@ -273,10 +274,11 @@ def run_supervised(cfg, once=False):
         return done
     def observation(target):
         def work(ch,beat):
+            admit=lambda:budget.admit(ch.db,path,"observe:"+target.sentinel.name)
             obs = Observer(ch,[target],clock=time.monotonic,sleep=stop.wait,
-                           deadline=response_deadline,stopping=stop.is_set)
+                           deadline=response_deadline,stopping=stop.is_set,admit=admit)
             while not stop.is_set():
-                if not budget.admit(ch.db,path,"observe:"+target.sentinel.name):
+                if not admit():
                     beat("storage_paused")
                     if once: return
                     stop.wait(5)
@@ -293,16 +295,15 @@ def run_supervised(cfg, once=False):
             beat()
             if budget.enabled:
                 budget.enforce(ch.db)
-                # Passive checkpoint never forces an active reader to release.
-                # Observe actual WAL size before and after; no hard-cap claim.
-                budget.space(path)
-                ch.db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
-            if budget.admit(ch.db,path,"history"):
+                budget.checkpoint(ch.db,path)
+            admit=lambda:budget.admit(ch.db,path,"history")
+            if admit():
                 for source,filename,kind in journals:
+                    if not admit():break
                     if kind=="ble":
-                        import_ble(ch,filename,source)
+                        import_ble(ch,filename,source,admit=admit)
                     else:
-                        centinel.ingest(ch,filename,source)
+                        centinel.ingest(ch,filename,source,admit=admit)
             if time.monotonic()>=next_health_prune and cfg.get("health_ingest",{}).get("enabled",False):
                 # Expire history even when devices are offline or admission
                 # is paused. Replay high-water marks are never pruned.
@@ -310,7 +311,8 @@ def run_supervised(cfg, once=False):
                 h=HealthStore(path.with_name("device-health.sqlite"))
                 try:
                     n=h.prune(limit=500)
-                    h.db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+                    if budget.enabled:budget.checkpoint(h.db,path)
+                    else:h.db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
                 finally:h.close()
                 next_health_prune=time.monotonic()+(2 if n>=500 else 60)
             if time.monotonic()>=next_prune:

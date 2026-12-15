@@ -187,14 +187,39 @@ def wal_stress():
                     time.sleep(.01)
                 require(ch.stats()["unpublished"]<=1000,"bounded observation backlog")
                 require(ch.db.execute("PRAGMA quick_check").fetchone()==("ok",),"SQLite quick_check")
-                print(json.dumps({"kind":"actual_sqlite_stress","duration_s":round(time.monotonic()-start,3),"writes":seq,"sampled_wal_peak_bytes":peak,"final_wal_bytes":b.space(path)["wal_bytes"]}),flush=True)
+                print(json.dumps({"kind":"actual_sqlite_stress_without_admission","duration_s":round(time.monotonic()-start,3),"writes":seq,"sampled_wal_peak_bytes":peak,"final_wal_bytes":b.space(path)["wal_bytes"]}),flush=True)
             finally:
                 if not released:reader.execute("ROLLBACK")
                 reader.close()
 
+def pressure_stress():
+    with tempfile.TemporaryDirectory() as tmp:
+        path=Path(tmp)/"chronicle.sqlite"
+        with contextlib.closing(Chronicle(path)) as ch:
+            b=Budget({"enabled":True,"max_db_mib":8,"min_free_mib":1})
+            b.initialize(ch.db)
+            with contextlib.closing(sqlite3.connect(path,isolation_level=None)) as reader:
+                reader.execute("BEGIN")
+                reader.execute("SELECT COUNT(*) FROM observations").fetchone()
+                started=time.monotonic()
+                seq=0
+                while time.monotonic()-started<10 and b.admit(ch.db,path,"observe:test"):
+                    seq+=1
+                    ch.record("test","MESH STATUS",[{"v":1,"t":"hdr","boot":"aaaaaaaa","seq":seq,"ok":True}])
+                require(not b.admit(ch.db,path,"observe:test"),"storage admission paused under pinned WAL")
+                b.checkpoint(ch.db,path)
+                require(not b.admit(ch.db,path,"observe:test"),"pinned reader not forcibly evicted")
+                peak=b.space(path)["wal_sampled_peak_bytes"]
+                reader.execute("COMMIT")
+                b.checkpoint(ch.db,path)
+                require(b.admit(ch.db,path,"observe:test"),"storage admission resumed after reader released")
+                require(ch.db.execute("SELECT episodes,started FROM storage_pauses").fetchone()==(1,None),"persistent pause transition recorded")
+                print(json.dumps({"kind":"actual_guarded_wal_stress","writes":seq,"sampled_wal_peak_bytes":peak,"budget_bytes":b.max_bytes,"final_wal_bytes":b.space(path)["wal_bytes"]}),flush=True)
+
 if __name__=="__main__":
     if sys.argv[1:]==["--wal-only"]:
         wal_stress()
+        pressure_stress()
     elif not sys.argv[1:]:
         smoke()
     else:

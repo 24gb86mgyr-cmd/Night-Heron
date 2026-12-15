@@ -38,9 +38,9 @@ class Target:
 
 class Observer:
     def __init__(self, chronicle: Chronicle, targets: list[Target], clock=time.time, sleep=time.sleep,
-                 request=nhmesh.request, deadline=nhmesh.RESPONSE_DEADLINE, stopping=lambda: False):
+                 request=nhmesh.request, deadline=nhmesh.RESPONSE_DEADLINE, stopping=lambda: False, admit=lambda: True):
         self.chronicle, self.targets, self.clock, self.sleep, self.request = chronicle, targets, clock, sleep, request
-        self.deadline, self.stopping = deadline, stopping
+        self.deadline, self.stopping, self.admit = deadline, stopping, admit
         self.observer_boot = 'legacy:' + uuid.uuid4().hex
         self.legacy_sequence = 0
         for t in targets:
@@ -49,7 +49,7 @@ class Observer:
                 j.every_seconds = max(MIN_JOB_SECONDS, int(j.every_seconds))
 
     def call(self, target: Target, command: str) -> nhmesh.Reply | None:
-        if self.stopping():
+        if self.stopping() or not self.admit():
             return None
         s = target.sentinel
         try:
