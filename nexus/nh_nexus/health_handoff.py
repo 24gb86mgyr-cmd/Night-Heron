@@ -9,8 +9,9 @@ import os
 import re
 import stat
 import threading
+import time
 from pathlib import Path
-from .ingest_health import HealthStore, Reject, DEVICE, MAX_BODY
+from .ingest_health import HealthStore, Reject, DEVICE, MAX_BODY, verify, parse
 from .doctor import synchronized
 
 HEADERS=("X-NH-Device","X-NH-Ts","X-NH-Sig")
@@ -79,7 +80,10 @@ class CoreHealth:
             try:
                 # Time synchronization must be independently established.
                 sync=self.clock_sync()
-                if sync:store.prune(limit=500)
+                # Authenticate and validate before any retention write.
+                verify(headers["X-NH-Device"],headers["X-NH-Ts"],headers["X-NH-Sig"],body,self.keys,time.time(),synchronized=sync)
+                parse(body,headers["X-NH-Device"])
+                store.prune(limit=500)
                 return store.accept(headers["X-NH-Device"],headers["X-NH-Ts"],headers["X-NH-Sig"],body,self.keys,synchronized=sync)
             finally:store.close()
         finally:self.lock.release()

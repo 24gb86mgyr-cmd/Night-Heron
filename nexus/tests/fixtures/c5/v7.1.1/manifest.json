@@ -1,0 +1,18 @@
+{
+  "schema": "NH-C5-FIXTURE-1",
+  "provenance": "owner terminal capture, successful rollback validation, 2026-12-15 UTC (filename timestamp); projected text lines only",
+  "firmware": "v7.1.1-ble-health-core4-candidate",
+  "image_sha256": null,
+  "qualification": "Observed version and PONG only; exact flash image provenance not independently established from capture. Not FIX1.",
+  "redaction": "strict full-line allowlist, revision 1",
+  "commands": {
+    "VERSION": {
+      "file": "version.fixture",
+      "sha256": "819bdfc04d827692255c2a7755651d6ece65f76112ef9d931af34c876483c1b6"
+    },
+    "PING": {
+      "file": "ping.fixture",
+      "sha256": "5c7a554fb506f29b1c45d9ac0bb368ab491fca24bc019f0df41502168ac93e06"
+    }
+  }
+}
