@@ -54,6 +54,52 @@ class TestConvergence(unittest.TestCase):
         statuses=[x[1] for x in mq.published if x[0]==T_SENTINEL_STATUS]
         self.assertEqual(len(statuses),1)
         self.assertEqual(set(statuses[0]["nodes"]),{"a","b"})
+    def test_single_and_empty_retained_schema(self):
+        for names in (["a"], []):
+            mq=FakeMqtt()
+            p=Publisher(self.ch,mq,"0.3.0",names)
+            p.on_connect(mq,None,None,0)
+            p.flush()
+            status=[x[1] for x in mq.published if x[0]==T_SENTINEL_STATUS][-1]
+            self.assertEqual(status["schema"],"NH-STATUS-AGGREGATE-1")
+            self.assertEqual(set(status["nodes"]),set(names))
+
+    def test_budget_leaves_unacknowledged_rows(self):
+        self.ch.record("a","MESH STATUS",[{"v":1,"t":"hdr","op":"status","boot":"aaaaaaaa","seq":1,"ok":True}])
+        mq=FakeMqtt()
+        p=Publisher(self.ch,mq,"0.3.0",["a"])
+        p.on_connect(mq,None,None,0)
+        self.assertEqual(p.flush(budget_s=0),0)
+        self.assertEqual(self.ch.stats()["unpublished"],1)
+        mq.ack=False
+        p.flush(budget_s=4)
+        self.assertEqual(self.ch.stats()["unpublished"],1)
+        mq.ack=True
+        p.flush(budget_s=4)
+        self.assertEqual(self.ch.stats()["unpublished"],0)
+
+    def test_supervised_once_imports_ble(self):
+        from nh_nexus.service import run
+        p=Path(self.tmp.name)/"journal.sqlite"
+        with sqlite3.connect(p) as db:
+            db.execute("CREATE TABLE telemetry(boot,seq,received,sample)")
+            db.execute("INSERT INTO telemetry VALUES(?,?,?,?)",("ble:"+"a"*32,1,time.time(),
+                json.dumps(decode(bytes.fromhex("01050800d7000000"),-35))))
+        cfg={"nexus":{"state_dir":str(Path(self.tmp.name)/"state"),"retention_days":90},
+             "health":{"bind":"127.0.0.1","port":0},
+             "ble_journal":[{"source":"node","path":str(p)}]}
+        self.assertEqual(run(cfg,once=True),0)
+        ch=Chronicle(Path(cfg["nexus"]["state_dir"])/"chronicle.sqlite")
+        try:
+            self.assertEqual(ch.stats()["telemetry"],1)
+        finally:
+            ch.close()
+        for value in (0,46,float("nan"),float("inf")):
+            with self.subTest(deadline=value):
+                cfg["nexus"]["response_deadline_s"]=value
+                with self.assertRaises(ValueError):
+                    run(cfg,once=True)
+
     def test_explicit_enrollment(self):
         with self.assertRaises(ValueError):
             validate({"sentinel":[{"name":"a","host":"x"},{"name":"a","host":"y"}]})

@@ -13,6 +13,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Iterable, Iterator
+from . import projection as privacy
 
 EXPORT_SCHEMA = "NH-CHRONICLE-EXPORT-1"
 
@@ -134,18 +135,21 @@ class Chronicle:
         without a valid header (those are not observations)."""
         if not records or records[0].get("t") != "hdr" or records[0].get("v") != 1:
             return False
-        hdr = records[0]
+        hdr = privacy.header(records[0])
         boot, seq = hdr.get("boot"), hdr.get("seq")
-        if not isinstance(boot, str) or not isinstance(seq, int):
+        if not privacy.match(privacy.NAME)(source) or not privacy.boot(boot) or not privacy.counter(seq):
             return False
         at = self.clock() if received_at is None else received_at
-        body = sanitize(records[1:])
+        body, _ = privacy.records(records[1:])
+        command = privacy.command(command)
         cur = self.db.execute(
             "INSERT OR IGNORE INTO observations(source,boot_id,sequence,received_at,mcu_uptime_ms,command,op,ok,code,"
             "detail,fw,profile,records) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (source, boot.lower(), seq, at, hdr.get("up"), command, hdr.get("op"), int(bool(hdr.get("ok"))),
              hdr.get("code"), hdr.get("detail"), hdr.get("fw"), hdr.get("profile"), json.dumps(body, separators=(",", ":"))))
-        for job in (r for r in records[1:] if r.get("t") == "job" and isinstance(r.get("job"), str)):
+        if cur.rowcount != 1:
+            return False
+        for job in (r for r in body if r.get("t") == "job" and privacy.token(r.get("job"))):
             self.db.execute(
                 "INSERT INTO jobs(source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,token) DO UPDATE SET state=excluded.state,"
@@ -157,11 +161,13 @@ class Chronicle:
 
     def transport_error(self, source: str, command: str, error: str) -> None:
         self.db.execute("INSERT INTO transport_events(source,at,command,error) VALUES(?,?,?,?)",
-                        (source, self.clock(), command, error[:200]))
+                        (source, self.clock(), privacy.command(command), privacy.diagnostic(error)))
 
     def add_telemetry(self, source: str, boot_id: str, sequence: int, received_at: float, sample: dict) -> bool:
+        if not privacy.match(privacy.NAME)(source) or not privacy.boot(boot_id) or not privacy.counter(sequence) or not privacy.real(0,2**53)(received_at):
+            return False
         cur = self.db.execute("INSERT OR IGNORE INTO telemetry VALUES(?,?,?,?,?)",
-                              (source, boot_id, sequence, received_at, json.dumps(sanitize(sample), separators=(",", ":"))))
+                              (source, boot_id, sequence, received_at, json.dumps(privacy.telemetry(sample), separators=(",", ":"))))
         return cur.rowcount == 1
 
     def cursor(self, name: str) -> int:
@@ -179,8 +185,11 @@ class Chronicle:
             "FROM observations WHERE published=0 ORDER BY id LIMIT ?", (limit,)).fetchall()
         return [self._obs(r) for r in rows]
 
-    def mark_observation_published(self, row_id: int) -> None:
-        self.db.execute("UPDATE observations SET published=1 WHERE id=?", (row_id,))
+    def mark_observation_published(self, row_id: int, identity=None) -> None:
+        if identity is None:  # local compatibility callers
+            self.db.execute("UPDATE observations SET published=1 WHERE id=?", (row_id,))
+        else:
+            self.db.execute("UPDATE observations SET published=1 WHERE id=? AND source=? AND boot_id=? AND sequence=?", (row_id,*identity))
 
     def unpublished_jobs(self, limit: int = 50) -> list[dict]:
         rows = self.db.execute(
@@ -203,18 +212,18 @@ class Chronicle:
         for at, boot, records, fw, profile in rows:
             out.setdefault("observed_at", at)
             out.setdefault("boot_id", boot)
-            if fw:
+            if privacy.fw(fw):
                 out.setdefault("fw", fw)
-            if profile:
+            if privacy.profile(profile):
                 out.setdefault("profile", profile)
-            for r in json.loads(records):
+            for r in privacy.records(json.loads(records))[0]:
                 if r.get("t") in ("caps", "status", "wifi", "zb.state", "th.state"):
                     out.setdefault(r["t"], r)
                     out.setdefault("record_times", {}).setdefault(r["t"], at)
         err = self.db.execute("SELECT at,error FROM transport_events WHERE source=? ORDER BY id DESC LIMIT 1",
                               (source,)).fetchone()
         if err:
-            out["last_transport_error"] = {"at": err[0], "error": err[1]}
+            out["last_transport_error"] = {"at": err[0], "error": privacy.diagnostic(err[1])}
         return out
 
     def stats(self) -> dict:
@@ -252,12 +261,14 @@ class Chronicle:
                     "SELECT id,source,boot_id,sequence,received_at,mcu_uptime_ms,command,op,ok,code,detail,fw,profile,"
                     "records FROM observations ORDER BY id"):
                 obs = self._obs(row)
-                obs.pop("id")
+                obs = privacy.observation(obs)
+                if obs is None:
+                    continue
                 f.write(json.dumps({"kind": "observation", **obs}, separators=(",", ":")) + "\n")
                 n += 1
             for row in self.db.execute("SELECT source,boot_id,sequence,received_at,sample FROM telemetry ORDER BY received_at"):
                 f.write(json.dumps({"kind": "telemetry", "source": row[0], "boot_id": row[1], "sequence": row[2],
-                                    "received_at": row[3], "sample": json.loads(row[4])}, separators=(",", ":")) + "\n")
+                                    "received_at": row[3], "sample": privacy.telemetry(json.loads(row[4]))}, separators=(",", ":")) + "\n")
                 n += 1
         os.replace(tmp, dest)
         return n

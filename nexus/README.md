@@ -1,8 +1,8 @@
-# NEXUS 0.2.0 — Orange Pi services for SENTINEL
+# NEXUS 0.3.0 — Orange Pi services for SENTINEL
 
 **CONVERGENCE candidate:** [NH-FABRIC-02 implementation and acceptance](docs-CONVERGENCE.md). The normal service now has independent workers and a read-only WATCHTOWER. The descriptions below retain the PR16 baseline contract; see the convergence notes for changed status shape and lifecycle.
 
-NEXUS runs on the Orange Pi Zero 3 independently of the Cardputer and the Mac. It is one supervised Python process (systemd) with four parts:
+NEXUS runs on the Orange Pi Zero 3W independently of the Cardputer and the Mac. It is one supervised Python process (systemd) with four parts:
 
 | Part | What it does |
 | :--- | :--- |
@@ -14,6 +14,16 @@ NEXUS runs on the Orange Pi Zero 3 independently of the Cardputer and the Mac. I
 It also imports CENTINEL v8 signed telemetry by reading the SENTINEL repository's `receiver.py` journal read-only. The receiver keeps its own process, UDP port and key. NEXUS never listens on 5515 and never holds the telemetry key.
 
 NEON (the dashboard, v0.3.1) was not available to this work and is **not** replaced. Point it, or any read-only consumer, at the MQTT topics below or at `GET /status`.
+
+## Upgrade note: 0.3.0
+
+**Breaking retained payload change:** `night-heron/sentinel/status` always uses
+`NH-STATUS-AGGREGATE-1` with a `nodes` mapping (including zero or one node).
+Update NEON and other legacy single-source consumers before deployment. QoS 1
+may deliver duplicates after an acknowledgement timeout; retain deduplication.
+`run --once` returns nonzero if MQTT is enabled and its bounded publication
+pass cannot connect, acknowledge WATCHTOWER, or empty the pending outbox.
+Normal supervised operation continues collecting during broker outages.
 
 ## Topics
 

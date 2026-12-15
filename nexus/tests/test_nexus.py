@@ -146,7 +146,7 @@ class TestChronicle(Base):
         self.assertEqual(row[:3], ("9f3a12bc", 1700000000.5, 123456))
         recs = json.loads(row[3])
         self.assertEqual(recs[0], {"t": "caps", "key": True, "ctr": 3})  # presence boolean kept
-        self.assertEqual(recs[1], {"t": "x", "nested": {"n": 1}})  # secret strings dropped
+        self.assertEqual(len(recs), 1)  # unknown record dropped entirely
         self.assertFalse(self.ch.record("s", "MESH CAPS", [{"t": "caps"}]))  # no header: not an observation
 
     def test_job_upsert_republishes_on_change(self):

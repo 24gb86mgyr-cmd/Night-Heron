@@ -31,6 +31,7 @@
 #include "nh_jobs_api.h"
 #include "nh_json.h"
 #include "nh_proto.h"
+#include "nh_settings.h"
 #include "openthread/dataset.h"
 #include "openthread/dataset_ftd.h"
 #include "openthread/instance.h"
@@ -894,6 +895,16 @@ void nh_engine_init(void)
     };
     const esp_timer_create_args_t ta = {.callback = svc_timeout_cb, .name = "th_svc"};
     esp_timer_create(&ta, &s_svc_timer);
+    if (!nh_settings_storage_ready("otstore")) {
+        /* OpenThread would assert on an uninitialized settings partition. */
+        nh_lock();
+        t.fault = true;
+        snprintf(t.note, sizeof t.note, "otstore unreadable; stack not started");
+        nh_gov_fault(&g_nh.gov, "otstore unreadable", nh_now_ms());
+        nh_unlock();
+        ESP_LOGE(TAG, "otstore not initialized; OpenThread not started");
+        return;
+    }
     snprintf(t.note, sizeof t.note, "starting");
     esp_vfs_eventfd_config_t ev = {.max_fds = 3};
     esp_err_t err = esp_vfs_eventfd_register(&ev);

@@ -1880,6 +1880,16 @@ void nh_engine_init(void)
         return;
     }
     memset(z.dev, 0, sizeof(zb_dev_t) * DEV_MAX);
+    if (!nh_settings_storage_ready("zbstore")) {
+        /* The stack would abort() on an uninitialized storage partition. */
+        nh_lock();
+        z.fault = true;
+        snprintf(z.note, sizeof z.note, "zbstore unreadable; stack not started");
+        nh_gov_fault(&g_nh.gov, "zbstore unreadable", nh_now_ms());
+        nh_unlock();
+        ESP_LOGE(TAG, "zbstore not initialized; Zigbee stack not started");
+        return;
+    }
     snprintf(z.note, sizeof z.note, "starting");
     const esp_timer_create_args_t a1 = {.callback = persist_timer_cb, .name = "zb_persist"};
     const esp_timer_create_args_t a2 = {.callback = retry_timer_cb, .name = "zb_retry"};

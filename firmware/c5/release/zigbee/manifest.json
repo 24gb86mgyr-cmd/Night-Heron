@@ -32,13 +32,13 @@
     {
       "offset": "0x10000",
       "file": "nh-sentinel-zigbee.bin",
-      "bytes": 1266368,
-      "sha256": "b2bc448dcebfc0c53af5dde71ae62ef0bb85b08d076ae276914a548906b9880d"
+      "bytes": 1266816,
+      "sha256": "f93591f765aeff64e49d98327a297f6b0ed46e1e4e429746d5554e1992af8b82"
     }
   ],
   "app_partition_bytes": 3145728,
-  "app_bytes": 1266368,
-  "app_partition_used_pct": 40.26,
+  "app_bytes": 1266816,
+  "app_partition_used_pct": 40.27,
   "config": {
     "CONFIG_NH_PROFILE_ZIGBEE": "y",
     "CONFIG_NH_FW_VERSION": "v8.0.0",
@@ -67,7 +67,7 @@
     "matches_lock": true
   },
   "source": {
-    "sha256": "e0979cd7251b7f62ced3f40dae13676434a56c0041411223e5eedbc1c7be55b3",
+    "sha256": "84908be1938942a214566da47b20478f4f32b86be5fb7324c06c31ca6f785e81",
     "files": 38,
     "roots": [
       "CMakeLists.txt",

@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import json
 import time
+from itertools import zip_longest
 
 from .chronicle import Chronicle, sanitize
+from . import projection as privacy
 
 T_SENTINEL_STATUS = "night-heron/sentinel/status"
 T_OBSERVATIONS = "night-heron/sentinel/mesh/observations"
@@ -53,42 +55,53 @@ class Publisher:
     def on_disconnect(self, client, userdata, flags, reason_code, properties=None):
         self.connected = False
 
-    def _send(self, topic: str, payload: bytes, retain: bool = False) -> bool:
+    def _send(self, topic: str, payload: bytes, retain: bool = False, timeout: float | None = None) -> bool:
         info = self.client.publish(topic, payload, qos=1, retain=retain)
         try:
-            info.wait_for_publish(self.ack_timeout)
+            info.wait_for_publish(self.ack_timeout if timeout is None else min(self.ack_timeout, timeout))
         except (RuntimeError, ValueError):
             return False
         return bool(info.is_published())
 
-    def flush(self, limit: int = 50) -> int:
+    def flush(self, limit: int = 50, budget_s: float | None = None) -> int:
+        """Drain bounded batches; only acknowledged rows leave the outbox."""
         if not self.connected:
             return 0
+        end = None if budget_s is None else time.monotonic() + budget_s
         sent = 0
-        # Preserve the single-source legacy shape. For multiple configured
-        # sources publish one aggregate, never last-writer-wins retained state.
+
+        def send(topic, payload, retain=False):
+            remaining = None if end is None else end - time.monotonic()
+            if not self.connected or (remaining is not None and remaining <= 0):
+                return False
+            return self._send(topic, payload, retain=retain, timeout=remaining)
+
+        # Stable shape even for zero or one enrolled source.
         nodes = {src: sanitize(self.chronicle.latest(src)) for src in self.sources}
-        if len(nodes) == 1:
-            src, latest = next(iter(nodes.items()))
-            state = {"source": src, **latest} if latest else None
-        else:
-            state = {"schema": "NH-STATUS-AGGREGATE-1", "nodes": nodes} if nodes else None
-        if state is not None:
-            payload = _dumps(state)
-            if self.last_status.get("aggregate") != payload and self._send(T_SENTINEL_STATUS, payload, retain=True):
-                self.last_status["aggregate"] = payload
+        payload = _dumps({"schema": "NH-STATUS-AGGREGATE-1", "nodes": nodes})
+        if self.last_status.get("aggregate") != payload:
+            if not send(T_SENTINEL_STATUS, payload, retain=True):
+                return sent
+            self.last_status["aggregate"] = payload
+            sent += 1
+        observations = self.chronicle.unpublished_observations(limit)
+        jobs = self.chronicle.unpublished_jobs(limit)
+        rows = ([(o, None) for o in observations] + [(None, j) for j in jobs]
+                if budget_s is None else zip_longest(observations, jobs))
+        for obs, job in rows:
+            if obs is not None:
+                row_id = obs["id"]
+                projected = privacy.observation(obs)
+                if projected is None or not send(T_OBSERVATIONS, _dumps(projected)):
+                    return sent
+                self.chronicle.mark_observation_published(row_id,(obs["source"],obs["boot_id"],obs["sequence"]))
                 sent += 1
-        for obs in self.chronicle.unpublished_observations(limit):
-            row_id = obs.pop("id")
-            if not self._send(T_OBSERVATIONS, _dumps(obs)):
-                return sent
-            self.chronicle.mark_observation_published(row_id)
-            sent += 1
-        for job in self.chronicle.unpublished_jobs(limit):
-            if not self._send(T_JOBS, _dumps(job)):
-                return sent
-            self.chronicle.mark_job_published(job["source"], job["token"], job["state"], job["code"])
-            sent += 1
+            if job is not None:
+                projected = privacy.job(job)
+                if projected is None or not send(T_JOBS, _dumps(projected)):
+                    return sent
+                self.chronicle.mark_job_published(job["source"], job["token"], job["state"], job["code"])
+                sent += 1
         return sent
 
 

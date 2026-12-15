@@ -10,6 +10,7 @@ import copy
 import ipaddress
 import json
 import logging
+import math
 import re
 import signal
 import sqlite3
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from . import __version__, centinel
 from .chronicle import Chronicle
+from . import projection as privacy
 from .observer import Observer
 from .publisher import Publisher, make_paho_client
 
@@ -85,9 +87,9 @@ def watchtower(ch, names, ttl_by_node, now=None):
             "ORDER BY received_at DESC,id DESC LIMIT 1", (node,node)).fetchone()
         if row:
             at, boot, seq, up, fw, profile, records = row
-            records = json.loads(records)
+            records = privacy.records(json.loads(records))[0]
             status = next((r for r in records if r.get("t") == "status"), {})
-            data = {"firmware": fw, "profile": profile,
+            data = {"firmware": fw if privacy.fw(fw) else None, "profile": profile if privacy.profile(profile) else None,
                     **fields(status, ("gov","owner","heap","heap_min","psram","job"))}
             latest = ch.latest(node)
             caps = latest.get("caps", {})
@@ -106,7 +108,7 @@ def watchtower(ch, names, ttl_by_node, now=None):
             if not row:
                 continue
             at,boot,seq,sample = row
-            sample = json.loads(sample)
+            sample = privacy.telemetry(json.loads(sample))
             if not isinstance(sample,dict):
                 continue
             if transport == "centinel_udp":
@@ -187,6 +189,8 @@ class State:
 
 def http_server(state, bind, port):
     from .service import check_bind
+    if not ipaddress.ip_address(bind).is_loopback:
+        raise ValueError("NEXUS core health must bind to loopback")
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path in ("/","/watchtower"):
@@ -213,17 +217,32 @@ def http_server(state, bind, port):
     return Server((check_bind(bind),port),Handler)
 
 
-def run_supervised(cfg):
+def run_supervised(cfg, once=False):
     from .service import db_path, targets_from
     names,journals = validate(cfg)
+    response_deadline = float(cfg.get("nexus", {}).get("response_deadline_s", 15))
+    if not math.isfinite(response_deadline) or not 1 <= response_deadline <= 45:
+        raise ValueError("response_deadline_s must be between 1 and 45 seconds")
     targets = targets_from(cfg)
     ttl = {t.sentinel.name:max(75,t.poll_seconds*2+10) for t in targets}
     path = db_path(cfg)
-    ch = Chronicle(path); ch.close()
+    from .storage_budget import Budget
+    budget = Budget(cfg.get("storage", {}))
+    ch = Chronicle(path)
+    try:
+        if budget.enabled:
+            budget.initialize(ch.db)
+            budget.enforce(ch.db)
+    finally:
+        ch.close()
     stop, failed, state = threading.Event(), threading.Event(), State()
     threads = []
+    completed = []
+    initial_inputs = []
+    snapshot_ready = threading.Event()
     def spawn(name,limit,work):
         state.beat(name,"starting",limit)
+        done = threading.Event()
         def runner():
             try:
                 with_connection = Chronicle(path)
@@ -235,33 +254,61 @@ def run_supervised(cfg):
                 log.exception("worker %s failed",name)
                 state.beat(name,"failed",limit,type(exc).__name__)
                 failed.set(); stop.set()
+            finally:
+                done.set()
         t = threading.Thread(target=runner,name=name,daemon=True)
-        threads.append(t); t.start()
+        threads.append(t); completed.append(done); t.start()
+        return done
     def observation(target):
         def work(ch,beat):
             obs = Observer(ch,[target],clock=time.monotonic,sleep=stop.wait,
-                           deadline=5,stopping=stop.is_set)
+                           deadline=response_deadline,stopping=stop.is_set)
             while not stop.is_set():
-                beat("observing"); obs.tick(); beat(); stop.wait(1)
+                if budget.enabled and budget.status(ch.db,path)["over_budget"]:
+                    beat("storage_paused")
+                    if once: return
+                    stop.wait(5)
+                    continue
+                beat("observing"); obs.tick(); beat()
+                if once:
+                    return
+                stop.wait(1)
         return work
     def history(ch,beat):
         next_prune=0.0
         while not stop.is_set():
             beat()
-            for source,filename,kind in journals:
-                if kind=="ble":
-                    import_ble(ch,filename,source)
-                else:
-                    centinel.ingest(ch,filename,source)
+            if budget.enabled:
+                budget.enforce(ch.db)
+            if not budget.enabled or not budget.status(ch.db,path)["over_budget"]:
+                for source,filename,kind in journals:
+                    if kind=="ble":
+                        import_ble(ch,filename,source)
+                    else:
+                        centinel.ingest(ch,filename,source)
             if time.monotonic()>=next_prune:
                 ch.prune(float(cfg["nexus"]["retention_days"]))
                 next_prune=time.monotonic()+3600
+            if once:
+                return
             stop.wait(2)
     def snapshots(ch,beat):
+        if once:
+            for event in initial_inputs:
+                while not event.wait(0.1):
+                    if stop.is_set():
+                        return
+                    beat("waiting_for_inputs")
         while not stop.is_set():
             beat(); view=watchtower(ch,names,ttl)
             view["chronicle"]=ch.stats()
-            state.set_view(view); stop.wait(2)
+            if budget.enabled:
+                view["storage"]=budget.status(ch.db,path)
+            state.set_view(view)
+            snapshot_ready.set()
+            if once:
+                return
+            stop.wait(2)
     def mqtt_worker(ch,beat):
         import os
         c=make_paho_client(cfg["mqtt"],client_id=f"nexus-{os.uname().nodename}")
@@ -271,12 +318,32 @@ def run_supervised(cfg):
         c.loop_start()
         due=0.0
         try:
+            if once:
+                while not snapshot_ready.wait(0.1):
+                    if stop.is_set():
+                        return
+                    beat("waiting_for_snapshot")
+                deadline=time.monotonic()+5
+                while not pub.connected and time.monotonic()<deadline and not stop.wait(0.1):
+                    beat("connecting")
+                if not pub.connected and not stop.is_set():
+                    log.error("one-shot MQTT connection unavailable; outbox retained")
+                    failed.set()
+                    return
             while not stop.is_set():
                 beat("connected" if pub.connected else "disconnected")
-                pub.flush(limit=2)
+                pub.flush(limit=50,budget_s=4.0)
                 if pub.connected and time.monotonic()>=due:
-                    pub._send(TOPIC,json.dumps(state.snapshot(),allow_nan=False).encode(),retain=True)
+                    published = pub._send(TOPIC,json.dumps(state.snapshot(),allow_nan=False).encode(),retain=True)
+                    if once and not published:
+                        log.error("one-shot WATCHTOWER publish unacknowledged")
+                        failed.set()
                     due=time.monotonic()+10
+                if once:
+                    if ch.unpublished_observations(1) or ch.unpublished_jobs(1):
+                        log.warning("one-shot MQTT drain incomplete; pending rows retained")
+                        failed.set()
+                    return
                 stop.wait(1)
         finally:
             if pub.connected:
@@ -289,20 +356,21 @@ def run_supervised(cfg):
     server_thread.start()
     try:
         for t in targets:
-            spawn("observe:"+t.sentinel.name,180,observation(t))
-        spawn("history",30,history)
+            initial_inputs.append(spawn("observe:"+t.sentinel.name,180,observation(t)))
+        initial_inputs.append(spawn("history",30,history))
         spawn("snapshot",30,snapshots)
         if cfg.get("mqtt",{}).get("enabled"):
             spawn("mqtt",30,mqtt_worker)
-        while not stop.wait(1):
-            pass
+        while not stop.wait(0.1 if once else 1):
+            if once and all(event.is_set() for event in completed):
+                break
     finally:
         stop.set()
         srv.shutdown(); srv.server_close()
-        deadline=time.monotonic()+15
+        deadline=time.monotonic()+50
         for t in threads:
             t.join(max(0,deadline-time.monotonic()))
         if any(t.is_alive() for t in threads):
-            log.error("worker shutdown exceeded 15 seconds")
+            log.error("worker shutdown exceeded 50 seconds")
             failed.set()
     return int(failed.is_set())
