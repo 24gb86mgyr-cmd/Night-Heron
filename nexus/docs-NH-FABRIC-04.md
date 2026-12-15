@@ -18,3 +18,15 @@ D4 increment: SQLite schema 2 migrates jobs to (source,boot_id,token), adds even
 D1/D5 follow-up: optional `/v1/health` gateway -> fixed `127.0.0.1` `/internal/health` handoff, with original signed bytes; the gateway never reads keys. Core loads unique 32-byte hex keys only from regular root:nightheron 0640 files, independently checks synchronization and validates the HMAC/schema/replay ledger. Both config switches default off. Health records use a separate bounded SQLite file; no ADV health sender, health projection in WATCHTOWER, or live device qualification yet. Standard-library server remains private-LAN qualification only, not public-facing.
 
 D7 increment: projected owner-captured v7.1.1 VERSION/PING fixtures with per-file SHA-256, full-line allow-list, and loopback replay with regenerated request IDs. Exact image digest is not established from these captures; FIX1 structured STATUS/CAPS/NETINFO captures remain required. Raw logs and credentials are not committed.
+
+## MQTT 5 acknowledgement gate
+
+MQTT 5 is the default. The publisher observes the VERSION2 on_publish reason
+code, and only marks a CHRONICLE row published after a positive PUBACK for
+that send. An ACL denial, missing callback, timeout or reconnect preserves the
+row. The bounded callback map handles early acknowledgements and MID reuse;
+Paho queue/inflight limits prevent a second unbounded outbox. A positive ACK
+means broker acceptance, not subscriber delivery. Explicit protocol = "3.1.1"
+retains compatibility but cannot distinguish ACL denial and is not qualified
+for the MQTT 5 commissioning gate. A real Mosquitto regression test exercises
+a read-only account's denied publication. No production broker was probed.

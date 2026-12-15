@@ -121,6 +121,33 @@ class TestBroker(unittest.TestCase):
         self.assertEqual(set(retained["night-heron/sentinel/status"]["nodes"]), {"sentinel"})
         self.assertFalse(any(t.endswith("observations") for t in retained), "observations must not be retained")
 
+    def test_mqtt5_denial_keeps_outbox(self):
+        from nh_nexus.publisher import Publisher, make_paho_client, T_SENTINEL_STATUS
+        from nh_nexus.chronicle import Chronicle
+        secret=self.dir/"reader.pass"
+        secret.write_text("reader-pw")
+        ch=Chronicle(self.dir/"denied.sqlite")
+        ch.record("sentinel","MESH STATUS",[{"v":1,"t":"hdr","boot":"aaaaaaaa","seq":1,"ok":True,"op":"status"}])
+        c=make_paho_client({"username":"neon-reader","password_file":str(secret),"protocol":"5"},"t-denied-v5")
+        self.assertEqual(c.protocol,mqtt.MQTTv5)
+        pub=Publisher(ch,c,"test",["sentinel"],ack_timeout=3)
+        ready=threading.Event()
+        def connect(client,userdata,flags,reason,properties):
+            pub.on_connect(client,userdata,flags,reason,properties)
+            ready.set()
+        c.on_connect=connect
+        c.on_disconnect=pub.on_disconnect
+        c.connect("127.0.0.1",self.port)
+        c.loop_start()
+        try:
+            self.assertTrue(ready.wait(5))
+            self.assertTrue(pub.connected)
+            self.assertFalse(pub._send(T_SENTINEL_STATUS,b'{"forged":true}',retain=True))
+            self.assertEqual(pub.flush(),0)
+            self.assertEqual(ch.stats()["unpublished"],1)
+        finally:
+            c.disconnect();c.loop_stop();ch.close()
+
     def test_reader_cannot_publish(self):
         live, got = self.reader()
         bad = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2, client_id="t-bad")
