@@ -187,11 +187,14 @@ class State:
                 "workers":states,**view}
 
 
-def http_server(state, bind, port):
+def http_server(state, bind, port, health_accept=None):
     from .service import check_bind
     if not ipaddress.ip_address(bind).is_loopback:
         raise ValueError("NEXUS core health must bind to loopback")
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            from .health_http import handle
+            handle(self, health_accept)
         def do_GET(self):
             if self.path in ("/","/watchtower"):
                 body = Path(__file__).with_name("watchtower.html").read_bytes()
@@ -349,7 +352,12 @@ def run_supervised(cfg, once=False):
             if pub.connected:
                 pub._send("night-heron/nexus/status",json.dumps({"state":"offline","version":__version__}).encode(),retain=True)
             c.disconnect(); c.loop_stop()
-    srv=http_server(state,cfg["health"]["bind"],int(cfg["health"]["port"]))
+    health_accept=None
+    hi=cfg.get("health_ingest",{})
+    if hi.get("enabled",False):
+        from .health_http import CoreHealth, load_keys
+        health_accept=CoreHealth(path,load_keys(hi.get("key_files",{})))
+    srv=http_server(state,cfg["health"]["bind"],int(cfg["health"]["port"]),health_accept)
     for sig in (signal.SIGTERM,signal.SIGINT):
         signal.signal(sig,lambda *_:stop.set())
     server_thread=threading.Thread(target=srv.serve_forever,daemon=True,name="watchtower")

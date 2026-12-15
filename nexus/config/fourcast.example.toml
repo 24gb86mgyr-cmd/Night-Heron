@@ -8,3 +8,9 @@ contact = ""
 # zcta_file = "/etc/night-heron/zcta.tsv"
 # For a private LAN bind, explicitly enroll ADV client IP(s).
 allowed_clients = []
+
+# Optional NH-FABRIC-04 candidate features. Old ADV clients cannot retry 503.
+async_fetch = false
+health_forward = false
+core_host = "127.0.0.1"
+core_port = 8787

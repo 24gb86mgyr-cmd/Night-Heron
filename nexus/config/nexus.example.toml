@@ -49,3 +49,10 @@ max_age_days = 14
 max_gap_rows = 10000
 max_db_mib = 512
 min_free_mib = 1024
+
+# Opt-in health ingress, only via core loopback. Key files: 64 hex digits,
+# mode 0640 root:nightheron (0600 permitted for local testing).
+[health_ingest]
+enabled = false
+# [health_ingest.key_files]
+# phosphor-adv = "/etc/night-heron/phosphor-health.key"

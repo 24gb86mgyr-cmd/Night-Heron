@@ -231,7 +231,8 @@ class Weather:
         return build_record(label,point,fc,hr,al,now-min(t1,t2),now-t3,p_stale or s1 or s2,units)
 
 
-def make_server(bind, port, clients, weather):
+def make_server(bind, port, clients, weather, health_forward=None):
+    from .weather_worker import Pending
     ip=ipaddress.ip_address(bind)
     if ip.is_unspecified or not (ip.is_loopback or ip.is_private):
         raise ValueError("4CAST requires loopback or explicitly restricted private LAN")
@@ -241,10 +242,20 @@ def make_server(bind, port, clients, weather):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass  # do not persist ZIP or coordinates
-        def do_GET(self):
+        def peer_allowed(self):
             peer=ipaddress.ip_address(self.client_address[0])
-            if not peer.is_loopback and peer not in allowed:
+            return peer.is_loopback or peer in allowed
+        def do_POST(self):
+            from .health_http import handle, reply
+            if not self.peer_allowed():
+                return reply(self,403)
+            handle(self,health_forward)
+        def do_GET(self):
+            if not self.peer_allowed():
                 self.reply(403,"ERR FORBIDDEN\n")
+                return
+            if self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Content-Length") not in (None,["0"]):
+                self.reply(400,"ERR BODY NOT ALLOWED\n")
                 return
             url=urlsplit(self.path)
             if url.path!="/v1/4cast" or len(self.path)>160:
@@ -257,16 +268,20 @@ def make_server(bind, port, clients, weather):
                     return
                 self.server.last_request=time.monotonic()
                 record=weather.query(q)
+            except Pending:
+                self.reply(503,"ERR PENDING\n",retry=2)
+                return
             except (OSError,ValueError,KeyError,TypeError,OverflowError):
                 self.reply(503,"ERR FORECAST UNAVAILABLE\n")
                 return
             self.reply(200,record)
-        def reply(self,code,body):
+        def reply(self,code,body,retry=None):
             payload=body.encode("ascii")
             self.send_response(code)
             self.send_header("Content-Type","text/plain; charset=us-ascii")
             self.send_header("Content-Length",str(len(payload)))
             self.send_header("Cache-Control","no-store")
+            if retry is not None:self.send_header("Retry-After",str(retry))
             self.end_headers()
             try:
                 self.wfile.write(payload)
@@ -290,7 +305,14 @@ def main(argv=None):
         cfg=tomllib.load(f)["fourcast"]
     zcta=load_zcta(cfg["zcta_file"]) if cfg.get("zcta_file") else {}
     weather=Weather(zcta,Fetcher(cfg["contact"]))
-    with make_server(cfg.get("bind","127.0.0.1"),cfg.get("port",8788),cfg.get("allowed_clients",[]),weather) as server:
+    if cfg.get("async_fetch",False):
+        from .weather_worker import WeatherWorker
+        weather=WeatherWorker(weather)
+    forward=None
+    if cfg.get("health_forward",False):
+        from .health_http import Handoff
+        forward=Handoff(cfg.get("core_host","127.0.0.1"),cfg.get("core_port",8787))
+    with make_server(cfg.get("bind","127.0.0.1"),cfg.get("port",8788),cfg.get("allowed_clients",[]),weather,forward) as server:
         try:
             server.serve_forever()
         except KeyboardInterrupt:
