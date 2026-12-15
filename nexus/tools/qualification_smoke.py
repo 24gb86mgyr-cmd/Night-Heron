@@ -64,7 +64,8 @@ def require(condition,label):
     print("PASS",label,flush=True)
 
 def smoke():
-    require(synchronized(),"actual clock synchronization")
+    synced=synchronized()
+    print("Actual clock synchronization:",synced,flush=True)
     contact=os.environ.get("NH_NWS_CONTACT","").strip()
     if not contact:raise RuntimeError("real NWS application contact required")
     with tempfile.TemporaryDirectory() as tmp,contextlib.ExitStack() as stack:
@@ -117,14 +118,23 @@ def smoke():
         ts=str(int(time.time()))
         sig="sha256="+hmac.new(key,canonical(device,ts,body),hashlib.sha256).hexdigest()
         headers={"Content-Type":"application/json","X-NH-Device":device,"X-NH-Ts":ts,"X-NH-Sig":sig}
-        require(http(url,body,headers)[0]==204,"gateway signed POST 204")
-        time.sleep(1.1)
-        require(http(url,body,headers)[0]==200,"identical replay 200")
-        time.sleep(1.1)
-        require(http(url,body,{**headers,"X-NH-Sig":"sha256="+"0"*64})[0]==401,"bad signature 401")
-        with sqlite3.connect(state/"device-health.sqlite") as db:
-            require(db.execute("SELECT COUNT(*) FROM device_health").fetchone()[0]==1,"one stored health record")
-            require(db.execute("SELECT last_seq FROM health_seq").fetchone()==(1,),"one persisted replay watermark")
+        if synced:
+            require(http(url,body,headers)[0]==204,"gateway signed POST 204")
+            time.sleep(1.1)
+            require(http(url,body,headers)[0]==200,"identical replay 200")
+            time.sleep(1.1)
+            require(http(url,body,{**headers,"X-NH-Sig":"sha256="+"0"*64})[0]==401,"bad signature 401")
+            with sqlite3.connect(state/"device-health.sqlite") as db:
+                require(db.execute("SELECT COUNT(*) FROM device_health").fetchone()[0]==1,"one stored health record")
+                require(db.execute("SELECT last_seq FROM health_seq").fetchone()==(1,),"one persisted replay watermark")
+        else:
+            # Continue independent smoke checks, but never turn missing NTP
+            # into a pass or inject a synchronized clock into the service.
+            require(http(url,body,headers)[0]==503,"unsynchronized clock fails closed")
+            with sqlite3.connect(state/"device-health.sqlite") as db:
+                require(db.execute("SELECT COUNT(*) FROM device_health").fetchone()[0]==0,"no health record with unverified clock")
+                require(db.execute("SELECT COUNT(*) FROM health_seq").fetchone()[0]==0,"no replay watermark with unverified clock")
+            print("BLOCKED signed acceptance, replay and signature discrimination: clock not synchronized",flush=True)
         with contextlib.closing(Chronicle(d/"denied.sqlite")) as ch:
             ch.record("test","MESH STATUS",[{"v":1,"t":"hdr","boot":"aaaaaaaa","seq":1,"ok":True,"op":"status"}])
             c=make_paho_client({"username":"neon-reader","password_file":str(d/"reader.pass"),"protocol":"5"},"smoke-reader-"+secrets.token_hex(4))
@@ -150,6 +160,7 @@ def smoke():
         require(http(wurl)[0]==503,"4CAST unavailable upstream stays explicit")
         require(http(f"http://127.0.0.1:{core_port}/healthz")[0]==200,"real NEXUS health responsive")
         require(broker.poll() is None and core.poll() is None and gateway.poll() is None,"all three processes alive")
+        require(synced,"actual clock synchronization required for acceptance qualification")
 
 def wal_stress():
     # Short actual SQLite stress, not a 72-hour soak or a hardware test.
@@ -182,5 +193,9 @@ def wal_stress():
                 reader.close()
 
 if __name__=="__main__":
-    smoke()
-    wal_stress()
+    if sys.argv[1:]==["--wal-only"]:
+        wal_stress()
+    elif not sys.argv[1:]:
+        smoke()
+    else:
+        raise SystemExit("usage: qualification_smoke.py [--wal-only]")
