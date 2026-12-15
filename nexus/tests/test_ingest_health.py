@@ -90,3 +90,15 @@ class TestHealth(unittest.TestCase):
         self.assertEqual(e.exception.status,503)
         self.assertEqual(self.store.accept(*args,synchronized=True),204)
         self.assertEqual(self.store.accept(*args,synchronized=True,allow_new=False),200)
+
+    def test_optional_measured_metrics_and_nulls(self):
+        self.r["radio"]["cad_busy"]=None
+        self.r["gnss"]={"sats_seen":None,"cno_max_dbhz":None}
+        self.r["metrics"]={"heap_free":45000,"cpu_mhz":80,"cpu0_pct":None,"cpu1_pct":5}
+        self.assertEqual(self.post(),204)
+        self.r["seq"]=2
+        self.r["metrics"]["cpu0_pct"]=101
+        self.reject(400)
+        self.r["metrics"]["cpu0_pct"]=None
+        self.r["metrics"]["secret"]="test-only"
+        self.reject(400)

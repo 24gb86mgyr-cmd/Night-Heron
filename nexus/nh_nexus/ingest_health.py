@@ -84,7 +84,8 @@ def parse(body, device):
         if len(body) > MAX_BODY:
             raise Reject(413,"body size")
         r = json.loads(body.decode("utf-8"), object_pairs_hook=_pairs, parse_constant=_constant)
-        exact(r, "schema device boot_id seq fw uptime_s reset_reason heap_min_free battery charge power_profile radio gnss dropped")
+        required="schema device boot_id seq fw uptime_s reset_reason heap_min_free battery charge power_profile radio gnss dropped"
+        exact(r,required+(" metrics" if type(r) is dict and "metrics" in r else ""))
         if r["schema"] != "NH-HEALTH-1" or r["device"] != device:
             raise ValueError("identity mismatch")
         if not isinstance(r["boot_id"],str) or not BOOT.fullmatch(r["boot_id"]):
@@ -109,11 +110,18 @@ def parse(body, device):
         exact(radio,"profile tx rx cad_busy faults")
         enum(radio["profile"],"OFF LORA MESHCORE MESHTASTIC")
         for k in ("tx","rx","cad_busy","faults"):
-            integer(radio[k])
+            if radio[k] is not None:integer(radio[k])
         gnss=r["gnss"]
         exact(gnss,"sats_seen cno_max_dbhz")
-        integer(gnss["sats_seen"],0,255)
-        integer(gnss["cno_max_dbhz"],0,99)
+        if gnss["sats_seen"] is not None:integer(gnss["sats_seen"],0,255)
+        if gnss["cno_max_dbhz"] is not None:integer(gnss["cno_max_dbhz"],0,99)
+        if "metrics" in r:
+            m=r["metrics"]
+            exact(m,"heap_free cpu_mhz cpu0_pct cpu1_pct")
+            integer(m["heap_free"])
+            if m["cpu_mhz"] not in (80,160,240) or type(m["cpu_mhz"]) is not int:raise ValueError("CPU clock")
+            for k in ("cpu0_pct","cpu1_pct"):
+                if m[k] is not None:integer(m[k],0,100)
         return r
     except (ValueError,TypeError,KeyError,RecursionError,UnicodeError):
         raise Reject(400,"invalid health schema") from None
