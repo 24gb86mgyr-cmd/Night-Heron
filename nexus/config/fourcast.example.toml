@@ -8,3 +8,6 @@ contact = ""
 # zcta_file = "/etc/night-heron/zcta.tsv"
 # For a private LAN bind, explicitly enroll ADV client IP(s).
 allowed_clients = []
+
+# Enable only with an ADV build supporting bounded retry on 503/429.
+async_cache = false
