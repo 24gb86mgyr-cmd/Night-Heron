@@ -1,0 +1,62 @@
+name: NEXUS staged qualification
+on:
+  pull_request:
+    branches: [main]
+    paths: ['nexus/**', '.github/workflows/nexus-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install disposable test dependencies
+        id: setup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mosquitto
+          python -m pip install --require-hashes --no-deps -r nexus/requirements.lock
+          sudo groupadd -f nightheron
+          sudo usermod -aG nightheron "$USER"
+          git rev-parse HEAD
+      - name: Debug targeted regression cases
+        id: debug
+        run: |
+          python -m unittest discover -s nexus/tests -p test_storage_budget.py -v
+          python -m unittest discover -s nexus/tests -p test_ingest_health.py -v
+          python -m unittest discover -s nexus/tests -p test_health_handoff.py -v
+          PYTHONPATH=nexus python -m unittest discover -s nexus/tests -p test_mqtt5_ack.py -v
+      - name: Real loopback smoke and WAL stress
+        id: smoke
+        env:
+          NH_NWS_CONTACT: https://github.com/${{ github.repository }}
+        run: |
+          sg nightheron -c 'python nexus/tools/qualification_smoke.py'
+      - name: Regression baseline and exact candidate comparison
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          git worktree add --detach "$RUNNER_TEMP/nh-baseline" b846d7789f15b9b4f16bb8208148f0da3a8d219f
+          set +e
+          (cd "$RUNNER_TEMP/nh-baseline" && python -I -m unittest discover -s nexus/tests -v) 2>&1 | tee "$RUNNER_TEMP/base.log"
+          baseline_rc=${PIPESTATUS[0]}
+          python -I -m unittest discover -s nexus/tests -v 2>&1 | tee "$RUNNER_TEMP/candidate.log"
+          candidate_rc=${PIPESTATUS[0]}
+          set -e
+          python - "$RUNNER_TEMP/base.log" "$RUNNER_TEMP/candidate.log" "$baseline_rc" "$candidate_rc" <<'PY'
+          import re,sys
+          def passed(path):
+              return set(re.findall(r'^(test_.*? \([^\n]+\)) \.\.\. ok$',open(path).read(),re.M))
+          base,candidate=map(passed,sys.argv[1:3])
+          lost=sorted(base-candidate)
+          print("Baseline passes:",len(base),"Candidate passes:",len(candidate),"Previously passing missing:",lost)
+          if lost or not base or any(int(x) for x in sys.argv[3:]):sys.exit(1)
+          PY
