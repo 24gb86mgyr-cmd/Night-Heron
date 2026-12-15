@@ -49,6 +49,8 @@ class Observer:
                 j.every_seconds = max(MIN_JOB_SECONDS, int(j.every_seconds))
 
     def call(self, target: Target, command: str) -> nhmesh.Reply | None:
+        if self.stopping():
+            return None
         s = target.sentinel
         try:
             reply = s.call(command, deadline=self.deadline, request=self.request)

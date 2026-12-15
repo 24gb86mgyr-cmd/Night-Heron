@@ -2,6 +2,7 @@
 
 [nexus]
 state_dir = "/var/lib/night-heron"   # CHRONICLE lives here: chronicle.sqlite (WAL)
+response_deadline_s = 15             # whole framed response; 1–45 seconds
 retention_days = 90                  # published observations older than this are pruned
 
 [health]
