@@ -31,3 +31,10 @@ tls = false
 # journal. The receiver keeps its own process, port and key.
 # [centinel]
 # receiver_db = "/var/lib/night-heron/centinel-v8.sqlite"
+
+# NH-FABRIC-02: set source to the same configured node name only after physical enrollment.
+# [centinel] may include source = "sentinel" (inside the existing table).
+# Optional independent BLE collector journal:
+# [[ble_journal]]
+# source = "sentinel"
+# path = "/var/lib/night-heron/ble-sentinel.sqlite"

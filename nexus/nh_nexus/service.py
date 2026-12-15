@@ -98,6 +98,9 @@ class Health:
 
 
 def run(cfg: dict, once: bool = False) -> int:
+    if not once:
+        from .convergence import run_supervised
+        return run_supervised(cfg)
     chronicle = Chronicle(db_path(cfg))
     targets = targets_from(cfg)
     observer = Observer(chronicle, targets)

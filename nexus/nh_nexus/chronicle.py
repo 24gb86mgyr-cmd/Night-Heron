@@ -198,7 +198,8 @@ class Chronicle:
         """Most recent caps/status/state records for a source (for retained status)."""
         out: dict = {}
         rows = self.db.execute("SELECT received_at,boot_id,records,fw,profile FROM observations WHERE source=? "
-                               "ORDER BY id DESC LIMIT 40", (source,)).fetchall()
+                               "AND boot_id=(SELECT boot_id FROM observations WHERE source=? ORDER BY received_at DESC,id DESC LIMIT 1) "
+                               "ORDER BY received_at DESC,id DESC LIMIT 40", (source, source)).fetchall()
         for at, boot, records, fw, profile in rows:
             out.setdefault("observed_at", at)
             out.setdefault("boot_id", boot)
@@ -209,6 +210,7 @@ class Chronicle:
             for r in json.loads(records):
                 if r.get("t") in ("caps", "status", "wifi", "zb.state", "th.state"):
                     out.setdefault(r["t"], r)
+                    out.setdefault("record_times", {}).setdefault(r["t"], at)
         err = self.db.execute("SELECT at,error FROM transport_events WHERE source=? ORDER BY id DESC LIMIT 1",
                               (source,)).fetchone()
         if err:
