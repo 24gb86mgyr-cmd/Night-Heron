@@ -32,6 +32,7 @@ jobs:
           python -m unittest discover -s nexus/tests -p test_storage_budget.py -v
           python -m unittest discover -s nexus/tests -p test_ingest_health.py -v
           python -m unittest discover -s nexus/tests -p test_health_handoff.py -v
+          python -m unittest discover -s nexus/tests -p test_async_fourcast.py -v
           PYTHONPATH=nexus python -m unittest discover -s nexus/tests -p test_mqtt5_ack.py -v
       - name: Attempt actual runner NTP synchronization
         run: |

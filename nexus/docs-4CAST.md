@@ -48,3 +48,15 @@ separate integration tasks. Do not label N as a measured temperature.
 
 NWS reference: https://www.weather.gov/documentation/services-web-api
 Offline tests: python3 -m unittest discover -s tests -p test_fourcast.py -v
+
+## Mandatory asynchronous execution
+
+The executable always constructs AsyncWeather; the old async_cache switch is
+accepted for migration but cannot re-enable upstream network access in the HTTP
+request handler. The 4C2 format and /v1/4cast route are unchanged. The current
+ADV source implements 3-second retries for HTTP 503/429, bounded to 12 attempts
+and 45 seconds. Supply a genuine operator application contact in configuration;
+no contact or private location is embedded in the firmware. A single worker,
+16 compact records by default, 32 upstream cache entries, 4 MiB per response,
+and bounded socket/soft read deadlines contain resource use. The soft deadline
+is not a guaranteed DNS or socket cancellation deadline. No periodic fetch.
