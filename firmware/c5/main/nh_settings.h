@@ -21,6 +21,9 @@ typedef struct {
 } nh_wifi_cfg_t;
 
 esp_err_t nh_settings_init(void);
+/* True when a stack storage partition ("zbstore", "otstore") is initialized and
+ * may be handed to its stack; false means do not start that stack. */
+bool nh_settings_storage_ready(const char *partition);
 bool nh_settings_wifi(nh_wifi_cfg_t *out);
 esp_err_t nh_settings_set_wifi(const char *ssid, const char *pass);
 esp_err_t nh_settings_set_ip(bool static_ip, uint32_t ip, uint32_t gw, uint32_t mask);

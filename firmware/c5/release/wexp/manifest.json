@@ -32,12 +32,12 @@
     {
       "offset": "0x10000",
       "file": "nh-sentinel-wexp.bin",
-      "bytes": 913168,
-      "sha256": "fe4165fa87704fa8ebbfcd1cb3da66fca7fb5753bb12097f612e9f8db9e76830"
+      "bytes": 913296,
+      "sha256": "d24989863e29943e4f8b343174252f67ee5ae2a9b83305ea214dc5ac8cabb3ce"
     }
   ],
   "app_partition_bytes": 3145728,
-  "app_bytes": 913168,
+  "app_bytes": 913296,
   "app_partition_used_pct": 29.03,
   "config": {
     "CONFIG_NH_PROFILE_WEXP": "y",
@@ -66,7 +66,7 @@
     "matches_lock": true
   },
   "source": {
-    "sha256": "e0979cd7251b7f62ced3f40dae13676434a56c0041411223e5eedbc1c7be55b3",
+    "sha256": "84908be1938942a214566da47b20478f4f32b86be5fb7324c06c31ca6f785e81",
     "files": 38,
     "roots": [
       "CMakeLists.txt",

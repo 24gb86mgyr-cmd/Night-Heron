@@ -32,13 +32,13 @@
     {
       "offset": "0x10000",
       "file": "nh-sentinel-thread.bin",
-      "bytes": 1162848,
-      "sha256": "8a119e5adc1c7af03ca5b49308992f81c9fe6fbe07dbee4f7c07498a3713acf0"
+      "bytes": 1163280,
+      "sha256": "f0d61d955be4618ce95c6cb1b9eff445c02806d3e77a5cfbc7dd19b24c0bf53b"
     }
   ],
   "app_partition_bytes": 3145728,
-  "app_bytes": 1162848,
-  "app_partition_used_pct": 36.97,
+  "app_bytes": 1163280,
+  "app_partition_used_pct": 36.98,
   "config": {
     "CONFIG_NH_PROFILE_THREAD": "y",
     "CONFIG_NH_FW_VERSION": "v8.0.0",
@@ -67,7 +67,7 @@
     "matches_lock": true
   },
   "source": {
-    "sha256": "e0979cd7251b7f62ced3f40dae13676434a56c0041411223e5eedbc1c7be55b3",
+    "sha256": "84908be1938942a214566da47b20478f4f32b86be5fb7324c06c31ca6f785e81",
     "files": 38,
     "roots": [
       "CMakeLists.txt",
