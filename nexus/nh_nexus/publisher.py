@@ -65,13 +65,18 @@ class Publisher:
         if not self.connected:
             return 0
         sent = 0
-        for src in self.sources:
-            latest = self.chronicle.latest(src)
-            if not latest:
-                continue
-            payload = _dumps({"source": src, **sanitize(latest)})
-            if self.last_status.get(src) != payload and self._send(T_SENTINEL_STATUS, payload, retain=True):
-                self.last_status[src] = payload
+        # Preserve the single-source legacy shape. For multiple configured
+        # sources publish one aggregate, never last-writer-wins retained state.
+        nodes = {src: sanitize(self.chronicle.latest(src)) for src in self.sources}
+        if len(nodes) == 1:
+            src, latest = next(iter(nodes.items()))
+            state = {"source": src, **latest} if latest else None
+        else:
+            state = {"schema": "NH-STATUS-AGGREGATE-1", "nodes": nodes} if nodes else None
+        if state is not None:
+            payload = _dumps(state)
+            if self.last_status.get("aggregate") != payload and self._send(T_SENTINEL_STATUS, payload, retain=True):
+                self.last_status["aggregate"] = payload
                 sent += 1
         for obs in self.chronicle.unpublished_observations(limit):
             row_id = obs.pop("id")

@@ -1,4 +1,6 @@
-# NEXUS 0.1.0 — Orange Pi services for SENTINEL
+# NEXUS 0.2.0 — Orange Pi services for SENTINEL
+
+**CONVERGENCE candidate:** [NH-FABRIC-02 implementation and acceptance](docs-CONVERGENCE.md). The normal service now has independent workers and a read-only WATCHTOWER. The descriptions below retain the PR16 baseline contract; see the convergence notes for changed status shape and lifecycle.
 
 NEXUS runs on the Orange Pi Zero 3 independently of the Cardputer and the Mac. It is one supervised Python process (systemd) with four parts:
 

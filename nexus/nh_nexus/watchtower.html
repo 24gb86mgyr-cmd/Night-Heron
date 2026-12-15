@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Heron | WATCHTOWER</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0912;--panel:#171321;--line:#46365d;--text:#efe9f8;--muted:#b2a5c5;--green:#9bff75;--amber:#ffd080}
+body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px}h1{color:#c49aff;margin:0;font-size:26px}h2{font-size:18px;margin:0 0 12px}p{color:var(--muted)}section{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin:16px 0}article{border-top:1px solid var(--line);padding:12px 0}code{overflow-wrap:anywhere;font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}strong{color:var(--green)}.warn{color:var(--amber)}
+</style><main><h1>NIGHT HERON / WATCHTOWER</h1><p>Read-only convergence console · NH-WATCHTOWER-1</p><div id="notice" role="status">Connecting…</div><div id="workers"></div><div id="nodes"></div></main>
+<script>
+"use strict";
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+async function update(){
+ const notice=document.getElementById("notice"),nodes=document.getElementById("nodes"),workers=document.getElementById("workers");
+ try{
+  const r=await fetch("/api/watchtower",{cache:"no-store",signal:AbortSignal.timeout(4000)});
+  if(!r.ok)throw Error("HTTP "+r.status);
+  const s=await r.json();
+  notice.textContent=(s.ok?"SERVICE HEALTHY":"SERVICE DEGRADED")+" · "+new Date().toLocaleTimeString();
+  notice.className=s.ok?"":"warn";
+  workers.replaceChildren();let w=document.createElement("section");w.append(el("h2","Service lifecycles"));
+  for(const [name,x] of Object.entries(s.workers)){w.append(el("p",name+" · "+x.phase+" · "+x.age_s+"s",x.healthy?"":"warn"))}workers.append(w);
+  nodes.replaceChildren();
+  for(const [name,node] of Object.entries(s.nodes)){
+   const card=document.createElement("section");card.append(el("h2",name));
+   if(!Object.keys(node.channels).length)card.append(el("p","No observations yet","warn"));
+   for(const [channel,x] of Object.entries(node.channels)){
+    const a=document.createElement("article");a.append(el("strong",channel+" · "+x.freshness,x.freshness==="fresh"?"":"warn"),el("p","Age "+x.age_s+"s · "+x.provenance),el("pre",JSON.stringify(x.data,null,2)));card.append(a)
+   }nodes.append(card)
+  }
+ }catch(e){notice.textContent="Disconnected / previous view invalid: "+e.message;notice.className="warn";nodes.replaceChildren();workers.replaceChildren()}
+ finally{setTimeout(update,2000)}
+}update();
+</script></html>

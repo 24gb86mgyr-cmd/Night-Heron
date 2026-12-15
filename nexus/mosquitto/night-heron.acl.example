@@ -6,6 +6,7 @@ topic write night-heron/sentinel/status
 topic write night-heron/sentinel/mesh/observations
 topic write night-heron/sentinel/mesh/jobs
 topic write night-heron/nexus/status
+topic write night-heron/nexus/watchtower
 
 user neon-reader
 topic read night-heron/#
