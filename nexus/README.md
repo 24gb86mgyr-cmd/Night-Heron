@@ -15,6 +15,16 @@ It also imports CENTINEL v8 signed telemetry by reading the SENTINEL repository'
 
 NEON (the dashboard, v0.3.1) was not available to this work and is **not** replaced. Point it, or any read-only consumer, at the MQTT topics below or at `GET /status`.
 
+## Upgrade note: 0.3.0
+
+**Breaking retained payload change:** `night-heron/sentinel/status` always uses
+`NH-STATUS-AGGREGATE-1` with a `nodes` mapping (including zero or one node).
+Update NEON and other legacy single-source consumers before deployment. QoS 1
+may deliver duplicates after an acknowledgement timeout; retain deduplication.
+`run --once` returns nonzero if MQTT is enabled and its bounded publication
+pass cannot connect, acknowledge WATCHTOWER, or empty the pending outbox.
+Normal supervised operation continues collecting during broker outages.
+
 ## Topics
 
 | Topic | QoS | Retained | Payload |

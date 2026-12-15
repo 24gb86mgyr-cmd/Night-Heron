@@ -305,13 +305,23 @@ def run_supervised(cfg, once=False):
                 deadline=time.monotonic()+5
                 while not pub.connected and time.monotonic()<deadline and not stop.wait(0.1):
                     beat("connecting")
+                if not pub.connected and not stop.is_set():
+                    log.error("one-shot MQTT connection unavailable; outbox retained")
+                    failed.set()
+                    return
             while not stop.is_set():
                 beat("connected" if pub.connected else "disconnected")
                 pub.flush(limit=50,budget_s=4.0)
                 if pub.connected and time.monotonic()>=due:
-                    pub._send(TOPIC,json.dumps(state.snapshot(),allow_nan=False).encode(),retain=True)
+                    published = pub._send(TOPIC,json.dumps(state.snapshot(),allow_nan=False).encode(),retain=True)
+                    if once and not published:
+                        log.error("one-shot WATCHTOWER publish unacknowledged")
+                        failed.set()
                     due=time.monotonic()+10
                 if once:
+                    if ch.unpublished_observations(1) or ch.unpublished_jobs(1):
+                        log.warning("one-shot MQTT drain incomplete; pending rows retained")
+                        failed.set()
                     return
                 stop.wait(1)
         finally:

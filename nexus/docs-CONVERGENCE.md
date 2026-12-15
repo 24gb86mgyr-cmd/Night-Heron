@@ -41,7 +41,9 @@ range 1–45 seconds). MQTT drains at most 50 rows of each class per cycle with 
 four-second send budget; unacknowledged rows remain durable. Shutdown waits at
 most 50 seconds for workers, returning failure on timeout. --once now runs the
 same workers for one observation/import/snapshot pass and one bounded MQTT flush.
-An unavailable broker leaves the outbox intact; --once is not a delivery guarantee.
+An unavailable broker leaves the outbox intact; --once returns nonzero if
+MQTT is enabled and connection, WATCHTOWER acknowledgement or outbox drain
+is incomplete. QoS 1 may redeliver a previously delivered but unacknowledged row.
 The service account and versioned installer from PR 16 are retained.
 
 Open http://127.0.0.1:8787/watchtower on NEXUS or via an SSH tunnel. /api/watchtower,

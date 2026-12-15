@@ -94,9 +94,11 @@ class TestConvergence(unittest.TestCase):
             self.assertEqual(ch.stats()["telemetry"],1)
         finally:
             ch.close()
-        cfg["nexus"]["response_deadline_s"]=46
-        with self.assertRaises(ValueError):
-            run(cfg,once=True)
+        for value in (0,46,float("nan"),float("inf")):
+            with self.subTest(deadline=value):
+                cfg["nexus"]["response_deadline_s"]=value
+                with self.assertRaises(ValueError):
+                    run(cfg,once=True)
 
     def test_explicit_enrollment(self):
         with self.assertRaises(ValueError):
