@@ -28,3 +28,27 @@ class TestBudget(unittest.TestCase):
     def test_disabled_and_invalid(self):
         self.assertFalse(Budget({}).enabled)
         with self.assertRaises(ValueError):Budget({"max_jobs":True})
+
+    def test_bounded_history_and_persistent_pause(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"c.sqlite"
+            ch=Chronicle(path)
+            b=Budget({"enabled":True,"max_telemetry":2,"max_transport_events":2,"min_free_mib":1})
+            b.initialize(ch.db)
+            for seq in range(1,8):
+                ch.add_telemetry("s","aabbccdd",seq,1800000000+seq,{"heap_free":100})
+                ch.transport_error("s","PING","failure")
+            self.assertFalse(b.admit(ch.db,path,"history",now=10))
+            self.assertFalse(b.admit(ch.db,path,"history",now=20))
+            self.assertEqual(b.enforce(ch.db,batch=2),4)
+            self.assertEqual(ch.stats()["telemetry"],5)
+            self.assertFalse(b.admit(ch.db,path,"history",now=30))
+            b.enforce(ch.db,batch=2)
+            b.enforce(ch.db,batch=2)
+            self.assertTrue(b.admit(ch.db,path,"history",now=40))
+            self.assertEqual(ch.stats()["telemetry"],2)
+            self.assertEqual(ch.stats()["transport_events"],2)
+            ch.close()
+            ch=Chronicle(path)
+            self.assertEqual(ch.db.execute("SELECT started,episodes,seconds FROM storage_pauses").fetchone(),(None,1,30))
+            ch.close()

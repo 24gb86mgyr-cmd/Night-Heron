@@ -255,13 +255,15 @@ class Chronicle:
                 "last_observation": q("SELECT MAX(received_at) FROM observations")}
 
     # ---- retention, backup, export ----------------------------------------------
-    def prune(self, retention_days: float) -> int:
+    def prune(self, retention_days: float, batch: int = 500) -> int:
+        if type(batch) is not int or not 1<=batch<=1000:
+            raise ValueError("prune batch")
         cutoff = self.clock() - retention_days * 86400
         removed = 0
         for table, column, extra in (("observations", "received_at", " AND published=1"),
                                      ("transport_events", "at", ""), ("telemetry", "received_at", ""),
                                      ("jobs", "last_seen", " AND published=1")):
-            removed += self.db.execute(f"DELETE FROM {table} WHERE {column} < ?{extra}", (cutoff,)).rowcount
+            removed += self.db.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {column} < ?{extra} ORDER BY {column},rowid LIMIT ?)", (cutoff,batch)).rowcount
         return removed
 
     def backup(self, dest: str | os.PathLike) -> None:
