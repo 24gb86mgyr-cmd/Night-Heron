@@ -312,7 +312,7 @@ def run_supervised(cfg, once=False):
     def mqtt_worker(ch,beat):
         import os
         c=make_paho_client(cfg["mqtt"],client_id=f"nexus-{os.uname().nodename}")
-        pub=Publisher(ch,c,__version__,sorted(names),ack_timeout=2)
+        pub=Publisher(ch,c,__version__,sorted(names),ack_timeout=2,versioned=cfg["mqtt"].get("versioned_topics",False))
         c.on_connect,c.on_disconnect=pub.on_connect,pub.on_disconnect
         c.connect_async(cfg["mqtt"].get("host","127.0.0.1"),int(cfg["mqtt"].get("port",1883)),keepalive=30)
         c.loop_start()

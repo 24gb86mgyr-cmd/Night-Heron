@@ -25,6 +25,8 @@ T_SENTINEL_STATUS = "night-heron/sentinel/status"
 T_OBSERVATIONS = "night-heron/sentinel/mesh/observations"
 T_JOBS = "night-heron/sentinel/mesh/jobs"
 T_NEXUS_STATUS = "night-heron/nexus/status"
+T_V1_OBS = "night-heron/v1/observations"
+T_V1_JOB = "night-heron/v1/jobs"
 
 
 def _dumps(obj) -> bytes:
@@ -35,9 +37,10 @@ class Publisher:
     """`client` is a paho-mqtt 2.x Client, or a test double with the same calls."""
 
     def __init__(self, chronicle: Chronicle, client, version: str, sources: list[str], clock=time.time,
-                 ack_timeout: float = 5.0):
+                 ack_timeout: float = 5.0, versioned=False):
         self.chronicle, self.client, self.version, self.sources, self.clock = chronicle, client, version, sources, clock
         self.ack_timeout = ack_timeout
+        self.versioned = versioned
         self.connected = False
         self.last_status: dict[str, bytes] = {}
         client.will_set(T_NEXUS_STATUS, _dumps({"state": "offline", "version": version}), qos=1, retain=True)
@@ -94,13 +97,19 @@ class Publisher:
                 projected = privacy.observation(obs)
                 if projected is None or not send(T_OBSERVATIONS, _dumps(projected)):
                     return sent
+                if self.versioned:
+                    v1=privacy.published_observation(obs)
+                    if v1 is None or not send(T_V1_OBS,_dumps(v1)):return sent
                 self.chronicle.mark_observation_published(row_id,(obs["source"],obs["boot_id"],obs["sequence"]))
                 sent += 1
             if job is not None:
                 projected = privacy.job(job)
                 if projected is None or not send(T_JOBS, _dumps(projected)):
                     return sent
-                self.chronicle.mark_job_published(job["source"], job["token"], job["state"], job["code"])
+                if self.versioned:
+                    v1=privacy.published_job(job)
+                    if v1 is None or not send(T_V1_JOB,_dumps(v1)):return sent
+                self.chronicle.mark_job_published(job["source"], job["token"], job["state"], job["code"],job["boot_id"],job["event_seq"])
                 sent += 1
         return sent
 

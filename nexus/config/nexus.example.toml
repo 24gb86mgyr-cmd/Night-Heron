@@ -21,6 +21,7 @@ poll_seconds = 60                    # MESH CAPS + MESH STATUS; minimum 30
 
 [mqtt]
 enabled = false
+versioned_topics = false             # enable after ACL and consumer migration checks
 host = "127.0.0.1"
 port = 1883
 username = "nexus-fabric"
