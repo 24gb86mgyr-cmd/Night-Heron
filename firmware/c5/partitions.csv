@@ -1,0 +1,17 @@
+# Night Heron SENTINEL mesh images - 8 MB ESP32-C5 (N8R8) layout.
+#
+# The legacy `nvs` region is declared at its conventional Arduino offset but is
+# never opened by these images (Wi-Fi NVS and PHY calibration storage are
+# disabled), so SENTINEL v7.1.1 settings survive a mesh-image trial. Mesh
+# state lives in dedicated partitions so a Zigbee "leave" (factory reset of
+# the Zigbee dataset) cannot erase Wi-Fi settings or the authentication key.
+#
+# Flash with the offsets in the build's flasher_args.json only, after a full
+# backup (see README.md "Before flashing"). Never guess offsets.
+# Name,    Type, SubType,  Offset,    Size
+nvs,       data, nvs,      0x9000,    0x5000
+factory,   app,  factory,  0x10000,   0x300000
+nhcfg,     data, nvs,      0x310000,  0x10000
+zbstore,   data, nvs,      0x320000,  0x40000
+otstore,   data, nvs,      0x360000,  0x20000
+coredump,  data, coredump, 0x380000,  0x10000

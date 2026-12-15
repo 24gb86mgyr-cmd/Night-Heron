@@ -1,0 +1,38 @@
+# night-heron-nexus.service (NH-NEXUS-UNIT-1) - installed by nexus/install.sh
+[Unit]
+Description=Night Heron NEXUS (FABRIC, OBSERVER, CHRONICLE, MQTT)
+Documentation=https://github.com/24gb86mgyr-cmd/Night-Heron/tree/main/nexus
+Wants=network-online.target
+After=network-online.target mosquitto.service
+
+[Service]
+Type=simple
+User=nightheron
+Group=nightheron
+# -m resolves nh_nexus from the root-owned, read-only release directory
+WorkingDirectory=/opt/night-heron/nexus/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/night-heron/nexus/current/venv/bin/python -s -m nh_nexus --config /etc/night-heron/nexus.toml run
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StateDirectory=night-heron
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/night-heron
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

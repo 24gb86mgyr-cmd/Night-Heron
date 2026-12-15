@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdint>
 #include "FourCast.h"
+#include "MeshProtocol.h"
 namespace NH {
 // ZB STATUS / ZB SCAN: v6.9 experimental Zigbee/Thread diagnostics, present
 // only on a C5 build with NH_ZIGBEE_EXPERIMENTAL defined (see
@@ -11,7 +12,7 @@ namespace NH {
 // BEGIN/END frame and simply return whatever text the C5 firmware gives for
 // an unrecognized command -- allowlisting here does not claim the bridge
 // supports them, only that the S3 is willing to forward and frame them.
-inline bool allowedC5(const char* c){if(!c)return false;if(!strncmp(c,"4CAST ",6))return validWeatherZip(c+6);const char* a[]={"PING","INFO","STATUS","NETINFO","VERSION","UPTIME","MEMORY","CHANNEL","CAPS","TIME","BRIDGE STATUS","COMMANDS","WIFI HELP","WIFI SCAN24","WIFI SCAN5","ZB STATUS","ZB SCAN"};for(auto s:a)if(!strcmp(c,s))return true;return false;}
+inline bool allowedC5(const char* c){if(!c)return false;if(!strncmp(c,"MESH ",5))return Mesh::commandAllowed(c);if(!strncmp(c,"4CAST ",6))return validWeatherZip(c+6);const char* a[]={"PING","INFO","STATUS","NETINFO","VERSION","UPTIME","MEMORY","CHANNEL","CAPS","TIME","BRIDGE STATUS","COMMANDS","WIFI HELP","WIFI SCAN24","WIFI SCAN5","ZB STATUS","ZB SCAN"};for(auto s:a)if(!strcmp(c,s))return true;return false;}
 struct C5Frame {
  static constexpr unsigned LIMIT=65536, LINE=512, OUT=4096;
  char begin[32]{},end[32]{},line[LINE+1]{},text[OUT+1]{};unsigned n=0,used=0,total=0;bool begun=false,done=false,error=false,pong=false,truncated=false,needPong=false;

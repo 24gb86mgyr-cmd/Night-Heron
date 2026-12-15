@@ -1,0 +1,21 @@
+name: NEXUS convergence
+on:
+  push:
+    branches: ['fabric/nh-fabric-02-convergence']
+  pull_request:
+    branches: ['mesh/nh-mesh-01', main]
+    paths: ['nexus/**', '.github/workflows/nexus-convergence.yml']
+permissions:
+  contents: read
+jobs:
+  nexus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - run: python -m pip install --require-hashes --no-deps -r nexus/requirements.lock
+      - run: python -I -m unittest discover -s nexus/tests -v

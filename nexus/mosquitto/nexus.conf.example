@@ -1,0 +1,7 @@
+# Mosquitto listener for NEXUS (copy to /etc/mosquitto/conf.d/night-heron.conf).
+# Bind to loopback, or to the Orange Pi's own private LAN address; never 0.0.0.0.
+per_listener_settings true
+listener 1883 127.0.0.1
+allow_anonymous false
+password_file /etc/mosquitto/night-heron.passwd
+acl_file /etc/mosquitto/night-heron.acl

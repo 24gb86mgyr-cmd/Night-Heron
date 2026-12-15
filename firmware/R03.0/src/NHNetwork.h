@@ -33,7 +33,7 @@ void requestSavedNow(uint32_t now){if(startupPending&&enabled&&savedOK&&!bootHol
 }
 namespace C5 {
 static int fd=-1;static uint8_t phase=0;static uint32_t started=0,elapsed=0;
-static char request[96]{},last[32]="NONE";static size_t sent=0;static NH::C5Frame frame;
+static char request[136]{},last[128]="NONE";static size_t sent=0;static NH::C5Frame frame;
 static const char* status="NO REQUEST";
 static NH::C5Frame heartbeatFrame;
 static bool automatic=false,heartbeatVerified=false,heartbeatSeen=false;

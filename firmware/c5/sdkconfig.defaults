@@ -1,0 +1,42 @@
+# Common settings for all SENTINEL mesh profiles (ESP32-C5).
+CONFIG_IDF_TARGET="esp32c5"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# Optimize for size; keep assertions for field diagnosis.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Never touch the legacy NVS partition: Wi-Fi credentials are held in RAM and
+# supplied from the nhcfg partition; PHY calibration is not persisted.
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
+
+# External PSRAM (N8R8) is used when present; the image still boots without it.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+
+# Crash evidence for endurance qualification.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+
+# Console on UART0 (the board's UART USB-C port); USB-Serial/JTAG is also
+# read by the management console task.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_FREERTOS_HZ=1000
+CONFIG_LWIP_MAX_SOCKETS=12
+CONFIG_LWIP_IPV6=y
+
+# Reproducible images: no build timestamps or absolute paths, so CI can
+# rebuild and compare against the committed release hashes.
+CONFIG_APP_REPRODUCIBLE_BUILD=y
+CONFIG_APP_COMPILE_TIME_DATE=n

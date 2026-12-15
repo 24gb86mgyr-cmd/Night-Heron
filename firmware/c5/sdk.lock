@@ -1,0 +1,15 @@
+{
+  "schema": "NH-SDK-LOCK-1",
+  "esp_idf": {
+    "repo": "https://github.com/espressif/esp-idf",
+    "tag": "v5.5.6",
+    "commit": "880a203ae603d08a94d06aa01e0d6761958e5e9e"
+  },
+  "esp_zigbee_sdk": {
+    "repo": "https://github.com/espressif/esp-zigbee-sdk",
+    "version": "2.1.1",
+    "commit": "9787e9b2727afbc67923f6f55d407a441cc45e29",
+    "note": "esp-zigbee-lib 2.1.1 prebuilt for esp32c5 is consumed from this commit, not the component registry"
+  },
+  "toolchain": "riscv32-esp-elf esp-14.2.0_20260121 (installed by ESP-IDF idf_tools.py for v5.5.6)"
+}

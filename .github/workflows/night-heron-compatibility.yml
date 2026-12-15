@@ -24,7 +24,9 @@ jobs:
       - name: Verify source and generated contract
         run: |
           sha256sum -c SOURCE-SHA256SUMS
+          python tools/update-source-sums.py --check
           python tools/generate-lab-contract.py --check
+          python tools/generate-lab-dictionary.py --check
       - name: Native firmware regression suite
         run: bash test-native.sh
       - name: Evidence parser and compatibility regression suite
@@ -36,6 +38,7 @@ jobs:
           chromium_path="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           sudo ln -sf "$chromium_path" /usr/bin/chromium
           python lab/sync/test_browser.py
+          python lab/sync/test_mesh_browser.py
 
   esp32-s3:
     runs-on: ubuntu-24.04

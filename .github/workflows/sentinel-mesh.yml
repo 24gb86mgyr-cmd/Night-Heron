@@ -1,0 +1,72 @@
+name: SENTINEL mesh firmware and NEXUS
+on:
+  push:
+    branches: [main]
+    paths: ['firmware/c5/**', 'nexus/**', '.github/workflows/sentinel-mesh.yml']
+  pull_request:
+    branches: [main]
+    paths: ['firmware/c5/**', 'nexus/**', '.github/workflows/sentinel-mesh.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  c5-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Core library, signer vectors and host client
+        run: bash firmware/c5/tests/run.sh
+      - name: Committed manifests describe this source tree
+        run: python3 firmware/c5/tools/make-manifest.py --verify-source firmware/c5/release
+
+  c5-images:
+    needs: c5-host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/nh-sdk
+          key: nh-sdk-${{ hashFiles('firmware/c5/sdk.lock') }}-v1
+      - name: Fetch the SDK commits pinned in sdk.lock
+        run: bash firmware/c5/tools/fetch-sdk.sh
+      - name: Build WEXP, Zigbee and Thread images
+        working-directory: firmware/c5
+        run: |
+          cp -r release /tmp/committed
+          . tools/env.sh
+          ./build.sh
+      - name: Images are byte-identical to the committed manifests
+        working-directory: firmware/c5
+        run: |
+          for p in wexp zigbee thread; do
+            (cd release/$p && sha256sum --strict -c /tmp/committed/$p/SHA256SUMS)
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-mesh-candidate-unflashed
+          path: firmware/c5/release/
+          if-no-files-found: error
+
+  nexus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Broker for the end-to-end test
+        run: sudo apt-get update -q && sudo apt-get install -y -q mosquitto
+      - name: Pinned runtime dependencies
+        run: python -m pip install --require-hashes --no-deps -r nexus/requirements.lock
+      - name: NEXUS tests (CHRONICLE, OBSERVER, MQTT via real broker, CENTINEL ingest)
+        run: python -I -m unittest discover -s nexus/tests -v

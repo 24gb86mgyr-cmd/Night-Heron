@@ -1,0 +1,53 @@
+{
+  "schema": "NH-RELEASE-C5-INDEX-1",
+  "profiles": {
+    "thread": {
+      "firmware_id": "v8.0.0-mesh-thread",
+      "app_sha256": "8a119e5adc1c7af03ca5b49308992f81c9fe6fbe07dbee4f7c07498a3713acf0",
+      "app_bytes": 1162848
+    },
+    "wexp": {
+      "firmware_id": "v8.0.0-mesh-wexp",
+      "app_sha256": "fe4165fa87704fa8ebbfcd1cb3da66fca7fb5753bb12097f612e9f8db9e76830",
+      "app_bytes": 913168
+    },
+    "zigbee": {
+      "firmware_id": "v8.0.0-mesh-zigbee",
+      "app_sha256": "b2bc448dcebfc0c53af5dde71ae62ef0bb85b08d076ae276914a548906b9880d",
+      "app_bytes": 1266368
+    }
+  },
+  "sdk": {
+    "lock": {
+      "schema": "NH-SDK-LOCK-1",
+      "esp_idf": {
+        "repo": "https://github.com/espressif/esp-idf",
+        "tag": "v5.5.6",
+        "commit": "880a203ae603d08a94d06aa01e0d6761958e5e9e"
+      },
+      "esp_zigbee_sdk": {
+        "repo": "https://github.com/espressif/esp-zigbee-sdk",
+        "version": "2.1.1",
+        "commit": "9787e9b2727afbc67923f6f55d407a441cc45e29",
+        "note": "esp-zigbee-lib 2.1.1 prebuilt for esp32c5 is consumed from this commit, not the component registry"
+      },
+      "toolchain": "riscv32-esp-elf esp-14.2.0_20260121 (installed by ESP-IDF idf_tools.py for v5.5.6)"
+    },
+    "esp_idf_commit": "880a203ae603d08a94d06aa01e0d6761958e5e9e",
+    "esp_zigbee_sdk_commit": "9787e9b2727afbc67923f6f55d407a441cc45e29",
+    "matches_lock": true
+  },
+  "source": {
+    "sha256": "e0979cd7251b7f62ced3f40dae13676434a56c0041411223e5eedbc1c7be55b3",
+    "files": 38,
+    "roots": [
+      "CMakeLists.txt",
+      "partitions.csv",
+      "sdkconfig.defaults",
+      "sdk.lock",
+      "profiles",
+      "main",
+      "components"
+    ]
+  }
+}

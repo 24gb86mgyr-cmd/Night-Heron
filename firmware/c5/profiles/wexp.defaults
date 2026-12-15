@@ -1,0 +1,4 @@
+# Profile: general WEXP diagnostics. No IEEE 802.15.4 stack is linked.
+CONFIG_NH_PROFILE_WEXP=y
+CONFIG_ZB_ENABLED=n
+CONFIG_OPENTHREAD_ENABLED=n

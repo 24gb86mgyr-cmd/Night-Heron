@@ -37,6 +37,8 @@ This is a compiled development candidate, not a hardware-qualified production re
 
 **NH-1.1 / R03.5.2 PHOSPHOR — December 14, 2026:** [PR #11](https://github.com/24gb86mgyr-cmd/Night-Heron/pull/11) · [Passing CI](https://github.com/24gb86mgyr-cmd/Night-Heron/actions/runs/49260072510) · [Pinned source](https://github.com/24gb86mgyr-cmd/Night-Heron/tree/20f1d808de0a8c80f0679632b8a70426617e1f7c) · [Instrument changes](firmware/R03.0/docs/PHOSPHOR-R0352.md). The 16-card carousel includes Zigbee/Thread status, SENTINEL, Evidence and NEXUS. Thread/NEXUS capabilities remain unverified or planned. No C5 firmware change. Physical qualification outstanding.
 
+**NH-MESH-01 / Zigbee + Thread — candidate, not flashed:** SENTINEL mesh firmware with WEXP, Zigbee and Thread images ([`firmware/c5`](firmware/c5/README.md), protocol in [`PROTOCOL-MESH.md`](firmware/c5/PROTOCOL-MESH.md)); PHOSPHOR R03.8.0 with a working ZIGBEE/THREAD card 15 and `ZT` CLI ([notes](firmware/R03.0/docs/PHOSPHOR-R0380.md)); a Web Serial Lab instrument; and [NEXUS](nexus/README.md) for the Orange Pi (FABRIC, OBSERVER, CHRONICLE, MQTT). Compiled and tested in CI only. The web flasher stays on NH-1.1 until the bench run in the C5 README passes.
+
 ## System architecture
 
 <img src="assets/night-heron/architecture.svg" width="100%" alt="S3 host, C5 coprocessor, USB Lab and offline evidence architecture">

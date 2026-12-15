@@ -1,0 +1,32 @@
+menu "Night Heron SENTINEL mesh"
+
+    choice NH_PROFILE
+        prompt "Firmware profile"
+        default NH_PROFILE_WEXP
+        help
+            Exactly one radio profile per image. A profile never claims a
+            capability it does not link; switching profiles means flashing a
+            different image over USB.
+
+        config NH_PROFILE_WEXP
+            bool "General WEXP diagnostics (no 802.15.4 stack)"
+        config NH_PROFILE_ZIGBEE
+            bool "Zigbee coordinator (native 802.15.4)"
+        config NH_PROFILE_THREAD
+            bool "OpenThread FTD (native 802.15.4)"
+    endchoice
+
+    config NH_FW_VERSION
+        string "Firmware version"
+        default "v8.0.0"
+
+    config NH_TCP_PORT
+        int "Framed diagnostic TCP port"
+        default 2323
+
+    config NH_ZB_ENDPOINT
+        int "Local Zigbee gateway endpoint"
+        default 10
+        range 1 240
+
+endmenu

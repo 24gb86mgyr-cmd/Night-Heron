@@ -1,6 +1,6 @@
 # Proposal: a 13th carousel instrument for Zigbee/Thread
 
-Status: **proposal only. Not applied.** This documents exactly what adding a live on-device panel would require, so a maintainer with the physical Cardputer ADV can review and apply it deliberately, rather than having it land as a blind edit in the same change that introduces the still-unvalidated C5-side experiment.
+Status: **superseded.** Implemented as the ZIGBEE/THREAD card (R03.8.0, `docs/PHOSPHOR-R0380.md`) backed by `firmware/c5`. Original proposal kept below for history. Previously: **proposal only. Not applied.** This documents exactly what adding a live on-device panel would require, so a maintainer with the physical Cardputer ADV can review and apply it deliberately, rather than having it land as a blind edit in the same change that introduces the still-unvalidated C5-side experiment.
 
 ## Why this is a proposal and not a diff already applied
 
