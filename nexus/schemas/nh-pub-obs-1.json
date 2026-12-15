@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://night-heron.invalid/schemas/nh-pub-obs-1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "obs_id",
+    "source",
+    "boot_id",
+    "sequence",
+    "received_at",
+    "command",
+    "ok",
+    "mcu_uptime_ms",
+    "op",
+    "code",
+    "fw",
+    "profile",
+    "records"
+  ],
+  "properties": {
+    "schema": {
+      "const": "NH-PUB-OBS-1"
+    },
+    "obs_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "boot_id": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{8}$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "received_at": {
+      "type": "number",
+      "minimum": 0
+    },
+    "command": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "mcu_uptime_ms": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "op": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fw": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profile": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -9,7 +9,7 @@ namespace NHWeather {
 // Foreground nonblocking one-shot client. No HTTP/TLS library or background task.
 struct Client {
  View view;HttpFrame frame;int fd=-1;uint8_t phase=0;
- uint32_t started=0;size_t sent=0;
+ uint32_t started=0,connectAt=0,retryAt=0;size_t sent=0;uint8_t attempts=0;in_addr serverIp{};
  char request[160]{},requestedZip[6]{},requestedUnit='F';
  const char* status="SET HOST / ZIP";
  static bool privateHost(const char* host,in_addr* addr=nullptr){
@@ -26,19 +26,25 @@ struct Client {
   if(phase||!privateHost(host,&ip)||!zipValid(zip)||(unit!='C'&&unit!='F')){status="SET PRIVATE HOST / ZIP";return false;}
   int n=snprintf(request,sizeof request,"GET /v1/4cast?zip=%s&units=%c HTTP/1.0\r\nHost: %s:8788\r\nConnection: close\r\n\r\n",zip,unit,host);
   if(n<=0||size_t(n)>=sizeof request){status="REQUEST TOO LONG";return false;}
+  serverIp=ip;started=now;attempts=0;copy(requestedZip,zip);requestedUnit=unit;
+  return open(now);
+ }
+ bool open(uint32_t now){
+  ++attempts;connectAt=now;
   fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
-  if(fd<0){status="SOCKET FAILED";return false;}
+  if(fd<0){cancel("SOCKET FAILED");return false;}
   int f=fcntl(fd,F_GETFL,0);
   if(fd>=FD_SETSIZE||f<0||fcntl(fd,F_SETFL,f|O_NONBLOCK)<0){cancel("SOCKET SETUP FAILED");return false;}
-  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(8788);a.sin_addr=ip;
+  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(8788);a.sin_addr=serverIp;
   int rc=connect(fd,(sockaddr*)&a,sizeof a);
   if(rc<0&&errno!=EINPROGRESS&&errno!=EWOULDBLOCK){cancel("NEXUS CONNECT FAILED");return false;}
-  frame=HttpFrame{};started=now;sent=0;copy(requestedZip,zip);requestedUnit=unit;
+  frame=HttpFrame{};sent=0;
   phase=rc==0?2:1;status="REQUESTING NEXUS";return true;
  }
  bool tick(uint32_t now){
   if(!phase)return false;
-  if(uint32_t(now-started)>=45000u||(phase==1&&uint32_t(now-started)>=2000u)){cancel("NEXUS TIMEOUT");return true;}
+  if(uint32_t(now-started)>=45000u||(phase==1&&uint32_t(now-connectAt)>=2000u)){cancel("NEXUS TIMEOUT");return true;}
+  if(phase==4){if(int32_t(now-retryAt)<0)return false;if(!open(now))return true;}
   if(phase==1){
    fd_set w;FD_ZERO(&w);FD_SET(fd,&w);timeval tv{};
    int r=select(fd+1,nullptr,&w,nullptr,&tv);
@@ -54,7 +60,11 @@ struct Client {
    char b[256];int n=recv(fd,b,sizeof b,0);
    if(n<0){if(errno==EAGAIN||errno==EWOULDBLOCK)return false;cancel("RECEIVE FAILED");return true;}
    if(!n){cancel("TRUNCATED FORECAST");return true;}
-   if(!frame.push(b,size_t(n))){cancel("HTTP ERROR / BAD RECORD");return true;}
+   if(!frame.push(b,size_t(n))){
+    bool retryable=!strncmp(frame.buf,"HTTP/1.0 503 ",13)||!strncmp(frame.buf,"HTTP/1.1 503 ",13)||!strncmp(frame.buf,"HTTP/1.0 429 ",13)||!strncmp(frame.buf,"HTTP/1.1 429 ",13);
+    if(retryable&&attempts<12&&uint32_t(now-started)<42000u){close(fd);fd=-1;phase=4;retryAt=now+3000u;status="WAITING / NEXUS CACHE";return true;}
+    cancel("HTTP ERROR / BAD RECORD");return true;
+   }
    if(frame.done){
     View v;
     if(!v.parse(frame.body(),frame.expected,now)||strcmp(v.location,requestedZip)||v.units!=requestedUnit){cancel("INVALID FORECAST");return true;}

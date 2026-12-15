@@ -80,6 +80,20 @@ CREATE TABLE telemetry(
 CREATE INDEX telemetry_received ON telemetry(received_at);
 CREATE TABLE ingest_cursor(name TEXT PRIMARY KEY, position INTEGER NOT NULL);
 """),
+    (2, """
+ALTER TABLE jobs RENAME TO jobs_v1;
+DROP INDEX jobs_unpublished;
+CREATE TABLE jobs(
+ source TEXT NOT NULL, token TEXT NOT NULL, boot_id TEXT NOT NULL,
+ op TEXT, args TEXT, state TEXT, code TEXT, detail TEXT, records INTEGER,
+ mutation INTEGER NOT NULL DEFAULT 0, first_seen REAL NOT NULL, last_seen REAL NOT NULL,
+ published INTEGER NOT NULL DEFAULT 0, event_seq INTEGER NOT NULL DEFAULT 1,
+ PRIMARY KEY(source,boot_id,token));
+INSERT INTO jobs(source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen,published)
+ SELECT source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen,published FROM jobs_v1;
+DROP TABLE jobs_v1;
+CREATE INDEX jobs_unpublished ON jobs(published) WHERE published=0;
+"""),
 ]
 
 
@@ -152,8 +166,9 @@ class Chronicle:
         for job in (r for r in body if r.get("t") == "job" and privacy.token(r.get("job"))):
             self.db.execute(
                 "INSERT INTO jobs(source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,token) DO UPDATE SET state=excluded.state,"
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,boot_id,token) DO UPDATE SET state=excluded.state,"
                 "code=excluded.code,detail=excluded.detail,records=excluded.records,last_seen=excluded.last_seen,"
+                "event_seq=CASE WHEN jobs.state IS excluded.state AND jobs.code IS excluded.code THEN jobs.event_seq ELSE jobs.event_seq+1 END,"
                 "published=CASE WHEN jobs.state IS excluded.state AND jobs.code IS excluded.code THEN jobs.published ELSE 0 END",
                 (source, job["job"].lower(), boot.lower(), job.get("op"), job.get("args"), job.get("state"), job.get("code"),
                  job.get("detail"), job.get("records"), int(bool(job.get("mut"))), at, at))
@@ -193,15 +208,20 @@ class Chronicle:
 
     def unpublished_jobs(self, limit: int = 50) -> list[dict]:
         rows = self.db.execute(
-            "SELECT source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen FROM jobs "
+            "SELECT source,token,boot_id,op,args,state,code,detail,records,mutation,first_seen,last_seen,event_seq FROM jobs "
             "WHERE published=0 ORDER BY last_seen LIMIT ?", (limit,)).fetchall()
         keys = ("source", "token", "boot_id", "op", "args", "state", "code", "detail", "records", "mutation",
-                "first_seen", "last_seen")
+                "first_seen", "last_seen", "event_seq")
         return [dict(zip(keys, r)) for r in rows]
 
-    def mark_job_published(self, source: str, token: str, state: str | None, code: str | None) -> None:
-        self.db.execute("UPDATE jobs SET published=1 WHERE source=? AND token=? AND state IS ? AND code IS ?",
-                        (source, token, state, code))
+    def mark_job_published(self, source: str, token: str, state: str | None, code: str | None, boot_id=None, event_seq=None) -> None:
+        if boot_id is None or event_seq is None:
+            # Legacy local caller: refuse an ambiguous token across boots.
+            rows=self.db.execute("SELECT boot_id,event_seq FROM jobs WHERE source=? AND token=?",(source,token)).fetchall()
+            if len(rows)!=1:return
+            boot_id,event_seq=rows[0]
+        self.db.execute("UPDATE jobs SET published=1 WHERE source=? AND token=? AND boot_id=? AND event_seq=? AND state IS ? AND code IS ?",
+                        (source, token, boot_id, event_seq, state, code))
 
     def latest(self, source: str) -> dict:
         """Most recent caps/status/state records for a source (for retained status)."""

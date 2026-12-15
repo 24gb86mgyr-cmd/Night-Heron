@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://night-heron.invalid/schemas/nh-pub-job-1.json",
+  "type": "object",
+  "required": [
+    "schema",
+    "job_id",
+    "event_id",
+    "event_seq",
+    "source",
+    "boot_id",
+    "token",
+    "op",
+    "state",
+    "code",
+    "records",
+    "first_seen",
+    "last_seen",
+    "mutation"
+  ],
+  "properties": {
+    "schema": {
+      "const": "NH-PUB-JOB-1"
+    },
+    "job_id": {
+      "type": "string"
+    },
+    "event_id": {
+      "type": "string"
+    },
+    "event_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "boot_id": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{8}$"
+    },
+    "token": {
+      "type": "string"
+    },
+    "op": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "state": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "records": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "first_seen": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "last_seen": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mutation": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    }
+  },
+  "additionalProperties": false
+}

@@ -117,3 +117,12 @@ def job(obj):
         out[k]=obj.get(k) if check(obj.get(k)) else None
     out.update(args=None,detail=None,mutation=1 if obj.get("mutation")==1 else 0)
     return out
+
+def published_job(obj):
+    out=job(obj)
+    if out is None or not number(1,2**63-1)(obj.get("event_seq")):return None
+    out.pop("args",None);out.pop("detail",None)
+    identity=f'{out["source"]}/{out["boot_id"]}/{out["token"]}'
+    event=obj["event_seq"]
+    return {"schema":"NH-PUB-JOB-1","job_id":identity,"event_seq":event,
+            "event_id":identity+"/"+str(event),**out}

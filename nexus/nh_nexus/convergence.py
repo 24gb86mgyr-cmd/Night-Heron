@@ -187,11 +187,23 @@ class State:
                 "workers":states,**view}
 
 
-def http_server(state, bind, port):
+def http_server(state, bind, port, health_ingest=None):
     from .service import check_bind
     if not ipaddress.ip_address(bind).is_loopback:
         raise ValueError("NEXUS core health must bind to loopback")
     class Handler(BaseHTTPRequestHandler):
+        timeout=3
+        def do_POST(self):
+            from .health_handoff import signed_request,reply
+            from .ingest_health import Reject
+            if self.path!="/internal/health" or health_ingest is None:
+                reply(self,404);return
+            try:
+                headers,body=signed_request(self)
+                status=health_ingest.accept(headers,body)
+            except Reject as exc:status=exc.status
+            except (OSError,sqlite3.Error):status=503
+            reply(self,status)
         def do_GET(self):
             if self.path in ("/","/watchtower"):
                 body = Path(__file__).with_name("watchtower.html").read_bytes()
@@ -312,7 +324,7 @@ def run_supervised(cfg, once=False):
     def mqtt_worker(ch,beat):
         import os
         c=make_paho_client(cfg["mqtt"],client_id=f"nexus-{os.uname().nodename}")
-        pub=Publisher(ch,c,__version__,sorted(names),ack_timeout=2)
+        pub=Publisher(ch,c,__version__,sorted(names),ack_timeout=2,versioned=cfg["mqtt"].get("versioned_topics",False))
         c.on_connect,c.on_disconnect=pub.on_connect,pub.on_disconnect
         c.connect_async(cfg["mqtt"].get("host","127.0.0.1"),int(cfg["mqtt"].get("port",1883)),keepalive=30)
         c.loop_start()
@@ -349,7 +361,11 @@ def run_supervised(cfg, once=False):
             if pub.connected:
                 pub._send("night-heron/nexus/status",json.dumps({"state":"offline","version":__version__}).encode(),retain=True)
             c.disconnect(); c.loop_stop()
-    srv=http_server(state,cfg["health"]["bind"],int(cfg["health"]["port"]))
+    health_ingest=None
+    if cfg.get("health_ingest",{}).get("enabled",False):
+        from .health_handoff import CoreHealth,load_keys
+        health_ingest=CoreHealth(path.with_name("device-health.sqlite"),load_keys(cfg["health_ingest"]["key_files"]))
+    srv=http_server(state,cfg["health"]["bind"],int(cfg["health"]["port"]),health_ingest)
     for sig in (signal.SIGTERM,signal.SIGINT):
         signal.signal(sig,lambda *_:stop.set())
     server_thread=threading.Thread(target=srv.serve_forever,daemon=True,name="watchtower")

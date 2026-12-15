@@ -21,6 +21,8 @@ poll_seconds = 60                    # MESH CAPS + MESH STATUS; minimum 30
 
 [mqtt]
 enabled = false
+protocol = "5"                      # MQTT 5 PUBACK reason required; legacy 3.1.1 opt-in
+versioned_topics = false             # enable after ACL and consumer migration checks
 host = "127.0.0.1"
 port = 1883
 username = "nexus-fabric"
@@ -49,3 +51,8 @@ max_age_days = 14
 max_gap_rows = 10000
 max_db_mib = 512
 min_free_mib = 1024
+
+# Opt-in signed health handoff, requires synchronized time and private key files.
+[health_ingest]
+enabled = false
+# key_files = { phosphor-adv = "/etc/night-heron/phosphor-adv.key" }

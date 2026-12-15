@@ -12,6 +12,7 @@ import json
 import math
 import re
 import time
+import threading
 import tomllib
 import urllib.request
 from collections import OrderedDict
@@ -194,7 +195,7 @@ class Weather:
         self.zcta, self.fetch, self.clock = zcta, fetch, clock
         self.cache=Cache(clock)
 
-    def query(self, query):
+    def resolve(self, query):
         if set(query)-{"zip","lat","lon","units"} or any(len(v)!=1 for v in query.values()):
             raise ValueError("invalid query")
         units=query.get("units",["F"])[0]
@@ -211,6 +212,10 @@ class Weather:
         else:
             raise ValueError("choose ZIP or coordinates")
         lat,lon=coord(lat,lon)
+        return label,units,lat,lon
+
+    def query(self, query):
+        label,units,lat,lon=self.resolve(query)
         pt=f"{lat:.2f},{lon:.2f}"
         point,_,p_stale=self.cache.get(("p",pt),86400,7*86400,lambda:self.fetch(ORIGIN+"/points/"+pt))
         p=point["properties"]
@@ -231,14 +236,110 @@ class Weather:
         return build_record(label,point,fc,hr,al,now-min(t1,t2),now-t3,p_stale or s1 or s2,units)
 
 
-def make_server(bind, port, clients, weather):
+class Pending(Exception):
+    pass
+
+
+class AsyncWeather:
+    """One deduplicated on-demand fetch, no queue and no periodic refresh.
+
+    HTTP handlers only read a bounded cache or schedule work. The worker alone
+    accesses Weather's upstream cache. Age is advanced when serving a record.
+    """
+    def __init__(self, weather, *, clock=time.monotonic, limit=16):
+        self.weather,self.clock,self.limit=weather,clock,limit
+        self.lock=threading.Lock()
+        self.rows=OrderedDict()
+        self.inflight=None
+        self.last_start=float("-inf")
+        self.fail_until=0.0
+
+    @staticmethod
+    def aged(record,elapsed):
+        lines=record.splitlines()
+        h=lines[0].split(" ")
+        age=int(h[4][2:])+int(elapsed)
+        if age>10800:return None
+        h[4]="A="+str(age)
+        if age>=1800:h[6]="S=STALE"
+        lines[0]=" ".join(h)
+        for i,line in enumerate(lines):
+            if line.startswith("Q "):
+                status,count,age_str=line[2:].split("|")
+                if status!="UNKNOWN":
+                    alert_age=int(age_str)+int(elapsed)
+                    if alert_age>900:
+                        lines[i]="Q UNKNOWN|-1|-1"
+                        lines=[x for x in lines if not x.startswith("W ")]
+                    else:
+                        lines[i]="Q "+("STALE" if alert_age>=300 else status)+"|"+count+"|"+str(alert_age)
+                break
+        out="\n".join(lines)+"\n"
+        return out if len(out.encode("ascii"))<=MAX_RECORD else None
+
+    def _fetch(self,key,q):
+        try:
+            record=self.weather.query(q)
+            if not record.startswith("4C2 ") or len(record.encode("ascii"))>MAX_RECORD:
+                raise ValueError("invalid compact forecast")
+            with self.lock:
+                self.rows[key]=(self.clock(),record)
+                self.rows.move_to_end(key)
+                while len(self.rows)>self.limit:self.rows.popitem(last=False)
+        except Exception:
+            # No upstream exception text or query location is logged.
+            with self.lock:self.fail_until=self.clock()+10
+        finally:
+            with self.lock:self.inflight=None
+
+    def query(self,q):
+        key=self.weather.resolve(q)
+        with self.lock:
+            now=self.clock()
+            old=self.rows.get(key)
+            cached=None
+            if old:
+                self.rows.move_to_end(key)
+                elapsed=max(0,now-old[0])
+                cached=self.aged(old[1],elapsed)
+                if cached and elapsed<300:return cached
+            if self.inflight is None and now>=self.fail_until and now-self.last_start>=1:
+                self.inflight=key
+                self.last_start=now
+                # Copy the small validated query; no queue of pending locations.
+                threading.Thread(target=self._fetch,args=(key,{k:list(v) for k,v in q.items()}),daemon=True,name="4cast-fetch").start()
+            if cached:return cached
+        raise Pending()
+
+
+def make_server(bind, port, clients, weather, health_port=None):
     ip=ipaddress.ip_address(bind)
     if ip.is_unspecified or not (ip.is_loopback or ip.is_private):
         raise ValueError("4CAST requires loopback or explicitly restricted private LAN")
     allowed={ipaddress.ip_address(x) for x in clients}
     if not ip.is_loopback and not allowed:
         raise ValueError("private LAN requires explicit client IP allowlist")
+    if health_port is not None and (type(health_port) is not int or not 1<=health_port<=65535):
+        raise ValueError("invalid loopback handoff port")
     class Handler(BaseHTTPRequestHandler):
+        server_version="NEXUS"
+        sys_version=""
+        def do_POST(self):
+            from .health_handoff import signed_request,reply,forward
+            from .ingest_health import Reject
+            peer=ipaddress.ip_address(self.client_address[0])
+            if not peer.is_loopback and peer not in allowed:
+                reply(self,403);return
+            if self.path!="/v1/health" or health_port is None:
+                reply(self,404);return
+            if time.monotonic()-self.server.last_health<1:
+                reply(self,429);return
+            self.server.last_health=time.monotonic()
+            try:
+                headers,body=signed_request(self)
+                status=forward(headers,body,health_port)
+            except Reject as exc:status=exc.status
+            reply(self,status)
         def log_message(self,*args):
             pass  # do not persist ZIP or coordinates
         def do_GET(self):
@@ -257,6 +358,9 @@ def make_server(bind, port, clients, weather):
                     return
                 self.server.last_request=time.monotonic()
                 record=weather.query(q)
+            except Pending:
+                self.reply(503,"ERR FORECAST PENDING\n")
+                return
             except (OSError,ValueError,KeyError,TypeError,OverflowError):
                 self.reply(503,"ERR FORECAST UNAVAILABLE\n")
                 return
@@ -267,6 +371,7 @@ def make_server(bind, port, clients, weather):
             self.send_header("Content-Type","text/plain; charset=us-ascii")
             self.send_header("Content-Length",str(len(payload)))
             self.send_header("Cache-Control","no-store")
+            if code in (429,503):self.send_header("Retry-After","3")
             self.end_headers()
             try:
                 self.wfile.write(payload)
@@ -275,6 +380,7 @@ def make_server(bind, port, clients, weather):
     class Server(HTTPServer):
         address_family=__import__("socket").AF_INET6 if ip.version==6 else __import__("socket").AF_INET
         last_request=float("-inf")
+        last_health=float("-inf")
         def get_request(self):
             sock,addr=super().get_request()
             sock.settimeout(3)
@@ -289,8 +395,8 @@ def main(argv=None):
     with open(a.config,"rb") as f:
         cfg=tomllib.load(f)["fourcast"]
     zcta=load_zcta(cfg["zcta_file"]) if cfg.get("zcta_file") else {}
-    weather=Weather(zcta,Fetcher(cfg["contact"]))
-    with make_server(cfg.get("bind","127.0.0.1"),cfg.get("port",8788),cfg.get("allowed_clients",[]),weather) as server:
+    weather=AsyncWeather(Weather(zcta,Fetcher(cfg["contact"]))) if cfg.get("async_cache",False) else Weather(zcta,Fetcher(cfg["contact"]))
+    with make_server(cfg.get("bind","127.0.0.1"),cfg.get("port",8788),cfg.get("allowed_clients",[]),weather,cfg.get("health_core_port")) as server:
         try:
             server.serve_forever()
         except KeyboardInterrupt:

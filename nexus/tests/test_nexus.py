@@ -133,8 +133,8 @@ class TestChronicle(Base):
            {"t": "caps", "key": True, "ctr": 3}, {"t": "x", "pskc": "deadbeef", "nested": {"password": "p", "n": 1}}]
 
     def test_migrate_idempotent(self):
-        self.assertEqual(self.ch.version(), 1)
-        self.assertEqual(self.ch.migrate(), 1)
+        self.assertEqual(self.ch.version(), 2)
+        self.assertEqual(self.ch.migrate(), 2)
         mode = self.ch.db.execute("PRAGMA journal_mode").fetchone()[0]
         self.assertEqual(mode, "wal")
 
