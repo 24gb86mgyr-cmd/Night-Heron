@@ -118,7 +118,7 @@ class TestBroker(unittest.TestCase):
         late.loop_stop()
         retained = {t: p for t, p, r in late_got if r}
         self.assertEqual(retained["night-heron/nexus/status"]["state"], "offline")
-        self.assertEqual(retained["night-heron/sentinel/status"]["source"], "sentinel")
+        self.assertIn("sentinel", retained["night-heron/sentinel/status"]["sources"])
         self.assertFalse(any(t.endswith("observations") for t in retained), "observations must not be retained")
 
     def test_reader_cannot_publish(self):

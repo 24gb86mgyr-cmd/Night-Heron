@@ -1,7 +1,7 @@
 """MQTT publication of CHRONICLE contents (at-least-once, deduplicable).
 
 Topics (NH-MESH-01 contract):
-  night-heron/sentinel/status              retained, no secrets
+  night-heron/sentinel/status              retained: {sources: {name: latest}}, no secrets
   night-heron/sentinel/mesh/observations   QoS 1
   night-heron/sentinel/mesh/jobs           QoS 1
   night-heron/nexus/status                 retained + LWT
@@ -65,13 +65,13 @@ class Publisher:
         if not self.connected:
             return 0
         sent = 0
-        for src in self.sources:
-            latest = self.chronicle.latest(src)
-            if not latest:
-                continue
-            payload = _dumps({"source": src, **sanitize(latest)})
-            if self.last_status.get(src) != payload and self._send(T_SENTINEL_STATUS, payload, retain=True):
-                self.last_status[src] = payload
+        # One retained document for every SENTINEL: a per-node retained publish on
+        # the shared contract topic would let the last node overwrite the others.
+        nodes = {src: sanitize(latest) for src in self.sources if (latest := self.chronicle.latest(src))}
+        if nodes:
+            payload = _dumps({"schema": "NH-SENTINEL-STATUS-1", "sources": nodes})
+            if self.last_status.get("*") != payload and self._send(T_SENTINEL_STATUS, payload, retain=True):
+                self.last_status["*"] = payload
                 sent += 1
         for obs in self.chronicle.unpublished_observations(limit):
             row_id = obs.pop("id")

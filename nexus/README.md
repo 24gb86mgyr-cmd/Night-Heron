@@ -1,6 +1,6 @@
 # NEXUS 0.1.0 — Orange Pi services for SENTINEL
 
-NEXUS runs on the Orange Pi Zero 3 independently of the Cardputer and the Mac. It is one supervised Python process (systemd) with four parts:
+NEXUS runs on the Orange Pi (Zero 3 / Zero 3W, ARM64 Debian or Armbian; not yet verified on the board) independently of the Cardputer and the Mac. It is one supervised Python process (systemd). Observation and delivery run on separate threads with separate CHRONICLE connections, so a slow C5 or a long scan never delays MQTT delivery, ingest or the health endpoint. It has four parts:
 
 | Part | What it does |
 | :--- | :--- |
@@ -17,7 +17,7 @@ NEON (the dashboard, v0.3.1) was not available to this work and is **not** repla
 
 | Topic | QoS | Retained | Payload |
 | :--- | :--- | :--- | :--- |
-| `night-heron/sentinel/status` | 1 | yes | latest caps/status/state per source, no secrets |
+| `night-heron/sentinel/status` | 1 | yes | `{"schema":"NH-SENTINEL-STATUS-1","sources":{name: latest caps/status/state}}`: one document for every node, so nodes never overwrite each other; no secrets |
 | `night-heron/sentinel/mesh/observations` | 1 | no | one NH-MESH reply: `source, boot_id, sequence, received_at, mcu_uptime_ms, command, op, ok, code, records` |
 | `night-heron/sentinel/mesh/jobs` | 1 | no | job state changes: `source, token, op, state, code, records` |
 | `night-heron/nexus/status` | 1 | yes + LWT | `online` / `offline` with version |
@@ -51,6 +51,8 @@ journalctl -u night-heron-nexus -n 50
 ```
 curl -s http://127.0.0.1:8787/healthz
 ```
+
+`/healthz` returns 503 and names the stalled part when the observer has not made progress for 120 s or delivery for 30 s.
 
 Restart NEXUS and confirm the observation count in `/healthz` did not drop. That is the spec's "observations survive restart" check.
 
