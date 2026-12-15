@@ -1,0 +1,67 @@
+#pragma once
+#include "FourCast2.h"
+#include <lwip/sockets.h>
+#include <lwip/inet.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdio.h>
+namespace NHWeather {
+// Foreground nonblocking one-shot client. No HTTP/TLS library or background task.
+struct Client {
+ View view;HttpFrame frame;int fd=-1;uint8_t phase=0;
+ uint32_t started=0;size_t sent=0;
+ char request[160]{},requestedZip[6]{},requestedUnit='F';
+ const char* status="SET HOST / ZIP";
+ static bool privateHost(const char* host,in_addr* addr=nullptr){
+  in_addr a{};if(!host||inet_pton(AF_INET,host,&a)!=1)return false;
+  uint32_t ip=ntohl(a.s_addr);
+  bool ok=(ip>>24)==10||(ip>>20)==0xac1||(ip>>16)==0xc0a8;
+  if(ok&&addr)*addr=a;return ok;
+ }
+ void cancel(const char* why="CANCELLED"){
+  if(fd>=0)close(fd);fd=-1;phase=0;status=why;
+ }
+ bool start(const char* host,const char* zip,char unit,uint32_t now){
+  in_addr ip{};
+  if(phase||!privateHost(host,&ip)||!zipValid(zip)||(unit!='C'&&unit!='F')){status="SET PRIVATE HOST / ZIP";return false;}
+  int n=snprintf(request,sizeof request,"GET /v1/4cast?zip=%s&units=%c HTTP/1.0\r\nHost: %s:8788\r\nConnection: close\r\n\r\n",zip,unit,host);
+  if(n<=0||size_t(n)>=sizeof request){status="REQUEST TOO LONG";return false;}
+  fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+  if(fd<0){status="SOCKET FAILED";return false;}
+  int f=fcntl(fd,F_GETFL,0);
+  if(fd>=FD_SETSIZE||f<0||fcntl(fd,F_SETFL,f|O_NONBLOCK)<0){cancel("SOCKET SETUP FAILED");return false;}
+  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(8788);a.sin_addr=ip;
+  int rc=connect(fd,(sockaddr*)&a,sizeof a);
+  if(rc<0&&errno!=EINPROGRESS&&errno!=EWOULDBLOCK){cancel("NEXUS CONNECT FAILED");return false;}
+  frame=HttpFrame{};started=now;sent=0;copy(requestedZip,zip);requestedUnit=unit;
+  phase=rc==0?2:1;status="REQUESTING NEXUS";return true;
+ }
+ bool tick(uint32_t now){
+  if(!phase)return false;
+  if(uint32_t(now-started)>=45000u||(phase==1&&uint32_t(now-started)>=2000u)){cancel("NEXUS TIMEOUT");return true;}
+  if(phase==1){
+   fd_set w;FD_ZERO(&w);FD_SET(fd,&w);timeval tv{};
+   int r=select(fd+1,nullptr,&w,nullptr,&tv);
+   if(r<0){cancel("CONNECT FAILED");return true;}if(!r)return false;
+   int e=0;socklen_t n=sizeof e;if(getsockopt(fd,SOL_SOCKET,SO_ERROR,&e,&n)<0||e){cancel("CONNECT FAILED");return true;}phase=2;
+  }
+  if(phase==2){
+   int n=send(fd,request+sent,strlen(request)-sent,0);
+   if(n<0){if(errno==EAGAIN||errno==EWOULDBLOCK)return false;cancel("SEND FAILED");return true;}
+   sent+=size_t(n);if(sent<strlen(request))return false;phase=3;
+  }
+  if(phase==3){
+   char b[256];int n=recv(fd,b,sizeof b,0);
+   if(n<0){if(errno==EAGAIN||errno==EWOULDBLOCK)return false;cancel("RECEIVE FAILED");return true;}
+   if(!n){cancel("TRUNCATED FORECAST");return true;}
+   if(!frame.push(b,size_t(n))){cancel("HTTP ERROR / BAD RECORD");return true;}
+   if(frame.done){
+    View v;
+    if(!v.parse(frame.body(),frame.expected,now)||strcmp(v.location,requestedZip)||v.units!=requestedUnit){cancel("INVALID FORECAST");return true;}
+    view=v;cancel("FORECAST READY");return true;
+   }
+  }
+  return false;
+ }
+};
+}
