@@ -188,6 +188,8 @@ class State:
 
 def http_server(state, bind, port):
     from .service import check_bind
+    if not ipaddress.ip_address(bind).is_loopback:
+        raise ValueError("NEXUS core health must bind to loopback")
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path in ("/","/watchtower"):
@@ -223,7 +225,15 @@ def run_supervised(cfg, once=False):
     targets = targets_from(cfg)
     ttl = {t.sentinel.name:max(75,t.poll_seconds*2+10) for t in targets}
     path = db_path(cfg)
-    ch = Chronicle(path); ch.close()
+    from .storage_budget import Budget
+    budget = Budget(cfg.get("storage", {}))
+    ch = Chronicle(path)
+    try:
+        if budget.enabled:
+            budget.initialize(ch.db)
+            budget.enforce(ch.db)
+    finally:
+        ch.close()
     stop, failed, state = threading.Event(), threading.Event(), State()
     threads = []
     completed = []
@@ -253,6 +263,11 @@ def run_supervised(cfg, once=False):
             obs = Observer(ch,[target],clock=time.monotonic,sleep=stop.wait,
                            deadline=response_deadline,stopping=stop.is_set)
             while not stop.is_set():
+                if budget.enabled and budget.status(ch.db,path)["over_budget"]:
+                    beat("storage_paused")
+                    if once: return
+                    stop.wait(5)
+                    continue
                 beat("observing"); obs.tick(); beat()
                 if once:
                     return
@@ -262,11 +277,14 @@ def run_supervised(cfg, once=False):
         next_prune=0.0
         while not stop.is_set():
             beat()
-            for source,filename,kind in journals:
-                if kind=="ble":
-                    import_ble(ch,filename,source)
-                else:
-                    centinel.ingest(ch,filename,source)
+            if budget.enabled:
+                budget.enforce(ch.db)
+            if not budget.enabled or not budget.status(ch.db,path)["over_budget"]:
+                for source,filename,kind in journals:
+                    if kind=="ble":
+                        import_ble(ch,filename,source)
+                    else:
+                        centinel.ingest(ch,filename,source)
             if time.monotonic()>=next_prune:
                 ch.prune(float(cfg["nexus"]["retention_days"]))
                 next_prune=time.monotonic()+3600
@@ -283,6 +301,8 @@ def run_supervised(cfg, once=False):
         while not stop.is_set():
             beat(); view=watchtower(ch,names,ttl)
             view["chronicle"]=ch.stats()
+            if budget.enabled:
+                view["storage"]=budget.status(ch.db,path)
             state.set_view(view)
             snapshot_ready.set()
             if once:
