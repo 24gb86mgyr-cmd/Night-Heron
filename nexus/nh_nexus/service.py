@@ -109,10 +109,26 @@ def main(argv=None) -> int:
     sub.add_parser("run").add_argument("--once", action="store_true")
     sub.add_parser("status")
     sub.add_parser("migrate")
+    d=sub.add_parser("doctor")
+    d.add_argument("--json",action="store_true")
+    d.add_argument("--network",action="store_true")
+    d.add_argument("--config",default=argparse.SUPPRESS)
     for name in ("export", "restore", "backup"):
         sub.add_parser(name).add_argument("file")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    if a.cmd == "doctor":
+        from .doctor import doctor
+        try:
+            cfg=load_config(a.config)
+            rc,checks=doctor(cfg,network=a.network)
+        except (OSError,ValueError,TypeError,KeyError):
+            rc,checks=2,[{"id":"C-01","status":"FAIL","message":"Configuration could not be loaded"}]
+        if a.json:
+            print(json.dumps({"schema":"NH-DOCTOR-1","checks":checks,"exit":rc}))
+        else:
+            for c in checks:print("[{}] {} {}".format(c["status"],c["id"],c["message"]))
+        return rc
     cfg = load_config(a.config)
     if a.cmd == "run":
         return run(cfg, once=a.once)
