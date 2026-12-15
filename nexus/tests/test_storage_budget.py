@@ -1,6 +1,8 @@
 import tempfile
 import unittest
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from nh_nexus.chronicle import Chronicle
 from nh_nexus.storage_budget import Budget
 

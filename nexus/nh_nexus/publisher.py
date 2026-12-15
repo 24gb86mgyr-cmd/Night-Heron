@@ -19,6 +19,7 @@ import time
 from itertools import zip_longest
 
 from .chronicle import Chronicle, sanitize
+from . import projection as privacy
 
 T_SENTINEL_STATUS = "night-heron/sentinel/status"
 T_OBSERVATIONS = "night-heron/sentinel/mesh/observations"
@@ -89,13 +90,15 @@ class Publisher:
                 if budget_s is None else zip_longest(observations, jobs))
         for obs, job in rows:
             if obs is not None:
-                row_id = obs.pop("id")
-                if not send(T_OBSERVATIONS, _dumps(obs)):
+                row_id = obs["id"]
+                projected = privacy.observation(obs)
+                if projected is None or not send(T_OBSERVATIONS, _dumps(projected)):
                     return sent
-                self.chronicle.mark_observation_published(row_id)
+                self.chronicle.mark_observation_published(row_id,(obs["source"],obs["boot_id"],obs["sequence"]))
                 sent += 1
             if job is not None:
-                if not send(T_JOBS, _dumps(job)):
+                projected = privacy.job(job)
+                if projected is None or not send(T_JOBS, _dumps(projected)):
                     return sent
                 self.chronicle.mark_job_published(job["source"], job["token"], job["state"], job["code"])
                 sent += 1

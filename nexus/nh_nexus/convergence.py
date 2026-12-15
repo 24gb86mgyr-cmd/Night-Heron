@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import __version__, centinel
 from .chronicle import Chronicle
+from . import projection as privacy
 from .observer import Observer
 from .publisher import Publisher, make_paho_client
 
@@ -86,9 +87,9 @@ def watchtower(ch, names, ttl_by_node, now=None):
             "ORDER BY received_at DESC,id DESC LIMIT 1", (node,node)).fetchone()
         if row:
             at, boot, seq, up, fw, profile, records = row
-            records = json.loads(records)
+            records = privacy.records(json.loads(records))[0]
             status = next((r for r in records if r.get("t") == "status"), {})
-            data = {"firmware": fw, "profile": profile,
+            data = {"firmware": fw if privacy.fw(fw) else None, "profile": profile if privacy.profile(profile) else None,
                     **fields(status, ("gov","owner","heap","heap_min","psram","job"))}
             latest = ch.latest(node)
             caps = latest.get("caps", {})
@@ -107,7 +108,7 @@ def watchtower(ch, names, ttl_by_node, now=None):
             if not row:
                 continue
             at,boot,seq,sample = row
-            sample = json.loads(sample)
+            sample = privacy.telemetry(json.loads(sample))
             if not isinstance(sample,dict):
                 continue
             if transport == "centinel_udp":
