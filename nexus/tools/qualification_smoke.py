@@ -90,6 +90,9 @@ def smoke():
         for name,password in (("fabric",fabric_pw),("reader",reader_pw)):
             f=d/(name+".pass")
             f.write_text(password+"\n");f.chmod(0o600)
+        # Exercise the production permission gate using disposable files only.
+        subprocess.run(["sudo","chown","root:nightheron",str(d/"fabric.pass")],check=True)
+        subprocess.run(["sudo","chmod","0640",str(d/"fabric.pass")],check=True)
         key=secrets.token_bytes(32)
         keyfile=d/"health.key"
         raw=d/"health.tmp"
@@ -179,10 +182,15 @@ def smoke():
         require(broker.poll() is None and core.poll() is None and gateway.poll() is None,"all three processes alive")
         # The CLI launches a second, isolated loopback broker. The live smoke
         # broker and any production configuration are never passed to its probe.
+        # Point the commissioning check at the actual disposable gateway config.
+        with cfg.open("a") as f:
+            f.write(f'\n[doctor]\nfourcast_config = {json.dumps(str(weather))}\n')
         result=subprocess.run([sys.executable,"-m","nh_nexus","doctor","--config",str(cfg),"--json","--mqtt-acl"],cwd=ROOT,capture_output=True,text=True,timeout=30)
         report=json.loads(result.stdout)
         checks={x["id"]:x for x in report["checks"]}
         require(checks["C-05"]["status"]=="PASS","DOCTOR actual disposable positive/negative MQTT 5 ACL gate")
+        require(checks["C-02"]["status"]=="PASS","DOCTOR actual credential ownership and permissions")
+        require(checks["C-07"]["status"]=="PASS","DOCTOR actual loopback gateway and handoff configuration")
         print("DOCTOR check statuses:",json.dumps({k:v["status"] for k,v in checks.items()}),flush=True)
         require(synced,"actual clock synchronization required for acceptance qualification")
 
