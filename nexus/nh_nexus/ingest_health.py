@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS device_health(
  received_at REAL NOT NULL, body_hash TEXT NOT NULL, record TEXT NOT NULL,
  PRIMARY KEY(device,boot_id,seq));
 CREATE INDEX IF NOT EXISTS device_health_received ON device_health(received_at);
+CREATE INDEX IF NOT EXISTS device_health_latest ON device_health(device,received_at DESC);
 """
 
 
