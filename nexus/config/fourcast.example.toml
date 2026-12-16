@@ -9,8 +9,8 @@ contact = ""
 # For a private LAN bind, explicitly enroll ADV client IP(s).
 allowed_clients = []
 
-# Enable only with an ADV build supporting bounded retry on 503/429.
-async_cache = false
+# Asynchronous cache is mandatory. ADV must support bounded retry on 503/429.
+# Legacy async_cache values are accepted but no longer select blocking fetch.
 
 # Optional fixed loopback handoff; enables POST /v1/health only when set.
 # health_core_port = 8787

@@ -60,3 +60,14 @@ min_free_mib = 1024
 [health_ingest]
 enabled = false
 # key_files = { phosphor-adv = "/etc/night-heron/phosphor-adv.key" }
+
+# Optional commissioning inputs (no production broker is contacted by --mqtt-acl).
+# [doctor]
+# acl_file = "/etc/night-heron/night-heron.acl"
+# fourcast_config = "/etc/night-heron/fourcast.toml"
+# [doctor.firmware]
+# path = "/path/to/verified-image.bin"
+# sha256 = "<expected-image-sha256>"
+# [doctor.backup]
+# path = "/path/to/verified-backup.sqlite"
+# sha256 = "<expected-backup-sha256>"

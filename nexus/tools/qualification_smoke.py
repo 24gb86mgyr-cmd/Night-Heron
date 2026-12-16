@@ -112,7 +112,8 @@ def smoke():
                 "fw":"R03.9.0","uptime_s":42,"reset_reason":"POWERON","heap_min_free":42000,
                 "battery":{"available":False},"charge":"UNKNOWN","power_profile":"ECO",
                 "radio":{"profile":"OFF","tx":0,"rx":0,"cad_busy":0,"faults":0},
-                "gnss":{"sats_seen":0,"cno_max_dbhz":0},"dropped":0}
+                "gnss":{"sats_seen":None,"cno_max_dbhz":None},"dropped":0,
+                "metrics":{"heap_free":45000,"cpu_mhz":80,"cpu0_pct":None,"cpu1_pct":5}}
         # This is a deliberately generated signed test record, not device data.
         body=json.dumps(record).encode()
         ts=str(int(time.time()))
@@ -127,6 +128,14 @@ def smoke():
             with sqlite3.connect(state/"device-health.sqlite") as db:
                 require(db.execute("SELECT COUNT(*) FROM device_health").fetchone()[0]==1,"one stored health record")
                 require(db.execute("SELECT last_seq FROM health_seq").fetchone()==(1,),"one persisted replay watermark")
+            until=time.monotonic()+6
+            item={}
+            while time.monotonic()<until:
+                code,raw,_=http(f"http://127.0.0.1:{core_port}/api/watchtower")
+                item=json.loads(raw).get("device_health",{}).get(device,{})
+                if item.get("data"):break
+                time.sleep(.2)
+            require(item.get("state")=="fresh" and item["data"]["metrics"]["cpu_mhz"]==80 and item["data"]["metrics"]["cpu0_pct"] is None,"loopback WATCHTOWER displays signed test measurements and unknowns")
         else:
             # Continue independent smoke checks, but never turn missing NTP
             # into a pass or inject a synchronized clock into the service.
@@ -148,6 +157,14 @@ def smoke():
                 require(ready.wait(5) and p.connected,"real MQTT 5 reader connected")
                 require(not p._send(T_SENTINEL_STATUS,b'{"test":true}',retain=True),"ACL-denied PUBACK rejected")
                 require(p.flush()==0 and ch.stats()["unpublished"]==1,"denied outbox row preserved")
+                observed=threading.Event()
+                snapshots=[]
+                def message(client,userdata,msg):
+                    snapshots.append(json.loads(msg.payload));observed.set()
+                c.on_message=message
+                c.subscribe("night-heron/nexus/watchtower",qos=1)
+                require(observed.wait(5),"real MQTT WATCHTOWER retained snapshot received")
+                require(all("device_health" not in x for x in snapshots),"loopback-only device health excluded from MQTT")
             finally:c.disconnect();c.loop_stop()
         # GPS-form query avoids an external geocoder; the real HTTPS fetch
         # fails against the held non-listening proxy. No real location used.
@@ -160,6 +177,13 @@ def smoke():
         require(http(wurl)[0]==503,"4CAST unavailable upstream stays explicit")
         require(http(f"http://127.0.0.1:{core_port}/healthz")[0]==200,"real NEXUS health responsive")
         require(broker.poll() is None and core.poll() is None and gateway.poll() is None,"all three processes alive")
+        # The CLI launches a second, isolated loopback broker. The live smoke
+        # broker and any production configuration are never passed to its probe.
+        result=subprocess.run([sys.executable,"-m","nh_nexus","doctor","--config",str(cfg),"--json","--mqtt-acl"],cwd=ROOT,capture_output=True,text=True,timeout=30)
+        report=json.loads(result.stdout)
+        checks={x["id"]:x for x in report["checks"]}
+        require(checks["C-05"]["status"]=="PASS","DOCTOR actual disposable positive/negative MQTT 5 ACL gate")
+        print("DOCTOR check statuses:",json.dumps({k:v["status"] for k,v in checks.items()}),flush=True)
         require(synced,"actual clock synchronization required for acceptance qualification")
 
 def wal_stress():

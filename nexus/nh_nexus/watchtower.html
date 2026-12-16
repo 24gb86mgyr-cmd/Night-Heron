@@ -2,14 +2,44 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Night Heron | WATCHTOWER</title>
 <style>
-:root{color-scheme:dark;--bg:#0b0912;--panel:#171321;--line:#46365d;--text:#efe9f8;--muted:#b2a5c5;--green:#9bff75;--amber:#ffd080}
-body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px}h1{color:#c49aff;margin:0;font-size:26px}h2{font-size:18px;margin:0 0 12px}p{color:var(--muted)}section{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin:16px 0}article{border-top:1px solid var(--line);padding:12px 0}code{overflow-wrap:anywhere;font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}strong{color:var(--green)}.warn{color:var(--amber)}
-</style><main><h1>NIGHT HERON / WATCHTOWER</h1><p>Read-only convergence console · NH-WATCHTOWER-1</p><div id="notice" role="status">Connecting…</div><div id="workers"></div><div id="nodes"></div></main>
+:root{color-scheme:dark;--bg:#000;--panel:#000;--line:#29475d;--text:#edf6fc;--muted:#a6bccd;--green:#4bff9b;--amber:#ffbf50}
+body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px}h1{color:#5bd2ff;margin:0;font-size:26px}h2{font-size:18px;margin:0 0 12px}p{color:var(--muted)}section{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px;margin:16px 0}article{border-top:1px solid var(--line);padding:12px 0}code{overflow-wrap:anywhere;font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}strong{color:var(--green)}.warn{color:var(--amber)}
+</style><main><h1>NIGHT HERON / WATCHTOWER</h1><p>Read-only convergence console · NH-WATCHTOWER-1</p><div id="notice" role="status">Connecting…</div><div id="workers"></div><div id="storage"></div><div id="device-health"></div><div id="nodes"></div></main>
 <script>
 "use strict";
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+const fmt=(v,u="")=>v===null||v===undefined?"Unavailable":String(v)+u;
+function metric(parent,name,value){const p=document.createElement("p");p.append(el("span",name+" · "),el("strong",value));parent.append(p)}
+function healthCards(parent,devices){
+ parent.replaceChildren();
+ for(const [name,x] of Object.entries(devices||{})){
+  const card=document.createElement("section");card.append(el("h2",name+" / PHOSPHOR"));
+  card.append(el("strong",String(x.state).toUpperCase(),x.state==="fresh"?"":"warn"));
+  if(!x.data){card.append(el("p","No validated measurement available","warn"));parent.append(card);continue}
+  card.append(el("p","Receipt age "+fmt(x.receipt_age_s," s")+" · signed health record · source sample may predate receipt"));
+  const d=x.data,m=d.metrics||{},b=d.battery||{},r=d.radio||{},g=d.gnss||{};
+  metric(card,"Firmware label",fmt(d.fw));metric(card,"Power profile",fmt(d.power_profile));
+  metric(card,"CPU clock",fmt(m.cpu_mhz," MHz"));metric(card,"CPU utilization",fmt(m.cpu0_pct,"%")+" / "+fmt(m.cpu1_pct,"%"));
+  metric(card,"Free heap / minimum",fmt(m.heap_free," B")+" / "+fmt(d.heap_min_free," B"));
+  metric(card,"Battery ADC",b.available?fmt(b.mv," mV"):"Unavailable");metric(card,"Charging",fmt(d.charge));
+  metric(card,"Uptime / reset",fmt(d.uptime_s," s")+" / "+fmt(d.reset_reason));
+  metric(card,"Raw radio TX / last RX session",fmt(r.tx)+" / "+fmt(r.rx));metric(card,"Radio fault transitions",fmt(r.faults));
+  metric(card,"GNSS satellites / C/N0",fmt(g.sats_seen)+" / "+fmt(g.cno_max_dbhz," dB-Hz"));
+  metric(card,"Expired pending health records",fmt(d.dropped));
+  parent.append(card)
+ }
+}
+function storageCard(parent,s){
+ parent.replaceChildren();if(!s)return;
+ const card=document.createElement("section");card.append(el("h2","CHRONICLE / STORAGE"));
+ card.append(el("strong",s.over_budget?"ADMISSION PAUSED":"WITHIN SAMPLED BUDGET",s.over_budget?"warn":""));
+ metric(card,"DB + WAL + SHM",fmt(s.bytes," B"));metric(card,"Free filesystem",fmt(s.free_bytes," B"));
+ metric(card,"Current WAL / sampled peak",fmt(s.wal_bytes," B")+" / "+fmt(s.wal_sampled_peak_bytes," B"));
+ for(const [name,p] of Object.entries(s.pauses||{}))metric(card,name,fmt(p.episodes)+" episodes / "+fmt(p.seconds," s")+(p.active?" / ACTIVE":""));
+ parent.append(card);
+}
 async function update(){
- const notice=document.getElementById("notice"),nodes=document.getElementById("nodes"),workers=document.getElementById("workers");
+ const notice=document.getElementById("notice"),nodes=document.getElementById("nodes"),workers=document.getElementById("workers"),health=document.getElementById("device-health"),storage=document.getElementById("storage");
  try{
   const r=await fetch("/api/watchtower",{cache:"no-store",signal:AbortSignal.timeout(4000)});
   if(!r.ok)throw Error("HTTP "+r.status);
@@ -18,6 +48,7 @@ async function update(){
   notice.className=s.ok?"":"warn";
   workers.replaceChildren();let w=document.createElement("section");w.append(el("h2","Service lifecycles"));
   for(const [name,x] of Object.entries(s.workers)){w.append(el("p",name+" · "+x.phase+" · "+x.age_s+"s",x.healthy?"":"warn"))}workers.append(w);
+  healthCards(health,s.device_health);storageCard(storage,s.storage);
   nodes.replaceChildren();
   for(const [name,node] of Object.entries(s.nodes)){
    const card=document.createElement("section");card.append(el("h2",name));
@@ -26,7 +57,7 @@ async function update(){
     const a=document.createElement("article");a.append(el("strong",channel+" · "+x.freshness,x.freshness==="fresh"?"":"warn"),el("p","Age "+x.age_s+"s · "+x.provenance),el("pre",JSON.stringify(x.data,null,2)));card.append(a)
    }nodes.append(card)
   }
- }catch(e){notice.textContent="Disconnected / previous view invalid: "+e.message;notice.className="warn";nodes.replaceChildren();workers.replaceChildren()}
+ }catch(e){notice.textContent="Disconnected / previous view invalid: "+e.message;notice.className="warn";nodes.replaceChildren();workers.replaceChildren();health.replaceChildren();storage.replaceChildren()}
  finally{setTimeout(update,2000)}
 }update();
 </script></html>

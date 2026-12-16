@@ -34,6 +34,7 @@ static bool ecoMode=false;
 #include "Nfc.h"
 #include "NHNetwork.h"
 #include "FourCastClient.h"
+#include "HealthPush.h"
 #include "NetworkSurvey.h"
 #include "BenchBle.h"
 #include "BenchRadio.h"
@@ -88,6 +89,8 @@ static NH::UserSettings settings,settingsDraft;
 static const char* powerNotice="NORMAL / FIXED CLOCK";
 static NH::ChargeGate chargeGate;
 static NHWeather::Client wx;
+static NHHealth::Client healthPush;
+static uint32_t healthRadioFaults=0;
 static uint8_t activeBrightness(){return NH::powerBrightness(settings.active(),ecoMode);}
 static NH::UserAliases userAliases;
 static bool terminalValid=false;
@@ -185,8 +188,11 @@ static void archiveNfc(){
 void nfcResult(Reply& out,bool includeNdef){
   out.add("%s\n",Nfc::message);if(Nfc::state==Nfc::RESULT){out.add("UID=%s\nType=%s ATQA=%04X SAK=%02X\nCapacity=%u/%u B\n%s\n",Nfc::uid,Nfc::type,Nfc::atqa,Nfc::sak,Nfc::userBytes,Nfc::totalBytes,Nfc::ndefStatus);if(includeNdef)for(unsigned i=0;i<Nfc::shownCount;i++){const auto& r=Nfc::records[i];out.add("%u TNF=%u type=%s bytes=%u %s%s\n",i+1,r.tnf,r.type,r.bytes,r.preview,r.clipped?" [truncated]":"");}}out.add("RF shutdown warning=%s\nI2C last code=%d attempts=%u\n",Nfc::rfWarning?"YES":"NO",Nfc::lastAck,Nfc::attempts);
 }
+static bool healthCommand(const char* raw){while(*raw==' ')++raw;return !strncasecmp(raw,"HP",2)&&(raw[2]==0||raw[2]==' ');}
 void dispatch(const char* raw,Reply& out,bool scoped=true){
+ if(healthCommand(raw)){out.add("ERR health provisioning is USB only\n");return;}
  char cmd[MAX_CMD+1]{};if(strlen(raw)<=MAX_CMD&&NH::normalize(raw,cmd,sizeof cmd)&&listCommands(cmd,out,scoped)){++commands;dirty=true;return;}if(strlen(raw)>MAX_CMD||!NH::normalize(raw,cmd,sizeof cmd)||!NH::expand(cmd,sizeof cmd)||!userAliases.resolve(cmd,sizeof cmd)){out.add("ERR command length or invalid ASCII\n");return;}
+ if(healthCommand(cmd)){out.add("ERR health provisioning is USB only\n");return;}
  // Compatibility selection is logical only; never silently activate drivers.
  if(scoped){
   char original[MAX_CMD+1]{};NH::normalize(raw,original,sizeof original);
@@ -261,7 +267,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("CHRONOS"))out.add("MONOTONIC_US=%llu\nC5_LAST_MS=%lu\nC5_FRAME=%s\nClock is boot-relative; not UTC or exchange latency.\n",(unsigned long long)esp_timer_get_time(),(unsigned long)C5::elapsed,C5::frame.done?"COMPLETE":"UNVERIFIED");
  else if(is("FIELD STATUS")){out.add("FIELD=%s\nWi-Fi restore=%s\nNFC=%s\nBLE=%s\nLORA=%s\nGNSS=%s\n",pendingField!=FieldOp::None?"QUEUED":fieldActive()?"ACTIVE":"IDLE",restoreWifi?"YES":"NO",Nfc::message,BenchBle::status,BenchRadio::status,BenchGps::status);}
  else if(is("FIELD CANCEL")){fieldCancel();out.add("Field session cancelled; Wi-Fi recovery follows.\n");}
- else if(is("HEALTH"))out.add("RESET=%d\nHEAP_FREE=%lu\nNFC_SAFETY_HOLD=%s\nNFC_ARMED=%s\nNFC=%s\nBLE=%s\nLORA=%s\nGNSS=%s\nC5=%s\n",(int)esp_reset_reason(),(unsigned long)ESP.getFreeHeap(),nfcGuard.restricted?"YES":"NO",nfcGuard.available(millis())?"YES":"NO",Nfc::message,BenchBle::status,BenchRadio::status,BenchGps::status,C5::health());
+ else if(is("HEALTH")){out.add("HEALTH_PUSH=%s\n",healthPush.status);out.add("RESET=%d\nHEAP_FREE=%lu\nNFC_SAFETY_HOLD=%s\nNFC_ARMED=%s\nNFC=%s\nBLE=%s\nLORA=%s\nGNSS=%s\nC5=%s\n",(int)esp_reset_reason(),(unsigned long)ESP.getFreeHeap(),nfcGuard.restricted?"YES":"NO",nfcGuard.available(millis())?"YES":"NO",Nfc::message,BenchBle::status,BenchRadio::status,BenchGps::status,C5::health());}
  else if(is("INFO")||is("SYSTEM")){esp_chip_info_t info{};esp_chip_info(&info);out.add("ESP32-S3 cores=%u revision=%u CPU=%u MHz\nIDF=%s\nFlash=%lu bytes reset=%d\n",(unsigned)info.cores,(unsigned)info.revision,(unsigned)ESP.getCpuFreqMHz(),esp_get_idf_version(),(unsigned long)ESP.getFlashChipSize(),(int)esp_reset_reason());const esp_partition_t* p=esp_ota_get_running_partition();if(p)out.add("App partition=%s size=%lu bytes\n",p->label,(unsigned long)p->size);}
  else if(is("MEMORY")){constexpr uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;out.add("Internal 8-bit heap free=%lu min=%lu largest=%lu bytes\nLoop stack watermark=%lu bytes (IDF)\n",(unsigned long)heap_caps_get_free_size(caps),(unsigned long)heap_caps_get_minimum_free_size(caps),(unsigned long)heap_caps_get_largest_free_block(caps),(unsigned long)uxTaskGetStackHighWaterMark(nullptr));}
  else if(is("UPTIME"))out.add("%llu s\n",(unsigned long long)(esp_timer_get_time()/1000000));
@@ -357,14 +363,35 @@ namespace Console {
 // CRLF for standard serial terminals; NH> prompt preserves Lab's current framing.
 static NH::UsbReply usbReply;
 static NH::LineInput serialInput;
+static void healthUsb(char* raw,Reply& out){
+ while(*raw==' ')++raw;
+ const uint32_t now=millis();
+ const uint64_t mono=uint64_t(esp_timer_get_time()/1000);
+ if(!strcasecmp(raw,"HP STATUS")||!strcasecmp(raw,"HP")){
+  out.add("HP=%s / %s / UTC=%s / SEQ=%lu / DROPPED=%lu\n",healthPush.enrolled?"ENROLLED RAM":"DISABLED",healthPush.status,healthPush.clock.now(mono)?"OPERATOR SET":"UNAVAILABLE",(unsigned long)healthPush.seq,(unsigned long)healthPush.dropped);return;
+ }
+ if(!strcasecmp(raw,"HP OFF")){healthPush.off();out.add("HP DISABLED / RAM KEY CLEARED\n");return;}
+ if(!strncasecmp(raw,"HP TIME ",8)){
+  char* end=nullptr;errno=0;unsigned long long t=strtoull(raw+8,&end,10);
+  if(!healthPush.enrolled||errno||!end||end==raw+8||*end||!healthPush.clock.set(t,mono)){out.add("ERR enroll then HP TIME <trusted UTC epoch>\n");return;}
+  healthPush.nextAt=now;out.add("HP operator UTC set for up to 12h\n");return;
+ }
+ if(!strncasecmp(raw,"HP SET ",7)){
+  char* host=raw+7;char* device=strchr(host,' ');if(device)*device++=0;
+  char* key=device?strchr(device,' '):nullptr;if(key)*key++=0;
+  if(!device||!key||!PowerStats::monitor.allow()||!healthPush.set(host,device,key,now)){out.add("ERR HP SET <private IPv4> <device-label> <64 hex>; idle power guard required\n");return;}
+  out.add("HP RAM ENROLLED / SET TRUSTED UTC / NO WIFI WAKE\n");return;
+ }
+ out.add("HP STATUS | HP SET <private IPv4> <device-label> <64 hex> | HP TIME <UTC epoch> | HP OFF\n");
+}
 void serialTick(){
  auto& input=serialInput;static Reply response;
  usbReply.pump(Serial);
  if(usbReply.active())return;
  for(unsigned budget=0;budget<128&&Serial.available();++budget){
   auto e=input.push(Serial.read());if(e==NH::LineEvent::None)continue;
-  if(e==NH::LineEvent::Invalid)usbReply.begin("ERR line too long or non-ASCII\n");
-  else if(e==NH::LineEvent::Command){response.len=0;response.text[0]=0;usbSeen=true;lastUsb=millis();dispatch(input.line,response);usbReply.begin(response.text);}
+  if(e==NH::LineEvent::Invalid){NHHealth::wipe(input.line,sizeof input.line);usbReply.begin("ERR line too long or non-ASCII\n");}
+  else if(e==NH::LineEvent::Command){response.len=0;response.text[0]=0;usbSeen=true;lastUsb=millis();if(healthCommand(input.line))healthUsb(input.line,response);else dispatch(input.line,response);NHHealth::wipe(input.line,sizeof input.line);usbReply.begin(response.text);}
   else usbReply.begin("");
   usbReply.pump(Serial);
   break;
@@ -665,6 +692,7 @@ void powerScreen(){char b[48];auto& d=M5Cardputer.Display;d.fillScreen(BG);plate
 // Physical-only power transitions. Charge mode hard-gates the normal scheduler;
 // no queued USB or Web commands can restart an instrument while quiescent.
 static bool retune(bool eco){
+ healthPush.pause(millis());
  if(fieldBusy()||Survey::running||Web::active()||Net::joining||Net::input||Net::pending||
     (C5::phase&&!C5::automatic)){powerNotice="BUSY / STOP SESSION FIRST";return false;}
  if(C5::automatic)C5::yieldHeartbeat();
@@ -684,7 +712,7 @@ static void discardUsb(){
  for(unsigned i=0;i<512&&Serial.available();++i)Serial.read();
 }
 static void enterCharge(uint32_t now){
- chargePrevEco=ecoMode;chargeGate.enter(now);chargeReason="";if(wx.phase)wx.cancel("CHARGE ONLY");
+ chargePrevEco=ecoMode;chargeGate.enter(now);chargeReason="";healthPush.pause(now);if(wx.phase)wx.cancel("CHARGE ONLY");
  // Prevent FieldPolicy from restoring Wi-Fi after cancelling a session.
  restoreWifi=false;nfcGuard.clear();fieldCancel();
  if(!fieldActive())field.release(false,false);
@@ -692,7 +720,7 @@ static void enterCharge(uint32_t now){
  Web::webStop();C5::cancel();
  bool wifiOk=Net::stop();
  const bool quiet=wifiOk&&WiFi.getMode()==WIFI_OFF&&!fieldBusy()&&!Survey::running&&
-  !Web::active()&&!C5::phase&&!Nfc::rfWarning&&!BenchBle::fault&&
+  !Web::active()&&!C5::phase&&!healthPush.phase&&!Nfc::rfWarning&&!BenchBle::fault&&
   !BenchRadio::switchEnabled&&!BenchRadio::fault;
  bool clockOk=quiet&&setCpuFrequencyMhz(80)&&ESP.getCpuFreqMHz()==80;
  chargeReason=!quiet?"STOP NOT VERIFIED":!clockOk?"CPU CHANGE FAILED":"SOFTWARE QUIET";
@@ -921,12 +949,44 @@ void keyboardTick(){
   char cmd[MAX_CMD+1];snprintf(cmd,sizeof cmd,"%s",keyboard.draft);char normalized[MAX_CMD+1];snprintf(normalized,sizeof normalized,"%s",cmd);for(char* p=normalized;*p;++p)*p=toupper((unsigned char)*p);
   if(!strcmp(normalized,"MENU")){choosingMode=false;keyboard.reset();if(commandOverlay){commandOverlay=false;dictionaryEdit=false;}else nav.home();return;}
   if(!strcmp(normalized,"CLS")||!strcmp(normalized,"CLEAR")){scrollback.clear();keyboard.clear();localError=false;scrollback.append("Screen cleared. H for help.");return;}
-  {char probe[MAX_CMD+1]{};if(NH::normalize(cmd,probe,sizeof probe)&&NH::expand(probe,sizeof probe)&&userAliases.resolve(probe,sizeof probe)&&!strncmp(probe,"ZT KEY SET",10)){memset(keyboard.draft,0,sizeof keyboard.draft);memset(keyboard.saved,0,sizeof keyboard.saved);keyboard.reset();memset(cmd,0,sizeof cmd);memset(normalized,0,sizeof normalized);memset(probe,0,sizeof probe);scrollback.offset=0;scrollback.append("> ZT KEY SET [withheld]",true);scrollback.append("ERR Zigbee/Thread key entry is USB only; nothing stored");localError=true;return;}memset(probe,0,sizeof probe);}
+  {char probe[MAX_CMD+1]{};if(healthCommand(cmd)||(NH::normalize(cmd,probe,sizeof probe)&&NH::expand(probe,sizeof probe)&&userAliases.resolve(probe,sizeof probe)&&(healthCommand(probe)||!strncmp(probe,"ZT KEY SET",10)))){memset(keyboard.draft,0,sizeof keyboard.draft);memset(keyboard.saved,0,sizeof keyboard.saved);keyboard.reset();memset(cmd,0,sizeof cmd);memset(normalized,0,sizeof normalized);memset(probe,0,sizeof probe);scrollback.offset=0;scrollback.append("> SECRET COMMAND [withheld]",true);scrollback.append("ERR provisioning is USB only; nothing stored");localError=true;return;}memset(probe,0,sizeof probe);}
   char echo[MAX_CMD+24];snprintf(echo,sizeof echo,"%s> %s",promptName(),cmd);scrollback.offset=0;scrollback.append(echo,true);keyboard.remember();auto& result=panelReply;result.len=0;result.text[0]=0;dispatch(cmd,result);if(!strncmp(result.text,"C5 request started",18)){localC5Pending=true;localC5Started=C5::started;scrollback.append("C5 request sent / waiting for frame...");}else scrollback.append(result.text);if(choosingMode||!strncmp(result.text,"DICT ",5)){size_t rows=0;for(const char* q=result.text;*q;){size_t len=strcspn(q,"\n");rows+=(len?((len+NH::LargeScrollback::COLS-1)/NH::LargeScrollback::COLS):1);q+=len;if(*q)++q;}scrollback.offset=rows>NH::LargeScrollback::VIEW?rows-NH::LargeScrollback::VIEW:0;if(scrollback.offset>scrollback.maxOffset())scrollback.offset=scrollback.maxOffset();}localError=!strncmp(result.text,"ERR",3)||!strncmp(result.text,"Unknown",7);return;
  }
  for(char c:keys.word){keyboard.add(c);scrollback.offset=0;}
 
 }
+static const char* healthReset(){
+ switch(esp_reset_reason()){
+ case ESP_RST_POWERON:return "POWERON";
+ case ESP_RST_SW:return "SW";
+ case ESP_RST_PANIC:return "PANIC";
+ case ESP_RST_BROWNOUT:return "BROWNOUT";
+ case ESP_RST_INT_WDT:case ESP_RST_TASK_WDT:case ESP_RST_WDT:return "WDT";
+ default:return "OTHER";
+ }
+}
+static void healthTick(uint32_t now){
+ // No radio start, DNS, SNTP or extra task. ECO uses the same already-up
+ // Wi-Fi gate as NORMAL; CHARGE ONLY bypasses the scheduler completely.
+ bool link=Net::station&&Net::wasConnected&&WiFi.status()==WL_CONNECTED;
+ bool clear=!fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!Net::input&&!Net::pending&&!wx.phase&&!C5::phase&&PowerStats::monitor.allow()&&ESP.getFreeHeap()>=32000;
+ bool permit=NHHealth::allowed(healthPush.enrolled,link,clear,chargeGate.engaged());
+ uint64_t mono=uint64_t(esp_timer_get_time()/1000);
+ NHHealth::Snapshot sample;const NHHealth::Snapshot* ptr=nullptr;
+ if(healthPush.wantsSample(now,mono,permit)){
+  sample.uptime=uint32_t(mono/1000);sample.heapMin=ESP.getMinFreeHeap();sample.heapFree=ESP.getFreeHeap();sample.cpuMhz=ESP.getCpuFreqMHz();
+  sample.eco=ecoMode;sample.reset=healthReset();
+  if(PowerStats::count&&uint32_t(now-PowerStats::last)<=5000u)sample.batteryMv=PowerStats::mv;
+  if(PowerStats::extraSeen&&uint32_t(now-PowerStats::extraAt)<=3000u){sample.cpu0=PowerStats::cpu[0];sample.cpu1=PowerStats::cpu[1];}
+  // Raw bench counters only; no claims about Meshtastic/CAD or a complete
+  // GSV group. No GNSS coordinates or radio payload enter this record.
+  if(BenchRadio::attempted){sample.radioTx=BenchRadio::txCount;sample.radioRx=BenchRadio::packets;}
+  sample.radioFaults=healthRadioFaults;
+  ptr=&sample;
+ }
+ healthPush.step(now,mono,permit,ptr);
+}
+
 void localC5Tick(){
  if(remoteSurveyPending&&(!C5::phase||C5::automatic||C5::started!=remoteSurveyAt)){remoteSurveyPending=false;modeScroll.clear();modeScroll.append(C5::started==remoteSurveyAt&&C5::frame.done?C5::frame.text:C5::status);modeScroll.offset=modeScroll.count>5?modeScroll.count-5:0;dirty=true;}
  if(!localC5Pending)return;
@@ -988,10 +1048,10 @@ void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
  Console::localC5Tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
  Console::serialTick();uint32_t now=millis();
- if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now,Console::deck.open&&Console::deck.extra==7&&!Console::commandOverlay&&Console::nav.state(now)==NH::Screen::Status);if(!Console::wx.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
- static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault)PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
+ if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now,Console::deck.open&&Console::deck.extra==7&&!Console::commandOverlay&&Console::nav.state(now)==NH::Screen::Status);Console::healthTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
+ static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
  if(Console::nav.bootDone&&Console::nav.inMode&&Console::nav.mode()==NH::Mode::Power&&Console::nav.state(now)==NH::Screen::Status&&!Console::fieldBusy()&&!Survey::running)PowerStats::readings(now);
- if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::Power&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase)PowerStats::transmit(Console::settings.logMode,now);
+ if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::Power&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase&&!Console::healthPush.phase)PowerStats::transmit(Console::settings.logMode,now);
  static const char* prev=nullptr;static const char* netPrev=nullptr;static uint32_t prevStart=0;static const char* prevHealth=nullptr;if(C5::status!=prev||Net::status!=netPrev||prevStart!=C5::started||prevHealth!=C5::health()){prev=C5::status;netPrev=Net::status;prevStart=C5::started;prevHealth=C5::health();dirty=true;}
  static uint32_t lastSystemRefresh=0;
  if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::Diagnostics||Console::nav.mode()==NH::Mode::Radio||Console::nav.mode()==NH::Mode::Web)&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=1000){lastSystemRefresh=now;dirty=true;}

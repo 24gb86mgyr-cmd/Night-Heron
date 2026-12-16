@@ -112,6 +112,7 @@ def main(argv=None) -> int:
     d=sub.add_parser("doctor")
     d.add_argument("--json",action="store_true")
     d.add_argument("--network",action="store_true")
+    d.add_argument("--mqtt-acl",action="store_true",help="test ACL file on a disposable loopback broker only")
     d.add_argument("--config",default=argparse.SUPPRESS)
     for name in ("export", "restore", "backup"):
         sub.add_parser(name).add_argument("file")
@@ -121,7 +122,7 @@ def main(argv=None) -> int:
         from .doctor import doctor
         try:
             cfg=load_config(a.config)
-            rc,checks=doctor(cfg,network=a.network)
+            rc,checks=doctor(cfg,network=a.network,mqtt_acl=a.mqtt_acl)
         except (OSError,ValueError,TypeError,KeyError):
             rc,checks=2,[{"id":"C-01","status":"FAIL","message":"Configuration could not be loaded"}]
         if a.json:

@@ -167,7 +167,7 @@ class State:
         with self.lock:
             self.view = view
 
-    def snapshot(self):
+    def snapshot(self,include_device_health=True):
         with self.lock:
             workers = dict(self.workers)
             view = copy.deepcopy(self.view)
@@ -183,8 +183,16 @@ class State:
                 item["age_s"] = round(age,1)
                 item["freshness"] = "clock_uncertain" if item["received_at"]>wall+5 else (
                     "fresh" if age<=item["fresh_for_s"] else "stale")
-        return {"service":"nexus","version":__version__,
-                "ok":bool(states) and all(w["healthy"] for w in states.values()),
+        from .health_view import age_entry
+        if include_device_health:
+            for item in view.get("device_health",{}).values():age_entry(item,wall)
+        else:
+            # Health measurements are loopback only. Do not broaden the
+            # existing external MQTT WATCHTOWER projection implicitly.
+            view.pop("device_health",None)
+        healthy=bool(states) and all(w["healthy"] and w["phase"] not in ("storage_paused","disconnected") for w in states.values())
+        healthy=healthy and not view.get("storage",{}).get("over_budget",False)
+        return {"service":"nexus","version":__version__,"ok":healthy,
                 "workers":states,**view}
 
 
@@ -304,6 +312,8 @@ def run_supervised(cfg, once=False):
                         import_ble(ch,filename,source,admit=admit)
                     else:
                         centinel.ingest(ch,filename,source,admit=admit)
+            else:
+                beat("storage_paused")
             if time.monotonic()>=next_health_prune and cfg.get("health_ingest",{}).get("enabled",False):
                 # Expire history even when devices are offline or admission
                 # is paused. Replay high-water marks are never pruned.
@@ -332,6 +342,10 @@ def run_supervised(cfg, once=False):
         while not stop.is_set():
             beat(); view=watchtower(ch,names,ttl)
             view["chronicle"]=ch.stats()
+            hi=cfg.get("health_ingest",{})
+            if hi.get("enabled",False):
+                from .health_view import health_view
+                view["device_health"]=health_view(path.with_name("device-health.sqlite"),hi.get("key_files",{}).keys())
             if budget.enabled:
                 view["storage"]=budget.status(ch.db,path)
             state.set_view(view)
@@ -364,7 +378,7 @@ def run_supervised(cfg, once=False):
                 beat("connected" if pub.connected else "disconnected")
                 pub.flush(limit=50,budget_s=4.0)
                 if pub.connected and time.monotonic()>=due:
-                    published = pub._send(TOPIC,json.dumps(state.snapshot(),allow_nan=False).encode(),retain=True)
+                    published = pub._send(TOPIC,json.dumps(state.snapshot(include_device_health=False),allow_nan=False).encode(),retain=True)
                     if once and not published:
                         log.error("one-shot WATCHTOWER publish unacknowledged")
                         failed.set()

@@ -23,6 +23,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 ORIGIN = "https://api.weather.gov"
 MAX_RECORD = 1024
 MAX_JSON = 4 * 1024 * 1024
+FETCH_TIMEOUT_S = 8
+FETCH_READ_BUDGET_S = 12
 ZIP = re.compile(r"[0-9]{5}\Z")
 GRID = re.compile(r"[A-Z]{3}\Z")
 
@@ -66,10 +68,21 @@ class Fetcher:
 
     def __call__(self, url):
         req = urllib.request.Request(nws_url(url), headers={"User-Agent": self.ua, "Accept": "application/geo+json"})
-        with self.opener.open(req, timeout=8) as r:
-            raw = r.read(MAX_JSON + 1)
-        if len(raw)>MAX_JSON:
-            raise ValueError("upstream response exceeds budget")
+        # A socket timeout alone does not bound a slow-drip response.
+        # Check monotonic elapsed time between bounded reads. DNS and a
+        # currently blocked socket read can still extend this soft deadline;
+        # the single worker isolates those delays from HTTP handlers.
+        deadline=time.monotonic()+FETCH_READ_BUDGET_S
+        raw=bytearray()
+        with self.opener.open(req, timeout=FETCH_TIMEOUT_S) as r:
+            while True:
+                if time.monotonic()>=deadline:
+                    raise TimeoutError("upstream read budget exceeded")
+                block=r.read1(min(65536,MAX_JSON+1-len(raw)))
+                if not block:break
+                raw.extend(block)
+                if len(raw)>MAX_JSON:
+                    raise ValueError("upstream response exceeds budget")
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError("upstream response is not an object")
@@ -247,6 +260,8 @@ class AsyncWeather:
     accesses Weather's upstream cache. Age is advanced when serving a record.
     """
     def __init__(self, weather, *, clock=time.monotonic, limit=16):
+        if type(limit) is not int or not 1<=limit<=32:
+            raise ValueError("compact cache entry limit")
         self.weather,self.clock,self.limit=weather,clock,limit
         self.lock=threading.Lock()
         self.rows=OrderedDict()
@@ -280,7 +295,7 @@ class AsyncWeather:
     def _fetch(self,key,q):
         try:
             record=self.weather.query(q)
-            if not record.startswith("4C2 ") or len(record.encode("ascii"))>MAX_RECORD:
+            if not record.startswith("4C2 ") or not record.endswith("\nE\n") or len(record.encode("ascii"))>MAX_RECORD or self.aged(record,0) is None:
                 raise ValueError("invalid compact forecast")
             with self.lock:
                 self.rows[key]=(self.clock(),record)
@@ -301,13 +316,19 @@ class AsyncWeather:
             if old:
                 self.rows.move_to_end(key)
                 elapsed=max(0,now-old[0])
-                cached=self.aged(old[1],elapsed)
+                try:cached=self.aged(old[1],elapsed)
+                except (IndexError,ValueError,UnicodeError):cached=None
                 if cached and elapsed<300:return cached
+                if cached is None:self.rows.pop(key,None)
             if self.inflight is None and now>=self.fail_until and now-self.last_start>=1:
                 self.inflight=key
                 self.last_start=now
                 # Copy the small validated query; no queue of pending locations.
-                threading.Thread(target=self._fetch,args=(key,{k:list(v) for k,v in q.items()}),daemon=True,name="4cast-fetch").start()
+                try:
+                    threading.Thread(target=self._fetch,args=(key,{k:list(v) for k,v in q.items()}),daemon=True,name="4cast-fetch").start()
+                except RuntimeError:
+                    self.inflight=None
+                    self.fail_until=now+10
             if cached:return cached
         raise Pending()
 
@@ -346,6 +367,9 @@ def make_server(bind, port, clients, weather, health_port=None):
             peer=ipaddress.ip_address(self.client_address[0])
             if not peer.is_loopback and peer not in allowed:
                 self.reply(403,"ERR FORBIDDEN\n")
+                return
+            if self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Content-Length") not in (None,["0"]):
+                self.reply(400,"ERR BODY NOT ALLOWED\n")
                 return
             url=urlsplit(self.path)
             if url.path!="/v1/4cast" or len(self.path)>160:
@@ -388,14 +412,20 @@ def make_server(bind, port, clients, weather, health_port=None):
     return Server((bind,int(port)),Handler)
 
 
+def configured_weather(cfg):
+    """All executable gateway configurations use bounded asynchronous fetch.
+    The old async_cache setting is tolerated for migration, never a bypass.
+    """
+    zcta=load_zcta(cfg["zcta_file"]) if cfg.get("zcta_file") else {}
+    return AsyncWeather(Weather(zcta,Fetcher(cfg["contact"])))
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config",default="/etc/night-heron/fourcast.toml")
     a=p.parse_args(argv)
     with open(a.config,"rb") as f:
         cfg=tomllib.load(f)["fourcast"]
-    zcta=load_zcta(cfg["zcta_file"]) if cfg.get("zcta_file") else {}
-    weather=AsyncWeather(Weather(zcta,Fetcher(cfg["contact"]))) if cfg.get("async_cache",False) else Weather(zcta,Fetcher(cfg["contact"]))
+    weather=configured_weather(cfg)
     with make_server(cfg.get("bind","127.0.0.1"),cfg.get("port",8788),cfg.get("allowed_clients",[]),weather,cfg.get("health_core_port")) as server:
         try:
             server.serve_forever()
