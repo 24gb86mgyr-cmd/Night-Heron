@@ -69,9 +69,10 @@ def load_keys(mapping):
     return out
 
 class CoreHealth:
-    def __init__(self,path,keys,*,clock_sync=synchronized):
+    def __init__(self,path,keys,*,clock_sync=synchronized,admit=lambda:True):
         self.path,self.keys,self.clock_sync=Path(path),keys,clock_sync
         self.lock=threading.Lock()
+        self.admit=admit
         st=HealthStore(self.path);st.close()
     def accept(self,headers,body):
         if not self.lock.acquire(blocking=False):raise Reject(429,"busy")
@@ -83,8 +84,10 @@ class CoreHealth:
                 # Authenticate and validate before any retention write.
                 verify(headers["X-NH-Device"],headers["X-NH-Ts"],headers["X-NH-Sig"],body,self.keys,time.time(),synchronized=sync)
                 parse(body,headers["X-NH-Device"])
-                store.prune(limit=500)
-                return store.accept(headers["X-NH-Device"],headers["X-NH-Ts"],headers["X-NH-Sig"],body,self.keys,synchronized=sync)
+                allowed=self.admit()
+                if allowed:
+                    store.prune(limit=500)
+                return store.accept(headers["X-NH-Device"],headers["X-NH-Ts"],headers["X-NH-Sig"],body,self.keys,synchronized=sync,allow_new=allowed)
             finally:store.close()
         finally:self.lock.release()
 

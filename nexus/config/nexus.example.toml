@@ -49,6 +49,10 @@ max_observations = 100000
 max_jobs = 10000
 max_age_days = 14
 max_gap_rows = 10000
+max_telemetry = 100000
+max_transport_events = 10000
+max_published_observations = 100000
+max_published_jobs = 10000
 max_db_mib = 512
 min_free_mib = 1024
 

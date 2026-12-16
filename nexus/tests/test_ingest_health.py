@@ -79,3 +79,14 @@ class TestHealth(unittest.TestCase):
         self.assertEqual(self.post(),204)
         self.r["seq"]=3
         self.reject(503)
+
+    def test_paused_admission_keeps_replay_watermark(self):
+        body=json.dumps(self.r).encode()
+        ts=str(self.now)
+        sig="sha256="+hmac.new(self.key,canonical("phosphor-adv",ts,body),hashlib.sha256).hexdigest()
+        args=("phosphor-adv",ts,sig,body,self.keys)
+        with self.assertRaises(Reject) as e:
+            self.store.accept(*args,synchronized=True,allow_new=False)
+        self.assertEqual(e.exception.status,503)
+        self.assertEqual(self.store.accept(*args,synchronized=True),204)
+        self.assertEqual(self.store.accept(*args,synchronized=True,allow_new=False),200)

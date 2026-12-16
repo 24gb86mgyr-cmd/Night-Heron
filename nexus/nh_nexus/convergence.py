@@ -131,7 +131,7 @@ def watchtower(ch, names, ttl_by_node, now=None):
     return {"schema":"NH-WATCHTOWER-1","generated_at":now,"nodes":nodes}
 
 
-def import_ble(ch, path, source):
+def import_ble(ch, path, source, admit=lambda:True):
     """Read only the explicitly configured collector journal. Re-read a bounded
     recent window; the destination primary key deduplicates across restarts."""
     try:
@@ -141,6 +141,7 @@ def import_ble(ch, path, source):
         return 0
     count = 0
     for boot,seq,at,raw in reversed(rows):
+        if not admit():break
         try:
             sample = json.loads(raw)
             if not isinstance(sample,dict) or sample.get("transport")!="ble" or not re.fullmatch(r"ble:[0-9a-f]{32}",boot):
@@ -273,10 +274,11 @@ def run_supervised(cfg, once=False):
         return done
     def observation(target):
         def work(ch,beat):
+            admit=lambda:budget.admit(ch.db,path,"observe:"+target.sentinel.name)
             obs = Observer(ch,[target],clock=time.monotonic,sleep=stop.wait,
-                           deadline=response_deadline,stopping=stop.is_set)
+                           deadline=response_deadline,stopping=stop.is_set,admit=admit)
             while not stop.is_set():
-                if budget.enabled and budget.status(ch.db,path)["over_budget"]:
+                if not admit():
                     beat("storage_paused")
                     if once: return
                     stop.wait(5)
@@ -288,19 +290,35 @@ def run_supervised(cfg, once=False):
         return work
     def history(ch,beat):
         next_prune=0.0
+        next_health_prune=0.0
         while not stop.is_set():
             beat()
             if budget.enabled:
                 budget.enforce(ch.db)
-            if not budget.enabled or not budget.status(ch.db,path)["over_budget"]:
+                budget.checkpoint(ch.db,path)
+            admit=lambda:budget.admit(ch.db,path,"history")
+            if admit():
                 for source,filename,kind in journals:
+                    if not admit():break
                     if kind=="ble":
-                        import_ble(ch,filename,source)
+                        import_ble(ch,filename,source,admit=admit)
                     else:
-                        centinel.ingest(ch,filename,source)
+                        centinel.ingest(ch,filename,source,admit=admit)
+            if time.monotonic()>=next_health_prune and cfg.get("health_ingest",{}).get("enabled",False):
+                # Expire history even when devices are offline or admission
+                # is paused. Replay high-water marks are never pruned.
+                from .ingest_health import HealthStore
+                h=HealthStore(path.with_name("device-health.sqlite"))
+                try:
+                    n=h.prune(limit=500)
+                    if budget.enabled:budget.checkpoint(h.db,path)
+                    else:h.db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+                finally:h.close()
+                next_health_prune=time.monotonic()+(2 if n>=500 else 60)
             if time.monotonic()>=next_prune:
-                ch.prune(float(cfg["nexus"]["retention_days"]))
-                next_prune=time.monotonic()+3600
+                removed=ch.prune(float(cfg["nexus"]["retention_days"]),batch=500)
+                # Continue aged-row cleanup over successive bounded ticks.
+                next_prune=time.monotonic()+(2 if removed>=500 else 3600)
             if once:
                 return
             stop.wait(2)
@@ -364,7 +382,12 @@ def run_supervised(cfg, once=False):
     health_ingest=None
     if cfg.get("health_ingest",{}).get("enabled",False):
         from .health_handoff import CoreHealth,load_keys
-        health_ingest=CoreHealth(path.with_name("device-health.sqlite"),load_keys(cfg["health_ingest"]["key_files"]))
+        def health_admit():
+            if not budget.enabled:return True
+            gate=Chronicle(path)
+            try:return budget.admit(gate.db,path,"health")
+            finally:gate.close()
+        health_ingest=CoreHealth(path.with_name("device-health.sqlite"),load_keys(cfg["health_ingest"]["key_files"]),admit=health_admit)
     srv=http_server(state,cfg["health"]["bind"],int(cfg["health"]["port"]),health_ingest)
     for sig in (signal.SIGTERM,signal.SIGINT):
         signal.signal(sig,lambda *_:stop.set())

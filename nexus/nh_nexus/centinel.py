@@ -16,7 +16,7 @@ from .chronicle import Chronicle
 CURSOR = "centinel-receiver"
 
 
-def ingest(chronicle: Chronicle, receiver_db: str, source: str = "centinel", limit: int = 500) -> int:
+def ingest(chronicle: Chronicle, receiver_db: str, source: str = "centinel", limit: int = 500, admit=lambda:True) -> int:
     try:
         src = sqlite3.connect(f"file:{receiver_db}?mode=ro", uri=True, timeout=2)
     except sqlite3.OperationalError:
@@ -30,13 +30,15 @@ def ingest(chronicle: Chronicle, receiver_db: str, source: str = "centinel", lim
     finally:
         src.close()
     added = 0
+    initial=start
     for rowid, boot, seq, received, sample in rows:
+        if not admit():break
         try:
             data = json.loads(sample)
         except ValueError:
             data = {"unparsed": True}
         added += chronicle.add_telemetry(source, str(boot), int(seq), float(received), data)
         start = rowid
-    if rows:
+    if start!=initial:
         chronicle.set_cursor(CURSOR, start)
     return added

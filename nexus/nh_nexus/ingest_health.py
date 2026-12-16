@@ -144,7 +144,7 @@ class HealthStore:
     def close(self):
         self.db.close()
 
-    def accept(self, device, ts, sig, body, keys, *, synchronized=False):
+    def accept(self, device, ts, sig, body, keys, *, synchronized=False, allow_new=True):
         now=self.clock()
         verify(device,ts,sig,body,keys,now,synchronized=synchronized)
         r=parse(body,device)
@@ -161,6 +161,8 @@ class HealthStore:
                     raise Reject(409,"sequence conflict or expired retry")
                 db.execute("COMMIT")
                 return 200
+            if not allow_new:
+                raise Reject(503,"storage admission paused")
             if not high and db.execute("SELECT COUNT(*) FROM health_seq WHERE device=?",(device,)).fetchone()[0]>=self.max_boots:
                 raise Reject(503,"boot ledger full")
             if db.execute("SELECT COUNT(*) FROM device_health").fetchone()[0]>=self.max_rows:
