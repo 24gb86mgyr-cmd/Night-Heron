@@ -33,3 +33,12 @@ class TestDoctor(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(main(["doctor","--config",str(p),"--json"]),2)
             self.assertEqual(json.loads(out.getvalue())["checks"][0]["status"],"FAIL")
+
+    def test_gateway_wildcard_and_cleartext_remote_mqtt_fail(self):
+        from nh_nexus.doctor import doctor
+        with tempfile.TemporaryDirectory() as d:
+            cfg={"nexus":{"state_dir":d},"health":{"bind":"127.0.0.1","port":8787},
+                 "fourcast":{"bind":"0.0.0.0","port":8788,"allowed_clients":[]},
+                 "mqtt":{"enabled":True,"host":"example.invalid","port":1883,"tls":False}}
+            _,checks=doctor(cfg)
+            self.assertEqual(next(x for x in checks if x["id"]=="C-07")["status"],"FAIL")

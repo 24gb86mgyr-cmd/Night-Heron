@@ -15,18 +15,6 @@ inline bool label(const char* s,size_t limit=24){
  for(;*s;++s)if(!((*s>='a'&&*s<='z')||(*s>='0'&&*s<='9')||*s=='-'))return false;
  return true;
 }
-// Conservative token-level suppression: also catches LOCAL wrappers and alias definitions.
-// This controls terminal history, not USB authorization.
-inline bool containsHealthToken(const char* s){
- if(!s)return false;
- while(*s){
-  while(*s==' '||*s=='\t')++s;
-  const char* start=s;
-  while(*s&&*s!=' '&&*s!='\t')++s;
-  if(s-start==2&&(start[0]=='H'||start[0]=='h')&&(start[1]=='P'||start[1]=='p'))return true;
- }
- return false;
-}
 inline bool hex(const char* s,size_t n){
  if(!s||strlen(s)!=n)return false;
  for(;*s;++s)if(!((*s>='0'&&*s<='9')||(*s>='a'&&*s<='f')))return false;

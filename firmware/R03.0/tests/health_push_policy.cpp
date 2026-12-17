@@ -5,10 +5,6 @@
 #include <cstring>
 int main(){
  using namespace NHHealth;
- assert(containsHealthToken("HP SET test"));
- assert(containsHealthToken("local  hp SET test"));
- assert(containsHealthToken("ALIAS SET X LOCAL HP SET test"));
- assert(!containsHealthToken("HELP")&&!containsHealthToken("SHPC")&&!containsHealthToken(""));
  assert(allowed(true,true,true,false));
  assert(!allowed(true,false,true,false)&&!allowed(true,true,false,false)&&!allowed(true,true,true,true));
  Clock c;assert(!c.now(10));assert(!c.set(1,10));assert(c.set(1800000000,10));
