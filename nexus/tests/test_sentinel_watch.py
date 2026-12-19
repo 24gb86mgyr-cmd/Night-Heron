@@ -14,7 +14,7 @@ spec.loader.exec_module(watch)
 
 
 class TestHeartbeat(unittest.TestCase):
-    def exchange(self, reply, timeout=2):
+    def exchange(self, reply, timeout=2, command=b"PING"):
         requests = []
         with socket.create_server(("127.0.0.1", 0)) as listener:
             listener.settimeout(3)
@@ -34,11 +34,11 @@ class TestHeartbeat(unittest.TestCase):
             thread = threading.Thread(target=peer, daemon=True)
             thread.start()
             try:
-                return watch.ping(*listener.getsockname(), timeout=timeout)
+                return watch.exchange(listener.getsockname()[0], command, listener.getsockname()[1], timeout)
             finally:
                 thread.join(3)
                 self.assertFalse(thread.is_alive())
-                self.assertRegex(requests[0], rb"^@C5 [0-9a-f]{8} PING\n$")
+                self.assertRegex(requests[0], rb"^@C5 [0-9a-f]{8} " + command + rb"\n$")
 
     def test_menu_and_crlf(self):
         def reply(rid):
@@ -103,3 +103,51 @@ class TestHeartbeat(unittest.TestCase):
     def test_sanitized_failure(self):
         with patch.object(watch, "ping", side_effect=OSError("sensitive")):
             self.assertEqual(watch.sample("unused"), (None, "transport error"))
+
+    def test_status(self):
+        body = (b"Wi-Fi: CONNECTED\nSSID: private\nRSSI: -52\nChannel: 44\n"
+                b"Band: 5 GHz\nTCP: 2323\n")
+        def check(payload):
+            return self.exchange(lambda rid: [b"menu\n@C5 BEGIN " + rid + b"\n",
+                                              payload, b"@C5 END " + rid + b"\n"], command=b"STATUS")
+        self.assertEqual(check(body), dict(band="5 GHz", channel=44, rssi_dbm=-52,
+                                           nexus_reported="NOT_REPORTED"))
+        for state in ("WAITING", "STALE", "AUTHENTICATED", "UNCONFIGURED"):
+            self.assertEqual(check(body + b"NEXUS: " + state.encode() + b"\n")["nexus_reported"], state)
+        for bad in (body + b"RSSI: -67\n", body + b"NEXUS: invalid\n",
+                    body.replace(b"-52", b"12"), body.replace(b"TCP", b"X"),
+                    body + b"@C5 END wrong\n"):
+            with self.assertRaises(ValueError):
+                check(bad)
+
+    def test_schedule_and_freshness(self):
+        supervisor = watch.Supervisor()
+        def tick(dt):
+            clock.return_value += dt
+        report = dict(nexus_reported="AUTHENTICATED")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "status.json"
+            publish = watch.publish
+            with patch.object(watch, "publish", lambda d: publish(d, path)), \
+                 patch.object(watch.time, "monotonic", return_value=0) as clock, \
+                 patch.object(watch.time, "sleep") as sleep, \
+                 patch.object(watch, "ping", return_value=31) as ping, \
+                 patch.object(watch, "radio", return_value=report) as radio:
+                sleep.side_effect = tick
+                supervisor.cycle("unused")
+                self.assertEqual([x.args[0] for x in sleep.call_args_list], [15, 15])
+                self.assertEqual(watch.snapshot(path)["radio"], report)
+                clock.return_value = 60
+                self.assertIsNone(watch.snapshot(path)["radio"])
+                ping.side_effect = TimeoutError
+                supervisor.cycle("unused")
+                self.assertEqual(radio.call_count, 1)
+                self.assertEqual(watch.snapshot(path)["state"], "DEGRADED")
+                ping.side_effect = None
+                radio.side_effect = EOFError
+                supervisor.cycle("unused")
+                d = watch.snapshot(path)
+                self.assertEqual((d["passed"], d["radio_error"], d["radio"]), (2, "early close", None))
+                for _ in range(125):
+                    supervisor.cycle("unused")
+                self.assertEqual(len(watch.snapshot(path)["history"]), 120)
