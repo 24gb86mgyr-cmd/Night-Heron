@@ -292,7 +292,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  }
  else if(is("NETINFO")){out.add("Wi-Fi: %s\nProfile: %s\nC5 direct: %s\n",Net::status,Net::profileState(),C5::health());if(Net::station&&WiFi.status()==WL_CONNECTED)out.add("IP: %s RSSI: %d dBm\n",WiFi.localIP().toString().c_str(),WiFi.RSSI());}
  else if(is("WEB STATUS"))out.add("Local web: %s; LAN or isolated AP, physical controls only\n",Web::active()?"ON":"OFF");
- else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: 18-card local carousel, 12 shared modules, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics + NH-MESH v1 (Zigbee/Thread via v8 mesh C5 images; ZT HELP)\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, MeshCore local chat, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
+ else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: 15-card local carousel, 10 shared modules, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics + NH-MESH v1 (Zigbee/Thread via v8 mesh C5 images; ZT HELP)\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, MeshCore local chat, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
  else if(is("BUS INFO"))out.add("Grove I2C SDA=2 SCL=1 100kHz NFC=0x50; explicit NFC sessions\n");
  else if(is("C5 INFO"))out.add("C5 endpoint: 10.0.0.92:2323\nWi-Fi: %s\nHeartbeat: %s\nLast verified RTT: %lu ms; failures: %u\nLast: %s / %s\nWhy: %s | Beat: %s\nCommands: C5 PING, STATUS, MEMORY, VERSION, NETINFO, UPTIME, CHANNEL, CAPS, TIME, BRIDGE STATUS, C5 REMOTE INFO, C5 COMMANDS\nC5 RESULT | C5 CANCEL\n",Net::status,C5::health(),(unsigned long)C5::heartbeatMs,C5::beatFailures,C5::last,C5::status,C5::why[0]?C5::why:"-",C5::beatWhy[0]?C5::beatWhy:"-");
  else if(is("C5 PEER")){uint32_t now=millis();out.add("PEER=%s\nVERSION=%s\nAGE_MS=",C5::peer.state(now),C5::peer.seen?C5::peer.version:"N/A");if(C5::peer.seen)out.add("%lu\n",(unsigned long)(now-C5::peer.observedAt));else out.add("N/A\n");out.add("HEARTBEAT=%s\nIdentity is a framed observation, not authentication.\n",C5::health());}
@@ -475,16 +475,14 @@ void glyph(int id,int x,int y,uint16_t c,int scale=2){auto& d=M5Cardputer.Displa
 static_assert(NH::BASE_CARDS==NH::MODE_COUNT,"local deck must preserve shared module count");
 // Original RGB565 artwork and distinct neon signs; no canvas allocation.
 void neonExtra(unsigned n){
- // n is 0-indexed into NH::extraNames (CENTINEL, ZIGBEE/THREAD, NEXUS, MESHCORE, GNSS, 4CAST).
+ // n is 0-indexed into NH::extraNames (CENTINEL, ZIGBEE/THREAD, NEXUS, MESHCORE, 4CAST).
  auto& d=M5Cardputer.Display;
- if(n==5){d.drawCircle(104,39,15,AMBER);d.drawCircle(126,52,17,SIGNAL);d.drawCircle(146,61,12,SIGNAL);d.drawFastHLine(96,73,66,SIGNAL);d.drawFastVLine(96,55,18,SIGNAL);d.drawFastVLine(162,61,12,SIGNAL);return;}
- const uint16_t colors[]={rgb565(75,255,155),rgb565(240,70,255),rgb565(95,150,255),rgb565(205,95,255),rgb565(90,255,190)};
- const uint16_t glow[]={rgb565(12,65,37),rgb565(64,12,65),rgb565(20,37,78),rgb565(51,14,75),rgb565(12,64,45)};
+ if(n==4){d.drawCircle(104,39,15,AMBER);d.drawCircle(126,52,17,SIGNAL);d.drawCircle(146,61,12,SIGNAL);d.drawFastHLine(96,73,66,SIGNAL);d.drawFastVLine(96,55,18,SIGNAL);d.drawFastVLine(162,61,12,SIGNAL);return;}
+ const uint16_t colors[]={rgb565(75,255,155),rgb565(240,70,255),rgb565(95,150,255),rgb565(205,95,255)};
+ const uint16_t glow[]={rgb565(12,65,37),rgb565(64,12,65),rgb565(20,37,78),rgb565(51,14,75)};
  auto seg=[&](int x,int y,int a,int b){for(int j=-2;j<=2;j++){d.drawLine(x+j,y,a+j,b,glow[n]);d.drawLine(x,y+j,a,b+j,glow[n]);}d.drawLine(x,y,a,b,colors[n]);d.drawLine(x,y+1,a,b+1,colors[n]);};
  auto ring=[&](int x,int y,int r){for(int j=-2;j<=2;j++)d.drawCircle(x,y,r+j,glow[n]);d.drawCircle(x,y,r,colors[n]);d.drawCircle(x,y,r-1,colors[n]);};
- if(n==4){
- ring(120,53,29);ring(120,53,5);seg(120,17,120,32);seg(120,74,120,89);seg(84,53,99,53);seg(141,53,156,53);seg(108,65,132,41);seg(132,41,124,59);seg(124,59,108,65);
- }else if(n==3){
+ if(n==3){
  seg(84,28,156,28);seg(156,28,156,65);seg(156,65,117,65);seg(117,65,101,79);seg(101,79,101,65);seg(101,65,84,65);seg(84,65,84,28);
  ring(102,46,4);ring(120,46,4);ring(138,46,4);
  }else if(n==0){
@@ -510,7 +508,7 @@ void carouselScreen(){
  const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;
  if(!extra)glyph(plates[i].glyph,120,54,SIGNAL,3);else neonExtra(n);
  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":i==3?"LORA":NHLab::modules[i].title;
- const uint16_t accents[]={SIGNAL,NEON,rgb565(95,150,255),VIOLET,SIGNAL,AMBER};const uint16_t accent=extra?accents[n]:SIGNAL;
+ const uint16_t accents[]={SIGNAL,NEON,rgb565(95,150,255),VIOLET,AMBER};const uint16_t accent=extra?accents[n]:SIGNAL;
  d.drawLine(15,49,8,56,AMBER);d.drawLine(8,56,15,63,AMBER);d.drawLine(225,49,232,56,AMBER);d.drawLine(232,56,225,63,AMBER);
  ink((240-int(strlen(title))*12)/2,91,title,accent,0,2);
  const unsigned pitch=224/NH::DECK_CARDS;for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect(8+j*pitch,110,pitch>3?pitch-3:1,3,j==i?accent:RULE);
@@ -648,7 +646,7 @@ void localDeckScreen(){
  auto& d=M5Cardputer.Display;d.setBrightness(activeBrightness());d.fillScreen(BG);
  char b[64];const uint32_t now=millis();
  plateHeader(NH::extraNames[deck.extra-1],"LOCAL");
- if(deck.extra==6){FourCastUi::draw();return;}
+ if(deck.extra==5){FourCastUi::draw();return;}
  if(deck.extra==4){meshCoreScreen();return;}
  if(deck.extra==2){MeshUi::draw();return;}
  switch(deck.extra){
@@ -660,13 +658,6 @@ void localDeckScreen(){
   line(8,60,fresh?"PEER / FRESH":C5::peer.seen?"PEER / STALE":"PEER / NOT OBSERVED",fresh?SIGNAL:AMBER);
   if(C5::peer.seen){snprintf(b,sizeof b,"%.36s",C5::peer.version);line(8,73,b,VIOLET);if(strlen(C5::peer.version)>36)line(8,85,C5::peer.version+36,VIOLET);}
   if(!strcmp(health,"ONLINE")){snprintf(b,sizeof b,"PING AGE %lus / BLE EXT",(unsigned long)(now-C5::heartbeatAt)/1000);line(8,99,b,MUTED);}else {BenchBle::peerText(b,sizeof b,now);line(8,99,b,MUTED);}break;}
- case 5:{
-  const auto& f=BenchGps::fix;bool live=BenchGps::active&&f.fresh(now);
-  line(8,22,live?"LIVE FIX":BenchGps::active?"ACQUIRING":"IDLE / LAST FIX",live?SIGNAL:AMBER);
-  if(f.valid||BenchGps::hasLastFix){const auto& pos=f.valid?f:BenchGps::lastFix;snprintf(b,sizeof b,"LAT %+.6f / %s",pos.lat,live?"LIVE":"STALE");line(8,34,b);snprintf(b,sizeof b,"LON %+.6f / SAT %u",pos.lon,pos.satellites);line(8,46,b);if(pos.hasAlt)snprintf(b,sizeof b,"ALT %.1f m / UTC %.10s",pos.alt,pos.utc);else snprintf(b,sizeof b,"ALT -- / UTC %.10s",pos.utc);line(8,58,b,MUTED);}else line(8,40,"NO POSITION FIX",AMBER);
-  if(f.motionFresh(now)&&BenchGps::active){snprintf(b,sizeof b,"%.1f km/h / COURSE %.0f deg",f.speedKnots*1.852,f.course);line(8,70,b,SIGNAL);}
-  if(waypoint.valid&&live){const double rad=0.017453292519943295;double a=f.lat*rad,z=waypoint.lat*rad,dl=(waypoint.lon-f.lon)*rad;double h=pow(sin((z-a)/2),2)+cos(a)*cos(z)*pow(sin(dl/2),2);h=h<0?0:h>1?1:h;double distance=12742000.0*asin(sqrt(h));double bearing=fmod(atan2(sin(dl)*cos(z),cos(a)*sin(z)-sin(a)*cos(z)*cos(dl))/rad+360,360);snprintf(b,sizeof b,"HOME %.0f m / %.0f deg true",distance,bearing);line(8,83,b,VIOLET);}else line(8,83,waypoint.valid?"HOME SAVED / NEED LIVE FIX":"NO HOME WAYPOINT",MUTED);
-  line(8,96,waypointNotice,AMBER);footer("ENTER START/STOP / S SAVE HOME","ESC BACK / TRUE BEARING");return;}
  case 3:
   line(8,22,"NEXUS / ORANGE PI",VIOLET,2);line(8,45,"Linux service host: planned",AMBER);line(8,60,"FABRIC / OBSERVER / CHRONICLE",IVORY);line(8,75,"No host discovery or OTA",MUTED);line(8,90,"USB recovery remains separate",MUTED);break;
  default:break;
@@ -843,15 +834,17 @@ static bool radioQueued(){return pendingField==FieldOp::LoRaInit||pendingField==
 static void radioAction(const char* cmd){loadMode(cmd);snprintf(radioNotice,sizeof radioNotice,"%.36s",panelReply.text);char* nl=strchr(radioNotice,'\n');if(nl)*nl=0;}
 void radioPanel(){auto& d=M5Cardputer.Display;char b[64];auto& f=BenchGps::fix;auto& p=BenchRadio::profile;uint32_t now=millis();
  constexpr uint16_t green=SIGNAL,orange=AMBER;
- const char* tabs[]={"RX","","PROFILE","TEXT"};const int xs[]={8,49,104,181};
+ const char* tabs[]={"RX","GNSS","PROFILE","TEXT"};const int xs[]={8,49,104,181};
  for(unsigned i=0;i<4;++i)line(xs[i],21,tabs[i],i==unsigned(radioPage)?orange:MUTED);d.drawFastHLine(8,32,224,RULE);
  bool queued=radioQueued();
  if(radioPage==NH::RadioPage::Position){
-  bool live=BenchGps::active&&f.fresh(now);snprintf(b,sizeof b,"%s | USED %u",queued?"QUEUED":live?"LIVE FIX":f.valid?"STALE":BenchGps::active?"ACQUIRING":"IDLE",f.satellites);line(8,38,b,live?green:orange);
-  if(f.valid||BenchGps::hasLastFix){const auto& pos=f.valid?f:BenchGps::lastFix;snprintf(b,sizeof b,"LAT %+.6f%s",pos.lat,live?"":" STALE");line(8,50,b,live?green:orange);snprintf(b,sizeof b,"LON %+.6f%s",pos.lon,live?"":" STALE");line(8,62,b,live?green:orange);}else{line(8,50,now-BenchGps::started>=5000&&BenchGps::active&&!BenchGps::bytes?"NO UART DATA":now-BenchGps::started>=5000&&BenchGps::active&&!BenchGps::valid?"NO VALID NMEA":"NO POSITION FIX",orange);snprintf(b,sizeof b,"NMEA %lu / BAD %lu",(unsigned long)BenchGps::valid,(unsigned long)BenchGps::bad);line(8,62,b);}
-  if(f.viewAt&&now-f.viewAt<=5000){if(f.cn0Seen&&now-f.cn0At<=5000)snprintf(b,sizeof b,"VIEW %u / CNO %u dBHz*",f.inView,f.cn0Max);else snprintf(b,sizeof b,"VIEW %u (LAST GSV)",f.inView);}else snprintf(b,sizeof b,"VIEW -- (NO FRESH GSV)");line(8,74,b,MUTED);
-  if(live&&f.hasAlt){snprintf(b,sizeof b,"ALT %.1f m / HDOP %.1f",f.alt,f.hasHdop?f.hdop:0.0);if(!f.hasHdop)snprintf(b,sizeof b,"ALT %.1f m / HDOP --",f.alt);}else if(f.hasHdop)snprintf(b,sizeof b,"HDOP %.1f / %s",f.hdop,live?"FIX":"NO FIX");else snprintf(b,sizeof b,"HDOP --");line(8,86,b,MUTED);
-  if(BenchGps::active){if(f.valid||BenchGps::hasLastFix){const auto& pos=f.valid?f:BenchGps::lastFix;snprintf(b,sizeof b,"LEFT %us / AGE %lus",NH::remainingSeconds(now,BenchGps::started,NH::GPS_ACQUIRE_MS),(unsigned long)(now-pos.at)/1000);}else snprintf(b,sizeof b,"LEFT %us / NMEA %lu BAD %lu",NH::remainingSeconds(now,BenchGps::started,NH::GPS_ACQUIRE_MS),(unsigned long)BenchGps::valid,(unsigned long)BenchGps::bad);}else snprintf(b,sizeof b,"%s",queued?"WAITING FOR FIELD":!strncmp(radioNotice,"BUSY",4)?radioNotice:BenchGps::status);line(8,98,b,orange);footer(BenchGps::active||queued?"ENTER STOP / ESC HOME":"ENTER START / ESC HOME",BenchGps::active||queued?"STOP TO SWITCH TAB":"LEFT / RIGHT SELECT TAB");return;
+  bool live=BenchGps::active&&f.fresh(now);snprintf(b,sizeof b,"%s | USED %u",queued?"QUEUED":live?"LIVE FIX":f.valid?"STALE":BenchGps::active?"ACQUIRING":"IDLE",f.satellites);line(8,36,b,live?green:orange);
+  if(f.valid||BenchGps::hasLastFix){const auto& pos=f.valid?f:BenchGps::lastFix;snprintf(b,sizeof b,"LAT %+.6f%s",pos.lat,live?"":" STALE");line(8,46,b,live?green:orange);snprintf(b,sizeof b,"LON %+.6f%s",pos.lon,live?"":" STALE");line(8,56,b,live?green:orange);}else{line(8,46,now-BenchGps::started>=5000&&BenchGps::active&&!BenchGps::bytes?"NO UART DATA":now-BenchGps::started>=5000&&BenchGps::active&&!BenchGps::valid?"NO VALID NMEA":"NO POSITION FIX",orange);snprintf(b,sizeof b,"NMEA %lu / BAD %lu",(unsigned long)BenchGps::valid,(unsigned long)BenchGps::bad);line(8,56,b);}
+  if(f.viewAt&&now-f.viewAt<=5000){if(f.cn0Seen&&now-f.cn0At<=5000)snprintf(b,sizeof b,"VIEW %u / CNO %u dBHz*",f.inView,f.cn0Max);else snprintf(b,sizeof b,"VIEW %u (LAST GSV)",f.inView);}else snprintf(b,sizeof b,"VIEW -- (NO FRESH GSV)");line(8,66,b,MUTED);
+  if(live&&f.hasAlt){snprintf(b,sizeof b,"ALT %.1f m / HDOP %.1f",f.alt,f.hasHdop?f.hdop:0.0);if(!f.hasHdop)snprintf(b,sizeof b,"ALT %.1f m / HDOP --",f.alt);}else if(f.hasHdop)snprintf(b,sizeof b,"HDOP %.1f / %s",f.hdop,live?"FIX":"NO FIX");else snprintf(b,sizeof b,"HDOP --");line(8,76,b,MUTED);
+  if(BenchGps::active){if(f.valid||BenchGps::hasLastFix){const auto& pos=f.valid?f:BenchGps::lastFix;snprintf(b,sizeof b,"LEFT %us / AGE %lus",NH::remainingSeconds(now,BenchGps::started,NH::GPS_ACQUIRE_MS),(unsigned long)(now-pos.at)/1000);}else snprintf(b,sizeof b,"LEFT %us / NMEA %lu BAD %lu",NH::remainingSeconds(now,BenchGps::started,NH::GPS_ACQUIRE_MS),(unsigned long)BenchGps::valid,(unsigned long)BenchGps::bad);}else snprintf(b,sizeof b,"%s",queued?"WAITING FOR FIELD":!strncmp(radioNotice,"BUSY",4)?radioNotice:BenchGps::status);line(8,86,b,orange);
+  if(waypoint.valid&&live){const double rad=0.017453292519943295;double a=f.lat*rad,z=waypoint.lat*rad,dl=(waypoint.lon-f.lon)*rad;double h=pow(sin((z-a)/2),2)+cos(a)*cos(z)*pow(sin(dl/2),2);h=h<0?0:h>1?1:h;double distance=12742000.0*asin(sqrt(h));double bearing=fmod(atan2(sin(dl)*cos(z),cos(a)*sin(z)-sin(a)*cos(z)*cos(dl))/rad+360,360);snprintf(b,sizeof b,"HOME %.0f m / %.0f deg true",distance,bearing);line(8,96,b,VIOLET);}else line(8,96,waypointNotice,AMBER);
+  footer(BenchGps::active||queued?"ENTER STOP / ESC HOME":"ENTER START / ESC HOME",BenchGps::active||queued?"S SAVE HOME / STOP SWITCH":"S SAVE HOME / LEFT-RIGHT TAB");return;
  }
  if(radioPage==NH::RadioPage::Profile){
   const char* names[]={"Preset","Frequency","Bandwidth","Spreading","Coding","Sync / preamble"};char vals[6][18];snprintf(vals[0],18,"%s",p.meshLongFast()?"US LONGFAST":"BENCH / CUSTOM");snprintf(vals[1],18,"%.3f MHz",p.khz/1000.0);snprintf(vals[2],18,"%u kHz",p.bw);snprintf(vals[3],18,"SF%u",p.sf);snprintf(vals[4],18,"4/%u",p.cr);snprintf(vals[5],18,"%02X / %u",p.sync,p.preamble());
@@ -920,17 +913,16 @@ void keyboardTick(){
  bool typing=commandOverlay||(!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp));
  for(char c:keys.word){if(escEdge)escape=true;if(keys.fn||(!typing&&!keys.shift&&!keys.ctrl)){auto a=NH::arrowFor(c);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}}
  if(deck.open&&!commandOverlay){
- if(deck.extra==6){FourCastUi::key(keys,enterEdge,escape,dx,dy,now);return;}
+ if(deck.extra==5){FourCastUi::key(keys,enterEdge,escape,dx,dy,now);return;}
  if(deck.extra==4){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
  if(deck.extra==2&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
- if(escape||keys.del){if(deck.extra==5&&(BenchGps::active||pendingField==FieldOp::Gps))fieldCancel();deck.back();return;}
- if(deck.extra==5){if(enterEdge){if(BenchGps::active||pendingField==FieldOp::Gps)fieldCancel();else loadMode("GPS START");return;}for(char c:keys.word)if(c=='s'||c=='S'){saveWaypoint();return;}}
+ if(escape||keys.del){deck.back();return;}
  return;
  }
  if(!commandOverlay&&!nav.inMode){
   if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
   if(enterEdge){if(deck.extra)deck.enter();else enterInstrument();return;}
-  for(char c:keys.word){if(c=='f'||c=='F'){deck.select(15,nav.selected);return;}if(c=='g'||c=='G'){deck.select(14,nav.selected);return;}if(c=='k'||c=='K'){deck.select(13,nav.selected);return;}if(c=='m'||c=='M'){deck.select(11,nav.selected);return;}int m=c>='1'&&c<='9'?c-'1':c=='0'?9:-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
+  for(char c:keys.word){if(c=='f'||c=='F'){deck.select(14,nav.selected);return;}if(c=='g'||c=='G'){deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}if(c=='k'||c=='K'){deck.select(13,nav.selected);return;}if(c=='m'||c=='M'){deck.select(11,nav.selected);return;}int m=c>='1'&&c<='9'?c-'1':c=='0'?9:-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
  }
  if(!commandOverlay&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){
   if(nav.mode()==NH::Mode::Dictionary){unsigned n=dictionaryCount();if(escape){nav.home();return;}if(dy&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dy)%int(n));return;}if(dx&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dx*8)%int(n));return;}const auto* e=customAt(dictionarySelected);if(keys.del&&e){dictionaryCommand("ALIAS DEL ",e->name);return;}if(enterEdge){if(e){dictionaryCommand("ALIAS SET ",e->name," ");}else{const auto& entry=NH::dictionary[dictionarySelected];scrollback.append(entry.name);scrollback.append(entry.detail);keyboard.reset();commandOverlay=true;dictionaryEdit=true;terminalValid=false;}return;}for(char c:keys.word){if(c=='+'||c=='n'||c=='N'){dictionaryCommand("ALIAS SET ");return;}if((c=='e'||c=='E')&&e){char tail[72];snprintf(tail,sizeof tail," %s",e->target);dictionaryCommand("ALIAS SET ",e->name,tail);return;}}return;}
@@ -967,11 +959,12 @@ void keyboardTick(){
    if(systemPage<2)for(char c:keys.word){if(c=='r'||c=='R'){PowerStats::reset();return;}}
   }
 
-  for(char c:keys.word){if(nav.mode()==NH::Mode::Nfc&&(c=='s'||c=='S'))return;if(c=='c'||c=='C'||c=='s'||c=='S'||c=='v'||c=='V'){commandOverlay=true;compatMode=1;choosingMode=false;char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);scrollback.append(r.text);return;}}
+  for(char c:keys.word){if(nav.mode()==NH::Mode::Nfc&&(c=='s'||c=='S'))return;if(nav.mode()==NH::Mode::Radio&&radioPage==NH::RadioPage::Position&&(c=='s'||c=='S'))return;if(c=='c'||c=='C'||c=='s'||c=='S'||c=='v'||c=='V'){commandOverlay=true;compatMode=1;choosingMode=false;char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);scrollback.append(r.text);return;}}
   if(nav.mode()==NH::Mode::Radio){
-   if(dx){if(!BenchRadio::active()&&!BenchGps::active&&!radioQueued()){radioPage=NH::radioPageMove(radioPage,dx);if(radioPage==NH::RadioPage::Position)radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;}return;}
+   if(dx){if(!BenchRadio::active()&&!BenchGps::active&&!radioQueued()){radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;}return;}
    if(dy&&radioPage==NH::RadioPage::Profile){radioProfileRow=uint8_t((int(radioProfileRow)+dy+6)%6);return;}
    if(radioPage==NH::RadioPage::Test){for(char c:keys.word)if(c=='t'||c=='T'){if(BenchRadio::txGuard.available(now)&&!fieldBusy()){compatMode=24;choosingMode=false;keyboard.load("LORA TEXT ");commandOverlay=true;dictionaryEdit=true;terminalValid=false;}return;}}
+   if(radioPage==NH::RadioPage::Position){for(char c:keys.word)if(c=='s'||c=='S'){saveWaypoint();return;}}
    if(!enterEdge)return;
    if(radioPage==NH::RadioPage::Receive||radioPage==NH::RadioPage::Position){if(radioQueued()||BenchRadio::active()||BenchGps::active){fieldCancel();radioNotice[0]=0;}else radioAction(radioPage==NH::RadioPage::Position?"GPS START":"LORA RX");return;}
    if(radioPage==NH::RadioPage::Profile){if(fieldBusy()||BenchRadio::fault)return;auto p=BenchRadio::profile;switch(radioProfileRow){case 0:radioAction(p.meshLongFast()?"LORA CONFIG 915000 125 9 7 12":"LORA CONFIG 906875 250 11 5 2B");return;case 1:p.khz=p.khz<902000||p.khz>=923000?902000:((p.khz/1000)+1)*1000;break;case 2:p.bw=p.bw==125?250:p.bw==250?500:125;break;case 3:p.sf=p.sf>=12?7:p.sf+1;break;case 4:p.cr=p.cr>=8?5:p.cr+1;break;default:p.sync=p.sync==0x12?0x34:p.sync==0x34?0x2B:0x12;break;}char cmd[48];snprintf(cmd,sizeof cmd,"LORA CONFIG %u %u %u %u %02X",p.khz,p.bw,p.sf,p.cr,p.sync);radioAction(cmd);return;}
@@ -1009,7 +1002,7 @@ void keyboardTick(){
   // MENU command) so displayTick() actually shows the card just jumped to, instead of still
   // prioritizing the overlay the shortcut was typed from.
   if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
-  if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(14,nav.selected);deck.enter();return;}
+  if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
   if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(13,nav.selected);deck.enter();return;}
   if(!strcmp(normalized,"ARCHIVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;return;}
   if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;if(fieldBusy()||!PowerStats::monitor.allow())archive.last=NH::ArchiveState::Busy;else archive.save(evidence);return;}
@@ -1120,12 +1113,12 @@ void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
  Console::localC5Tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
  Console::serialTick();uint32_t now=millis();
- if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now,Console::deck.open&&Console::deck.extra==6&&!Console::commandOverlay&&Console::nav.state(now)==NH::Screen::Status);Console::healthTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
+ if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now,Console::deck.open&&Console::deck.extra==5&&!Console::commandOverlay&&Console::nav.state(now)==NH::Screen::Status);Console::healthTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
  static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
  if(Console::nav.bootDone&&Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status&&!Console::fieldBusy()&&!Survey::running)PowerStats::readings(now);
  if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase&&!Console::healthPush.phase)PowerStats::transmit(Console::settings.logMode,now);
  static const char* prev=nullptr;static const char* netPrev=nullptr;static uint32_t prevStart=0;static const char* prevHealth=nullptr;if(C5::status!=prev||Net::status!=netPrev||prevStart!=C5::started||prevHealth!=C5::health()){prev=C5::status;netPrev=Net::status;prevStart=C5::started;prevHealth=C5::health();dirty=true;}
  static uint32_t lastSystemRefresh=0;
  if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::System||Console::nav.mode()==NH::Mode::Radio||Console::nav.mode()==NH::Mode::Web)&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||Web::active())){lastSystemRefresh=now;dirty=true;}
- Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==2&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=6&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||C5::phase)){lastDeckDraw=now;dirty=true;}}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
+ Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==2&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=5&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||C5::phase)){lastDeckDraw=now;dirty=true;}}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
 }
