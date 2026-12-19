@@ -231,7 +231,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  snprintf(lastCommand,sizeof lastCommand,"%s",label);++commands;dirty=true;
  if(is("HELP")&&scoped&&compatMode==13)out.add("BLUETOOTH / existing bench subset\nSCAN passive discovery / STATUS / STOP\nM modes / D BLE dictionary / LOCAL STATUS\n");
  else if(is("HELP")&&scoped&&compatMode==24)out.add("LORA / existing bench subset\nINIT / RX / STATUS / STOP\nD LORA dictionary / M modes\nNo automatic TX; physical guard retained.\n");
- else if(is("HELP")&&scoped&&compatMode==26)out.add("ESP32-C5 BRIDGE / framed terminal\nP PING / V VERSION / S STATUS / I INFO\nLS: local mode list / COMMANDS: remote inventory\nC CONNECT S3 / LOCAL STATUS\nNETINFO MEMORY UPTIME CHANNEL TIME CAPS\nHOST / WIFI HELP / WIFI SCAN24 / WIFI SCAN5\nM modes / D C5 dictionary / WC cancel\nArrows scroll; Fn up/down history; ESC twice home\n4CAST [ZIP] / 4C [ZIP]\nRemote commands limited to supported diagnostics.\n");
+ else if(is("HELP")&&scoped&&compatMode==26)out.add("ESP32-C5 BRIDGE / framed terminal\nP PING / V VERSION / S STATUS / I INFO\nLS: local mode list / COMMANDS: remote inventory\nC CONNECT S3 / LOCAL STATUS\nNETINFO MEMORY UPTIME CHANNEL TIME CAPS\nHOST / WIFI HELP / WIFI SCAN24 / WIFI SCAN5\nM modes / D C5 dictionary / WC cancel\nArrows scroll; Fn up/down history; ESC twice home\nFn+C: live health/peer dashboard (ESC or Fn+C back)\n4CAST [ZIP] / 4C [ZIP]\nRemote commands limited to supported diagnostics.\n");
  else if(is("HELP"))out.add("NIGHT HERON / SHARED COMMANDS\nM MODE / M 26 / MS MODE STATUS / EXIT\nC CONNECT  S STATUS  V VERSION\nP PING  H HELP  D DICT  A ALIASES\nD 2 = next dictionary page\nD NFC / D NFC 2 = search pages\nWP WEXP PING / WS STATUS / WV VERSION\nWR RESULT / WC CANCEL\nFn+T: console in every module\nArrows scroll/cursor; Fn up/down history\n4CAST [ZIP] / 4C [ZIP] via C5\nPhysical instrument guards unchanged.\n");
  else if(is("DICT")||!strncmp(cmd,"DICT ",5)||is("ALIASES")){
   char term[MAX_CMD+1]{};unsigned page=1,total=0;bool aliases=is("ALIASES");
@@ -877,7 +877,7 @@ void enterInstrument(){
  if(nav.mode()==NH::Mode::Dictionary){dictionaryOffset=dictionarySelected=0;dictionaryEdit=false;commandOverlay=false;}
  if(nav.mode()==NH::Mode::System){systemPage=0;if(!fieldBusy()&&!Survey::running)PowerStats::readings(millis());}
  if(nav.mode()==NH::Mode::Standalone){compatMode=1;choosingMode=false;}
- if(nav.mode()==NH::Mode::Wexp){compatMode=26;choosingMode=false;wexpStatus=false;scrollback.append("ESP32-C5 BRIDGE\nH help / D dictionary");}
+ if(nav.mode()==NH::Mode::Wexp){compatMode=26;choosingMode=false;wexpStatus=false;scrollback.append("ESP32-C5 BRIDGE\nH help / D dictionary / Fn+C status");}
  modeRefresh(false);dirty=true;
 }
 void settingsScreen(){auto& d=M5Cardputer.Display;d.setBrightness(NH::powerBrightness(settingsDraft.active(),ecoMode));d.fillScreen(BG);plateHeader("09 / SETTINGS","EDIT");
@@ -892,7 +892,7 @@ void keyboardTick(){
  uint64_t added=current&~previous;previous=current;if(!added)return;
  const uint32_t now=millis();dirty=true;
  if(!nav.acceptKey(now))return;
- if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;}else commandOverlay=!commandOverlay;return;}}
+ if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;}else commandOverlay=!commandOverlay;return;}}
  // Stage 3: CENTINEL's live health/peer view, now reached from inside WEXP instead of its own
  // carousel card. Fn+C toggles it as a full-screen overlay; scoped to WEXP so it can't collide
  // with Fn+T's terminal-overlay toggle used from every other mode.
@@ -981,8 +981,11 @@ void keyboardTick(){
  if(!escape)escPending=false;
  // CENTINEL overlay (Fn+C, Stage 3): swallow every key here so nothing leaks into the typed
  // draft underneath while it's shown; ESC closes it back to the terminal instead of the usual
- // double-ESC-to-exit-mode behavior below.
- if(wexpStatus){if(escape){wexpStatus=false;terminalValid=false;dirty=true;}return;}
+ // double-ESC-to-exit-mode behavior below. Stage 3 corrective (ARGUS review of #38): explicitly
+ // scoped to Wexp, not just gated on the flag -- Fn+T above can leave Wexp while the overlay is
+ // still open (now also cleared there), but scoping the guard itself means a missed clear on some
+ // future exit path can never again swallow input in Standalone or anywhere else.
+ if(wexpStatus&&nav.mode()==NH::Mode::Wexp){if(escape){wexpStatus=false;terminalValid=false;dirty=true;}return;}
  if(escape&&dictionaryEdit){keyboard.reset();commandOverlay=false;dictionaryEdit=false;terminalValid=false;return;}
  if(escape){if(keys.fn||(escPending&&now-escAt<=500)){choosingMode=false;keyboard.reset();commandOverlay=false;nav.home();terminalValid=false;escPending=false;}else{keyboard.reset();choosingMode=false;escPending=true;escAt=now;}return;}
  // With the fix above, dy can only be nonzero here via Fn (a bare period/semicolon now falls
