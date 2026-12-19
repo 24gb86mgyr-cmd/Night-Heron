@@ -4,7 +4,7 @@ namespace NH {
 enum class Mode : uint8_t { Standalone, Wexp, Nfc, Radio, Ble, Diagnostics, Power, Bus, Network, Web, Settings, Dictionary, Count };
 struct ModeCard { const char* title; const char* detail; const char* availability; };
 constexpr ModeCard cards[] = {
- {"STANDALONE", "Local command terminal", "LOCAL / READY"},
+ {"TERMINAL", "Local command terminal", "LOCAL / READY"},
  {"WIRELESS EXPANDER", "C5 network utilities", "DIRECT / READ ONLY"},
  {"NFC", "NFC-A test instruments", "LOCAL / GROVE"},
  {"LORA / GNSS", "Radio and positioning", "LORA / GNSS"},

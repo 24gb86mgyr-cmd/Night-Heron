@@ -7,6 +7,8 @@ constexpr uint8_t powerBrightness(uint8_t requested,bool eco){
  return eco&&requested>76?76:requested;
 }
 constexpr uint32_t powerSampleMs(bool eco,bool active){return eco&&!active?2000u:500u;}
+// UI-only cadence; do not slow instrument ticks or power safety sampling.
+constexpr uint32_t panelRefreshMs(bool active){return active?1000u:5000u;}
 struct ChargeGate {
  enum class State : uint8_t { Off, Entering, Quiet, Failed };
  State state=State::Off;

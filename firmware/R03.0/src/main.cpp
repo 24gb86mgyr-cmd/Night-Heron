@@ -38,6 +38,7 @@ static bool ecoMode=false;
 #include "NetworkSurvey.h"
 #include "BenchBle.h"
 #include "BenchRadio.h"
+#include "Archive.h"
 #include "MeshCoreInstrument.h"
 #include <SD.h>
 #include "NfcArchive.h"
@@ -113,7 +114,8 @@ static NH::FieldPolicy field;
 static FieldOp& pendingField=field.pending;
 static bool& restoreWifi=field.restoreWifi;
 static bool& fieldHeld=field.held;
-static bool fieldActive(){return Nfc::busy()||BenchBle::running||BenchRadio::active()||BenchGps::active||NHMesh::active();}
+static NH::ArchiveStore archive;
+static bool fieldActive(){return Nfc::busy()||BenchBle::running||BenchRadio::active()||BenchGps::active||NHMesh::active()||archive.busy;}
 static bool fieldBusy(){return field.busy(fieldActive());}
 static bool competingNfc(){return fieldBusy()||Survey::running||Net::input||Net::joining||Net::pending||Web::active();}
 static bool fieldReady(Reply& out){if(competingNfc()||Survey::running||!PowerStats::monitor.allow()||ESP.getFreeHeap()<24000){out.add("BUSY / power or heap guard; finish field or network session\n");return false;}return true;}
@@ -218,7 +220,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  if(is("LORA STOP")&&NHMesh::active()){out.add("ERR MeshCore owns radio; exit module or FIELD CANCEL\n");return;}
  // Do not show arbitrary input (e.g. accidentally pasted credentials) on the LCD.
  const char* label="COMMAND";
- const char* known[]={"HELP","PING","VERSION","INFO","SYSTEM","MEMORY","UPTIME","POWER","NETINFO","CAPS","BUS INFO","C5 INFO","NFC INFO","NFC SCAN","NFC STATUS","NFC NDEF","NFC CANCEL","DISPLAY STATUS","WEB STATUS","MARKET STATUS","TAPE","CONNECT","STATUS","DICT","ALIASES","CLEAR","ZT","ZT STATUS","ZT HELP"};
+ const char* known[]={"HELP","PING","VERSION","INFO","SYSTEM","MEMORY","UPTIME","POWER","NETINFO","CAPS","BUS INFO","C5 INFO","NFC INFO","NFC SCAN","NFC STATUS","NFC NDEF","NFC CANCEL","DISPLAY STATUS","WEB STATUS","MARKET STATUS","TAPE","CONNECT","STATUS","DICT","ALIASES","CLEAR","ZT","ZT STATUS","ZT HELP","ARCHIVE STATUS","ARCHIVE SAVE","ARCHIVE STORAGE"};
  for(const auto* k:known)if(is(k)){label=k;break;}
  if(NH::weatherRequest(cmd))label="4CAST";else if(!strncmp(cmd,"HEX ",4))label="HEX";else if(!strncmp(cmd,"DEC ",4))label="DEC";
  snprintf(lastCommand,sizeof lastCommand,"%s",label);++commands;dirty=true;
@@ -256,6 +258,15 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("LAB EVIDENCE STATUS")){out.add("EDGE_EVIDENCE=1 LIVE_COUNT=%u LIVE_DROPPED=%lu\n",evidence.count,(unsigned long)evidence.dropped);evidenceMeta(out);}
  else if(is("LAB EVIDENCE SNAPSHOT")){evidence.capture();evidenceMeta(out);}
  else if(!strncmp(cmd,"LAB EVIDENCE PAGE ",18)){unsigned page=0;if(!NH::evidencePage(cmd+18,page))out.add("ERR evidence page 1-8\n");else evidencePageReply(out,page);}
+ else if(is("ARCHIVE STATUS"))out.add("STATE=%s LAST_VERIFIED=%s ERROR=%s\n",NH::archiveStateName(archive.last),archive.lastPath[0]?archive.lastPath:"-",archive.lastError[0]?archive.lastError:"-");
+ else if(is("ARCHIVE SAVE")){
+  if(fieldBusy()||!PowerStats::monitor.allow()){archive.last=NH::ArchiveState::Busy;out.add("ERR archive busy; another instrument owns the shared bus\n");}
+  else{archive.save(evidence);out.add("STATE=%s LAST_VERIFIED=%s ERROR=%s\n",NH::archiveStateName(archive.last),archive.lastPath[0]?archive.lastPath:"-",archive.lastError[0]?archive.lastError:"-");}
+ }
+ else if(is("ARCHIVE STORAGE")){
+  if(fieldBusy()||!PowerStats::monitor.allow())out.add("ERR archive busy; another instrument owns the shared bus\n");
+  else{uint64_t total=0,used=0;if(archive.storage(total,used))out.add("TOTAL=%llu USED=%llu FREE=%llu\n",(unsigned long long)total,(unsigned long long)used,(unsigned long long)(total-used));else out.add("ERR SD MOUNT FAILED\n");}
+ }
  else if(is("LAB STATUS")){const auto state=nav.state(millis());out.add("CONTRACT=%s\nVIEW=%s\nMODULE=%s\nFIELD_BUSY=%u\nSURVEY_RUNNING=%u\n",NHLab::ID,state==NH::Screen::Boot?"BOOT":state==NH::Screen::Idle?"IDLE":commandOverlay?"TERMINAL":nav.inMode?"INSTRUMENT":"CAROUSEL",NHLab::modules[nav.selected].id,unsigned(fieldBusy()),unsigned(Survey::running));if(deck.extra)out.add("LOCAL_CARD=%s\nLOCAL_VIEW=%s\n",NH::extraNames[deck.extra-1],deck.open?"OPEN":"SELECTED");}
  else if(is("SURVEY STATUS"))surveySnapshot(out);
  else if(is("SURVEY START")){if(startSharedSurvey(millis()))out.add("SURVEY STARTED\n");else out.add("ERR survey not started / power, link or busy guard\n");surveySnapshot(out);}
@@ -283,9 +294,9 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("WEB STATUS"))out.add("Local web: %s; LAN or isolated AP, physical controls only\n",Web::active()?"ON":"OFF");
  else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: 18-card local carousel, 12 shared modules, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics + NH-MESH v1 (Zigbee/Thread via v8 mesh C5 images; ZT HELP)\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, MeshCore local chat, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
  else if(is("BUS INFO"))out.add("Grove I2C SDA=2 SCL=1 100kHz NFC=0x50; explicit NFC sessions\n");
- else if(is("C5 INFO"))out.add("C5 endpoint: 10.0.0.92:2323\nWi-Fi: %s\nHeartbeat: %s\nLast verified RTT: %lu ms; failures: %u\nLast: %s / %s\nCommands: C5 PING, STATUS, MEMORY, VERSION, NETINFO, UPTIME, CHANNEL, CAPS, TIME, BRIDGE STATUS, C5 REMOTE INFO, C5 COMMANDS\nC5 RESULT | C5 CANCEL\n",Net::status,C5::health(),(unsigned long)C5::heartbeatMs,C5::beatFailures,C5::last,C5::status);
+ else if(is("C5 INFO"))out.add("C5 endpoint: 10.0.0.92:2323\nWi-Fi: %s\nHeartbeat: %s\nLast verified RTT: %lu ms; failures: %u\nLast: %s / %s\nWhy: %s | Beat: %s\nCommands: C5 PING, STATUS, MEMORY, VERSION, NETINFO, UPTIME, CHANNEL, CAPS, TIME, BRIDGE STATUS, C5 REMOTE INFO, C5 COMMANDS\nC5 RESULT | C5 CANCEL\n",Net::status,C5::health(),(unsigned long)C5::heartbeatMs,C5::beatFailures,C5::last,C5::status,C5::why[0]?C5::why:"-",C5::beatWhy[0]?C5::beatWhy:"-");
  else if(is("C5 PEER")){uint32_t now=millis();out.add("PEER=%s\nVERSION=%s\nAGE_MS=",C5::peer.state(now),C5::peer.seen?C5::peer.version:"N/A");if(C5::peer.seen)out.add("%lu\n",(unsigned long)(now-C5::peer.observedAt));else out.add("N/A\n");out.add("HEARTBEAT=%s\nIdentity is a framed observation, not authentication.\n",C5::health());}
- else if(is("C5 RESULT")||is("C5 RESULT 1")||is("C5 RESULT 2")||is("C5 RESULT 3")){unsigned page=is("C5 RESULT 2")?1:is("C5 RESULT 3")?2:0;out.add("%s: %s (%lu ms)\n",C5::last,C5::status,(unsigned long)C5::elapsed);if(C5::frame.done){unsigned offset=page*1400;out.add("Page %u/3; %u retained bytes%s\n",page+1,C5::frame.used,C5::frame.truncated?" / TRUNCATED":"");if(offset<C5::frame.used){unsigned limit=offset+1400;if(limit>C5::frame.used)limit=C5::frame.used;out.add("| ");for(unsigned i=offset;i<limit;++i){char c=C5::frame.text[i];out.add("%c",c);if(c=='\n'&&i+4<limit&&!strncmp(C5::frame.text+i+1,"NH> ",4))out.add("| ");}out.add("\n");}}}
+ else if(is("C5 RESULT")||is("C5 RESULT 1")||is("C5 RESULT 2")||is("C5 RESULT 3")){unsigned page=is("C5 RESULT 2")?1:is("C5 RESULT 3")?2:0;out.add("%s: %s (%lu ms)\n",C5::last,C5::status,(unsigned long)C5::elapsed);if(C5::why[0])out.add("WHY: %s\n",C5::why);if(C5::frame.stray[0]&&!C5::frame.done)out.add("STRAY: %s\n",C5::frame.stray);if(C5::frame.done){unsigned offset=page*1400;out.add("Page %u/3; %u retained bytes%s\n",page+1,C5::frame.used,C5::frame.truncated?" / TRUNCATED":"");if(offset<C5::frame.used){unsigned limit=offset+1400;if(limit>C5::frame.used)limit=C5::frame.used;out.add("| ");for(unsigned i=offset;i<limit;++i){char c=C5::frame.text[i];out.add("%c",c);if(c=='\n'&&i+4<limit&&!strncmp(C5::frame.text+i+1,"NH> ",4))out.add("| ");}out.add("\n");}}}
  else if(is("C5 CANCEL")){if(Survey::running){Survey::stop();out.add("%s\n",Survey::message);}else{C5::cancel();out.add("%s\n",C5::status);}}
  else if(NH::weatherRequest(cmd)){out.add("4CAST: physical F card; configure HOST, ZIP and UNITS.\nCached forecast: %s\n",wx.view.valid?"AVAILABLE ON CARD":"NOT LOADED");}
  else if(!strncmp(cmd,"C5 ",3)&&NH::weatherRequest(cmd+3)){
@@ -641,7 +652,8 @@ static void draw(){
 
 void localDeckScreen(){
  auto& d=M5Cardputer.Display;d.setBrightness(activeBrightness());d.fillScreen(BG);
- char b[64];const uint32_t now=millis();plateHeader(NH::extraNames[deck.extra-1],"LOCAL");
+ char b[64];const uint32_t now=millis();
+ plateHeader(NH::extraNames[deck.extra-1],deck.extra==2?NH::archiveStateName(archive.last):"LOCAL",deck.extra==2&&archive.last==NH::ArchiveState::Error);
  if(deck.extra==7){FourCastUi::draw();return;}
  if(deck.extra==5){meshCoreScreen();return;}
  if(deck.extra==3){MeshUi::draw();return;}
@@ -657,7 +669,11 @@ void localDeckScreen(){
  case 2:
   snprintf(b,sizeof b,"LIVE %u / %u  DROPPED %lu",evidence.count,NH::EvidenceJournal::CAP,(unsigned long)evidence.dropped);line(8,22,b,SIGNAL);
   if(evidence.count){const auto& e=evidence.at(evidence.count-1);snprintf(b,sizeof b,"HEAP %lu K / ADC %u mV",(unsigned long)e.heap/1024,unsigned(e.adc));line(8,39,b,IVORY);snprintf(b,sizeof b,"FLAGS %04X / FAULTS %lu",unsigned(e.flags),(unsigned long)e.faults);line(8,55,b,IVORY);}
-  segmentMeter(8,33,224,3,16,int(evidence.count*100/NH::EvidenceJournal::CAP),SIGNAL);snprintf(b,sizeof b,"SNAP %lu / %u rows",(unsigned long)evidence.generation,evidence.frozenCount);line(8,72,b,VIOLET);line(8,91,"RAM only / reboot clears",MUTED);break;
+  segmentMeter(8,33,224,3,16,int(evidence.count*100/NH::EvidenceJournal::CAP),SIGNAL);snprintf(b,sizeof b,"SNAP %lu / %u rows",(unsigned long)evidence.generation,evidence.frozenCount);line(8,72,b,VIOLET);
+  if(archive.last==NH::ArchiveState::Verified){snprintf(b,sizeof b,"SAVED %s",archive.lastPath);line(8,91,b,SIGNAL);}
+  else if(archive.last==NH::ArchiveState::Error){snprintf(b,sizeof b,"ERROR %s",archive.lastError);line(8,91,b,RED);}
+  else line(8,91,"RAM ONLY / ENTER TO SAVE",MUTED);
+  break;
  case 6:{
   const auto& f=BenchGps::fix;bool live=BenchGps::active&&f.fresh(now);
   line(8,22,live?"LIVE FIX":BenchGps::active?"ACQUIRING":"IDLE / LAST FIX",live?SIGNAL:AMBER);
@@ -669,7 +685,7 @@ void localDeckScreen(){
   line(8,22,"NEXUS / ORANGE PI",VIOLET,2);line(8,45,"Linux service host: planned",AMBER);line(8,60,"FABRIC / OBSERVER / CHRONICLE",IVORY);line(8,75,"No host discovery or OTA",MUTED);line(8,90,"USB recovery remains separate",MUTED);break;
  default:break;
  }
- footer(deck.extra==2?"ENTER FREEZE / ESC BACK":"ESC BACK","LOCAL VIEW / CLI4 UNCHANGED");
+ footer(deck.extra==2?"ENTER SAVE SNAPSHOT / ESC BACK":"ESC BACK","LOCAL VIEW / CLI4 UNCHANGED");
 }
 void metricCard(int x,int y,int w,const char* label,const char* value,uint16_t color=SIGNAL){auto& d=M5Cardputer.Display;d.fillRoundRect(x,y,w,27,3,PAPER);d.drawRoundRect(x,y,w,27,3,RULE);char a[40],b[40];int cap=(w-8)/6;if(cap>39)cap=39;snprintf(a,sizeof a,"%.*s",cap,label);snprintf(b,sizeof b,"%.*s",cap,value);ink(x+4,y+3,a,MUTED,PAPER);ink(x+4,y+15,b,color,PAPER);}
 void powerScreen(){char b[48];auto& d=M5Cardputer.Display;d.fillScreen(BG);plateHeader("07 / POWER",ecoMode?"ECO":"NORMAL");
@@ -875,13 +891,31 @@ void keyboardTick(){
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;}else commandOverlay=!commandOverlay;return;}}
  // M5Cardputer 1.1.1 exposes Fn plus ordinary key characters, not arrow flags.
  int dx=0,dy=0;bool escape=false;
- for(char c:keys.word){if(escEdge)escape=true;if((!keys.shift&&!keys.ctrl)||keys.fn){auto a=NH::arrowFor(c);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}}
+ // Cardputer ADV prints arrows on ',' '.' ';' '/' (see Navigation.h::arrowFor). That overload
+ // only makes sense outside free-text entry: while a command is being typed (Standalone/Wexp
+ // terminal, or any commandOverlay editor such as a dictionary alias), those keys must type
+ // their literal character instead, or a dotted address (e.g. "C5 PING 10.0.0.92") can never
+ // be entered. Fn still forces arrow behavior everywhere, so Fn+period/semicolon keeps working
+ // as command-history navigation inside the terminal -- see the dy branch below. 4CAST, MeshCore
+ // and the mode carousel are untouched: none of them can have `typing` true (4CAST and MeshCore
+ // run only with deck.open, which forces typing=false unless commandOverlay is also set, and the
+ // carousel/mode screens require nav.mode() outside Standalone/Wexp).
+ bool typing=commandOverlay||(!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp));
+ for(char c:keys.word){if(escEdge)escape=true;if(keys.fn||(!typing&&!keys.shift&&!keys.ctrl)){auto a=NH::arrowFor(c);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}}
  if(deck.open&&!commandOverlay){
  if(deck.extra==7){FourCastUi::key(keys,enterEdge,escape,dx,dy,now);return;}
  if(deck.extra==5){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
  if(deck.extra==3&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
  if(escape||keys.del){if(deck.extra==6&&(BenchGps::active||pendingField==FieldOp::Gps))fieldCancel();deck.back();return;}
- if(deck.extra==2&&enterEdge){evidence.capture();return;}
+ if(deck.extra==2&&enterEdge){
+  // Spec: don't stop an active instrument to save, and never claim success
+  // while the shared SPI bus or the power guard says no. fieldBusy() folds in
+  // archive.busy (via fieldActive()) plus anything merely queued/held, so a
+  // LoRa RX that's been accepted but hasn't started driving the radio yet
+  // still blocks Archive from touching the shared SPI bus underneath it.
+  if(fieldBusy()||!PowerStats::monitor.allow()){archive.last=NH::ArchiveState::Busy;return;}
+  archive.save(evidence);return;
+ }
  if(deck.extra==6){if(enterEdge){if(BenchGps::active||pendingField==FieldOp::Gps)fieldCancel();else loadMode("GPS START");return;}for(char c:keys.word)if(c=='s'||c=='S'){saveWaypoint();return;}}
  return;
  }
@@ -942,13 +976,37 @@ void keyboardTick(){
  if(!escape)escPending=false;
  if(escape&&dictionaryEdit){keyboard.reset();commandOverlay=false;dictionaryEdit=false;terminalValid=false;return;}
  if(escape){if(keys.fn||(escPending&&now-escAt<=500)){choosingMode=false;keyboard.reset();commandOverlay=false;nav.home();terminalValid=false;escPending=false;}else{keyboard.reset();choosingMode=false;escPending=true;escAt=now;}return;}
- if(dy){if(keys.fn){if(dy<0)keyboard.previous();else keyboard.next();}else{if(dy<0)scrollback.older();else scrollback.newer();}return;}if(dx<0){keyboard.left();return;}if(dx>0){keyboard.right();return;}
+ // With the fix above, dy can only be nonzero here via Fn (a bare period/semicolon now falls
+ // through to keyboard.add() below instead of reaching this block). Fn alone keeps its existing
+ // meaning, command history; Fn+Shift recovers the scrollback scroll that a bare keypress used
+ // to give, since Fn was already the only modifier arrowFor looked at before this patch -- Shift
+ // was never distinguished here previously, so this doesn't take anything away.
+ if(dy){if(keys.fn){if(keys.shift){if(dy<0)scrollback.older();else scrollback.newer();}else{if(dy<0)keyboard.previous();else keyboard.next();}}else{if(dy<0)scrollback.older();else scrollback.newer();}return;}if(dx<0){keyboard.left();return;}if(dx>0){keyboard.right();return;}
  if(keys.del){keyboard.del();return;}
  if(enterEdge){
   if(!keyboard.n)return;
   char cmd[MAX_CMD+1];snprintf(cmd,sizeof cmd,"%s",keyboard.draft);char normalized[MAX_CMD+1];snprintf(normalized,sizeof normalized,"%s",cmd);for(char* p=normalized;*p;++p)*p=toupper((unsigned char)*p);
   if(!strcmp(normalized,"MENU")){choosingMode=false;keyboard.reset();if(commandOverlay){commandOverlay=false;dictionaryEdit=false;}else nav.home();return;}
   if(!strcmp(normalized,"CLS")||!strcmp(normalized,"CLEAR")){scrollback.clear();keyboard.clear();localError=false;scrollback.append("Screen cleared. H for help.");return;}
+  // Local-interactive-only navigation shortcuts (PHOSPHOR-Spec section B). These move the
+  // deck/carousel directly and are never routed through dispatch(), so USB automation and
+  // scripted M/MODE numbers are untouched -- only a human typing in the on-device Terminal
+  // reaches this block. Each also drops commandOverlay/dictionaryEdit (same as the existing
+  // MENU command) so displayTick() actually shows the card just jumped to, instead of still
+  // prioritizing the overlay the shortcut was typed from.
+  if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
+  if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(17,nav.selected);deck.enter();return;}
+  if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(16,nav.selected);deck.enter();return;}
+  if(!strcmp(normalized,"ARCHIVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(13,nav.selected);deck.enter();return;}
+  if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(13,nav.selected);deck.enter();if(fieldBusy()||!PowerStats::monitor.allow())archive.last=NH::ArchiveState::Busy;else archive.save(evidence);return;}
+  // WIFI/BLE/LORA: local-only shorthand for MODE 14/13/24, same no-op-radio semantics as
+  // typing the number. Rewritten here (not in CommandDictionary::expand(), which dispatch()
+  // also uses for USB) so these stay unreachable from scripted/USB automation -- finding #4
+  // from the independent V5 review (ARGUS/JANUS): the shared-dictionary version expanded for
+  // USB dispatch too, contrary to the local-only intent of these shortcuts.
+  if(!strcmp(normalized,"WIFI")){snprintf(cmd,sizeof cmd,"MODE 14");snprintf(normalized,sizeof normalized,"MODE 14");}
+  else if(!strcmp(normalized,"BLE")){snprintf(cmd,sizeof cmd,"MODE 13");snprintf(normalized,sizeof normalized,"MODE 13");}
+  else if(!strcmp(normalized,"LORA")){snprintf(cmd,sizeof cmd,"MODE 24");snprintf(normalized,sizeof normalized,"MODE 24");}
   {char probe[MAX_CMD+1]{};if(healthCommand(cmd)||(NH::normalize(cmd,probe,sizeof probe)&&NH::expand(probe,sizeof probe)&&userAliases.resolve(probe,sizeof probe)&&(healthCommand(probe)||!strncmp(probe,"ZT KEY SET",10)))){memset(keyboard.draft,0,sizeof keyboard.draft);memset(keyboard.saved,0,sizeof keyboard.saved);keyboard.reset();memset(cmd,0,sizeof cmd);memset(normalized,0,sizeof normalized);memset(probe,0,sizeof probe);scrollback.offset=0;scrollback.append("> SECRET COMMAND [withheld]",true);scrollback.append("ERR provisioning is USB only; nothing stored");localError=true;return;}memset(probe,0,sizeof probe);}
   char echo[MAX_CMD+24];snprintf(echo,sizeof echo,"%s> %s",promptName(),cmd);scrollback.offset=0;scrollback.append(echo,true);keyboard.remember();auto& result=panelReply;result.len=0;result.text[0]=0;dispatch(cmd,result);if(!strncmp(result.text,"C5 request started",18)){localC5Pending=true;localC5Started=C5::started;scrollback.append("C5 request sent / waiting for frame...");}else scrollback.append(result.text);if(choosingMode||!strncmp(result.text,"DICT ",5)){size_t rows=0;for(const char* q=result.text;*q;){size_t len=strcspn(q,"\n");rows+=(len?((len+NH::LargeScrollback::COLS-1)/NH::LargeScrollback::COLS):1);q+=len;if(*q)++q;}scrollback.offset=rows>NH::LargeScrollback::VIEW?rows-NH::LargeScrollback::VIEW:0;if(scrollback.offset>scrollback.maxOffset())scrollback.offset=scrollback.maxOffset();}localError=!strncmp(result.text,"ERR",3)||!strncmp(result.text,"Unknown",7);return;
  }
@@ -992,7 +1050,7 @@ void localC5Tick(){
  if(!localC5Pending)return;
  if(C5::started!=localC5Started){localC5Pending=false;scrollback.append("C5 result superseded; use WR for latest.");dirty=true;return;}
  if(C5::phase&&!C5::automatic)return;
- localC5Pending=false;char summary[180];snprintf(summary,sizeof summary,"%s: %s (%lu ms)",C5::last,C5::status,(unsigned long)C5::elapsed);scrollback.append(summary);if(C5::frame.done){scrollback.append(C5::frame.text);if(C5::frame.truncated)scrollback.append("C5 response truncated");}dirty=true;
+ localC5Pending=false;char summary[180];snprintf(summary,sizeof summary,"%s: %s (%lu ms)",C5::last,C5::status,(unsigned long)C5::elapsed);scrollback.append(summary);if(C5::why[0])scrollback.append(C5::why);if(C5::frame.done){scrollback.append(C5::frame.text);if(C5::frame.truncated)scrollback.append("C5 response truncated");}dirty=true;
 }
 // 25% larger native bitmap glyphs on an explicit eight-pixel cell grid.
 // Scrollback wraps at 29 columns; no truncation from increasing the font.
@@ -1034,7 +1092,7 @@ void displayTick(uint32_t now){
 }
 }
 void setup(){
- Serial.begin(115200);auto cfg=M5.config();M5Cardputer.begin(cfg,true);auto& d=M5Cardputer.Display;d.setRotation(0);if(d.width()!=240||d.height()!=135)d.setRotation(2);
+ Serial.begin(115200);auto cfg=M5.config();cfg.internal_mic=false;cfg.internal_spk=false;M5Cardputer.begin(cfg,true);auto& d=M5Cardputer.Display;d.setRotation(0);if(d.width()!=240||d.height()!=135)d.setRotation(2);
  Console::displayOK=d.width()==240&&d.height()==135;
  // Physical opt-in after any reboot: brownouts may appear as a subsequent software reset.
  Console::nfcGuard.begin(true);
@@ -1054,6 +1112,6 @@ void loop(){
  if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::Power&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase&&!Console::healthPush.phase)PowerStats::transmit(Console::settings.logMode,now);
  static const char* prev=nullptr;static const char* netPrev=nullptr;static uint32_t prevStart=0;static const char* prevHealth=nullptr;if(C5::status!=prev||Net::status!=netPrev||prevStart!=C5::started||prevHealth!=C5::health()){prev=C5::status;netPrev=Net::status;prevStart=C5::started;prevHealth=C5::health();dirty=true;}
  static uint32_t lastSystemRefresh=0;
- if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::Diagnostics||Console::nav.mode()==NH::Mode::Radio||Console::nav.mode()==NH::Mode::Web)&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=1000){lastSystemRefresh=now;dirty=true;}
- Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==3&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=7&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=(ecoMode&&!Console::fieldBusy()?5000u:1000u)){lastDeckDraw=now;dirty=true;}}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
+ if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::Diagnostics||Console::nav.mode()==NH::Mode::Radio||Console::nav.mode()==NH::Mode::Web)&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||Web::active())){lastSystemRefresh=now;dirty=true;}
+ Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==3&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=7&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||C5::phase)){lastDeckDraw=now;dirty=true;}}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
 }

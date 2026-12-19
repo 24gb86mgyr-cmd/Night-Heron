@@ -135,7 +135,7 @@ void tick(uint32_t now, bool open) {
     inflight = false;
     if (C5::started != inflightId) { say("SUPERSEDED / RETRYING"); return; }
     observedId = inflightId;
-    if (!C5::frame.done || C5::frame.error) { model.transportFail(now, C5::status); say(C5::status); nextStatus = now + 5000; dirty = true; return; }
+    if (!C5::frame.done || C5::frame.error) { model.transportFail(now, C5::why[0] ? C5::why : C5::status); say(C5::status); nextStatus = now + 5000; dirty = true; return; }
     model.apply(C5::frame.text, now, !C5::frame.truncated);
     afterReply(now); dirty = true;
     return;
@@ -172,8 +172,8 @@ void tick(uint32_t now, bool open) {
     return;
   }
   if (!open) return;
-  if ((!model.capsSeen) && due(now, nextCaps)) { nextCaps = now + 10000; issue("MESH CAPS", now); return; }
-  if (due(now, nextStatus)) { nextStatus = now + 5000; issue("MESH STATUS", now); return; }
+  if ((!model.capsSeen) && due(now, nextCaps)) { nextCaps = now + model.capsRetryMs(); issue("MESH CAPS", now); return; }
+  if (model.wantsStatus() && due(now, nextStatus)) { nextStatus = now + 5000; issue("MESH STATUS", now); return; }
 }
 
 // ---- operator actions ---------------------------------------------------------
@@ -294,7 +294,7 @@ void draw() {
   const uint32_t now = millis(); const auto peer = model.peer(now);
   char b[64];
   const char* right = !model.capsSeen ? "PROFILE ?" : model.runs("zb") ? "ZIGBEE IMAGE" : model.runs("th") ? "THREAD IMAGE" : "WEXP IMAGE";
-  plateHeader("ZIGBEE/THREAD", right, peer == NH::Mesh::Peer::Offline);
+  plateHeader("ZIGBEE/THREAD", right, peer == NH::Mesh::Peer::Offline && !model.foreign);
   // tabs + peer
   line(8, 20, "ZIGBEE", !threadTab ? NEON : MUTED); line(56, 20, "THREAD", threadTab ? NEON : MUTED);
   d.fillRect(!threadTab ? 8 : 56, 29, 36, 2, NEON);
@@ -335,7 +335,11 @@ void draw() {
     return;
   }
   // status view
-  if (!model.capsSeen) {
+  if (!model.capsSeen && model.foreign) {
+    line(8, 38, "C5 REACHABLE / NO NH-MESH", AMBER);
+    line(8, 52, model.foreignText, MUTED);
+    line(8, 66, "This C5 image has no mesh:", MUTED); line(8, 78, "flash a v8 mesh profile on C5", MUTED);
+  } else if (!model.capsSeen) {
     line(8, 38, peer == NH::Mesh::Peer::Offline ? "C5 NOT REACHABLE" : "WAITING FOR MESH CAPS", peer == NH::Mesh::Peer::Offline ? RED : AMBER);
     line(8, 52, peer == NH::Mesh::Peer::Offline ? model.failText : "C5 / TCP 2323 / NH-MESH v1", MUTED);
     line(8, 66, "v7 images answer UNSUPPORTED:", MUTED); line(8, 78, "flash a v8 mesh profile on C5", MUTED);

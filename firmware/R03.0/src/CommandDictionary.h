@@ -24,6 +24,14 @@ inline bool expand(char* cmd,size_t size){
  char normalized[128]{};if(!normalize(cmd,normalized,sizeof normalized))return false;
  const char* name=normalized;const char* tail="";
  if(!strcmp(normalized,"?"))name="HELP";
+ // WIFI/BLE/LORA were here as shared MODE 14/13/24 aliases through V5, but that
+ // made them reachable from USB dispatch, not just the local Terminal they were
+ // meant for (independent V5 review, finding #4). They're now rewritten earlier,
+ // local-input-only, in main.cpp's pre-dispatch() shortcut block instead.
+ // "C5" is intentionally NOT added here: it is already the existing alias for
+ // C5 INFO (direct connection state). Redirecting it to MODE 26 would silently
+ // break that working command. Spec asked for c5->mode 26; left as an open
+ // naming conflict to raise rather than resolve unilaterally -- see report.
  else if(!strcmp(normalized,"LS"))name="DICT";
  else if(!strcmp(normalized,"MAN")||!strncmp(normalized,"MAN ",4)){name="DICT";tail=normalized+3;}
  else if(!strcmp(normalized,"WEXP"))name="C5 INFO";

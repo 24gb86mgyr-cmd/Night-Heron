@@ -80,7 +80,22 @@ static void model() {
   Model m;
   assert(m.peer(0) == Peer::Waiting);
   assert(!m.apply("PONG FROM ESP32-C5\n", 100, true) && m.peer(100) == Peer::Offline);  // legacy firmware
+  // A complete non-NH-MESH frame proves the C5 is reachable: UNSUPPORTED, not a transport failure.
+  assert(m.foreign && !strcmp(m.foreignText, "PONG FROM ESP32-C5") && !strcmp(m.failText, "not NH-MESH"));
+  assert(m.state(100, "zb") == Model::State::Unsupported && m.state(100, "th") == Model::State::Unsupported);
+  assert(m.capsRetryMs() == 60000u && !m.wantsStatus());
+  {
+    Model e;  // the real answer of a narrower C5 image (Gate 0, 2026-12-17)
+    assert(!e.apply("ERR UNKNOWN OR UNAVAILABLE COMMAND\n", 50, true) && e.foreign);
+    assert(!strcmp(e.foreignText, "ERR UNKNOWN OR UNAVAILABLE COMM") && e.state(50, "zb") == Model::State::Unsupported);
+    e.transportFail(60, "RECV RESET E104");  // a later socket failure is a transport failure again
+    assert(!e.foreign && !e.foreignText[0] && e.state(60, "zb") == Model::State::Offline && e.capsRetryMs() == 10000u && e.wantsStatus());
+    Model u; assert(!u.apply("\x01odd\x7f\n", 70, true) && !strcmp(u.foreignText, ".odd."));
+    Model t; assert(!t.apply("ERR UNKNOWN\n", 80, false) && !t.foreign && !strcmp(t.failText, "incomplete frame"));  // truncated: transport
+    Model h; assert(!h.apply("{\"t\":\"hdr\",\"v\":2}\n", 90, true) && !h.foreign && !strcmp(h.failText, "bad header"));
+  }
   assert(m.apply(CAPS, 1000, true));
+  assert(!m.foreign && m.state(1000, "zb") != Model::State::Unsupported);  // a real NH-MESH header clears the legacy verdict
   assert(m.capsSeen && m.runs("zb") && !m.runs("th") && m.c5Key && m.c5Ctr == 3 && !strcmp(m.boot, "9f3a12bc"));
   assert(m.hasFeature("zb.scan") && m.hasFeature("zb.read") && !m.hasFeature("zb.re") && !m.hasFeature("th.scan"));
   assert(m.peer(1000) == Peer::Online && m.peer(1000 + Model::FRESH_MS + 1) == Peer::Stale);
@@ -191,6 +206,32 @@ static void reviewFixes() {
   assert(!strstr(out, "NH> "));
 }
 
+// Regression: a peer that already reported real Zigbee CAPS, then answers a complete
+// non-mesh frame (reflash, or its mesh stack dropping out), must not keep showing the
+// stale profile as live, and must resume capability rediscovery once marked foreign.
+static void foreignAfterCaps() {
+  Model m;
+  assert(m.apply(CAPS, 1000, true) && m.capsSeen && m.runs("zb") && m.zbSeen == false);
+  const char* zb =
+      "{\"v\":1,\"t\":\"hdr\",\"op\":\"status\",\"ok\":true,\"code\":\"OK\",\"boot\":\"9f3a12bc\",\"seq\":2}\n"
+      "{\"t\":\"status\",\"gov\":\"READY\",\"owner\":\"NONE\",\"heap\":120000,\"heap_min\":90000}\n"
+      "{\"t\":\"zb.state\",\"stack\":\"ready\",\"net\":\"formed\",\"ch\":15,\"pan\":\"0x1a2b\",\"devices\":2,\"reports\":5}\n";
+  assert(m.apply(zb, 1500, true) && m.zbSeen && m.statusSeen);
+  assert(m.state(1500, "zb") == Model::State::Attached);  // a live, learned profile
+  // The C5 now answers a well-formed non-NH-MESH frame (reflashed, or dropped its mesh stack).
+  assert(!m.apply("ERR UNKNOWN OR UNAVAILABLE COMMAND\n", 2000, true) && m.foreign);
+  assert(!m.capsSeen && !m.zbSeen && !m.statusSeen && !m.proto[0] && !m.profile[0]);  // nothing stale left to render
+  assert(m.state(2000, "zb") == Model::State::Unsupported);  // not Attached from stale data
+  assert(m.capsRetryMs() == 60000u && !m.wantsStatus());  // rediscovery backed off, status polling paused
+  // A later successful CAPS recovers cleanly, as if freshly discovered -- and critically,
+  // the window between the fresh CAPS and the fresh status/zb.state must not read back
+  // the stale pre-foreign profile (GPT caught this: zbNet/gov survived the first fix).
+  assert(m.apply(CAPS, 3000, true) && !m.foreign && m.capsSeen && m.runs("zb"));
+  assert(!m.zbNet[0] && !m.gov[0]);  // no stale value to misread as still-attached
+  assert(m.state(3000, "zb") == Model::State::Ready);  // capability known, network status not yet
+  assert(m.apply(zb, 3500, true) && m.state(3500, "zb") == Model::State::Attached);
+}
+
 static void states() {
   using S = Model::State;
   Model m;
@@ -231,6 +272,7 @@ int main() {
   allowlist();
   json();
   model();
+  foreignAfterCaps();
   derived();
   puts("NH-MESH signer vectors, forwarding allowlist, JSON fields and view-model transition and derived-command tests passed");
 }

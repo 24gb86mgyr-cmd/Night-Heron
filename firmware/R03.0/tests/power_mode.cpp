@@ -6,6 +6,7 @@ int main(){
  static_assert(powerClock(true)==80&&powerClock(false)==160,"fixed clock");
  static_assert(powerBrightness(255,true)==76&&powerBrightness(20,true)==20,"user brightness cap");
  static_assert(powerSampleMs(true,true)==500&&powerSampleMs(true,false)==2000,"active guard unchanged");
+ static_assert(panelRefreshMs(false)==5000&&panelRefreshMs(true)==1000,"UI-only cadence");
  ChargeGate g;g.enter(0);assert(g.engaged());g.complete(false,100);
  assert(g.screenOn(100000));g.complete(true,200);
  assert(g.screenOn(10199)&&!g.screenOn(10200));
