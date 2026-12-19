@@ -818,7 +818,7 @@ void nfcPanel(){auto& d=M5Cardputer.Display;char b[48];
  d.drawFastHLine(8,39,224,RULE);
  if(Nfc::state==Nfc::RESULT){line(8,44,Nfc::rfWarning?"UID / RF SHUTDOWN WARNING":"UID",Nfc::rfWarning?RED:MUTED);line(8,55,Nfc::uid);line(8,68,Nfc::type);snprintf(b,sizeof b,"CAP %u/%u B  ATQA %04X  SAK %02X",Nfc::userBytes,Nfc::totalBytes,Nfc::atqa,Nfc::sak);line(8,81,b);line(8,94,Nfc::ndefStatus,MUTED);}
  else {glyph(2,199,67,IVORY,2);line(8,46,"GROVE / 13.56 MHz",MUTED);if(Nfc::attempts)snprintf(b,sizeof b,"I2C CODE %d",Nfc::lastAck);else snprintf(b,sizeof b,"I2C / --");line(8,60,b,IVORY,2);snprintf(b,sizeof b,"ATTEMPTS %u",Nfc::attempts);line(8,80,b);line(8,94,Nfc::rfWarning?"RF SHUTDOWN WARNING":"RF SHUTDOWN WARNING: NO",Nfc::rfWarning?RED:MUTED);}
- if(Nfc::state==Nfc::RESULT&&Nfc::operation==Nfc::READ_TAG){footer("ENTER SCAN / X CANCEL","READ ONLY / DEL HOME");}
+ if(Nfc::state==Nfc::RESULT&&Nfc::operation==Nfc::READ_TAG){if(nfcGuard.restricted)footer(nfcGuard.available(millis())?"ARMED: ENTER READ":"ENTER TO ARM","X CANCEL / DEL HOME");else footer("ENTER SCAN / X CANCEL","READ ONLY / DEL HOME");}
  else if(nfcGuard.restricted)footer(nfcGuard.available(millis())?"ARMED: ENTER READ  W WRITE":"ENTER TO ARM","X CANCEL / DEL HOME");else footer("ENTER SCAN     X CANCEL","DEL HOME / READ + TEST WRITE");
 }
 void blePanel(){auto& d=M5Cardputer.Display;char b[48];BenchBle::Entry entries[4];unsigned count,reports;bool full;
