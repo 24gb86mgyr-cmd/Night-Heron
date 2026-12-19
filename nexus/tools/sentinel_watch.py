@@ -1,10 +1,11 @@
-"""Standalone v7 SENTINEL heartbeat. Only the daemon opens C5 connections."""
+"""Standalone SENTINEL heartbeat. Only the daemon opens C5 connections."""
 import argparse
 import collections
 import datetime
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import statistics
@@ -16,17 +17,21 @@ TIMEOUT = 6
 WINDOW = 120
 
 
-def ping(host, port=2323, timeout=TIMEOUT):
+def exchange(host, command, port=2323, timeout=TIMEOUT):
     """One request, one socket. Ignore the v7 menu and require the exact frame."""
+    if command not in (b"PING", b"STATUS"):
+        raise ValueError
     request = secrets.token_hex(4).encode()
     start = time.monotonic()
     deadline = start + timeout
     expected = [b"@C5 BEGIN " + request, b"PONG FROM ESP32-C5", b"@C5 END " + request]
-    index = total = 0
+    opened = False
+    fields = {}
+    total = 0
     pending = bytearray()
     with socket.create_connection((host, port), timeout=timeout) as sock:
         sock.settimeout(max(.001, deadline - time.monotonic()))
-        sock.sendall(b"@C5 " + request + b" PING\n")
+        sock.sendall(b"@C5 " + request + b" " + command + b"\n")
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -41,23 +46,69 @@ def ping(host, port=2323, timeout=TIMEOUT):
             pending.extend(chunk)
             while b"\n" in pending:
                 line, _, pending = pending.partition(b"\n")
-                line = line.rstrip(b"\r")
+                line = bytes(line).rstrip(b"\r")
                 if len(line) > 1024:
                     raise ValueError
-                if not line or (index == 0 and not line.startswith(b"@C5 ")):
+                if not line:
                     continue
-                if line != expected[index]:
-                    raise ValueError
-                index += 1
-                if index == len(expected):
+                if not opened:
+                    if not line.startswith(b"@C5 "):
+                        continue
+                    if line != expected[0]:
+                        raise ValueError
+                    opened = True
+                elif line == expected[2]:
+                    if command == b"STATUS":
+                        return radio_fields(fields)
+                    if not fields.get(b"PONG"):
+                        raise ValueError
                     return round((time.monotonic() - start) * 1000, 1)
+                elif command == b"PING":
+                    if fields or line != expected[1]:
+                        raise ValueError
+                    fields[b"PONG"] = True
+                else:
+                    name, sep, value = line.partition(b": ")
+                    if not sep or line.startswith(b"@C5 "):
+                        raise ValueError
+                    if name in (b"Wi-Fi", b"RSSI", b"Channel", b"Band", b"TCP", b"NEXUS"):
+                        if name in fields:
+                            raise ValueError
+                        fields[name] = value
             if len(pending) > 1024:
                 raise ValueError
 
 
-def sample(host):
+def ping(host, port=2323, timeout=TIMEOUT):
+    return exchange(host, b"PING", port, timeout)
+
+
+def radio_fields(fields):
+    def number(key, low, high):
+        value = fields.get(key, b"")
+        if re.fullmatch(rb"-?[0-9]{1,3}", value) and low <= int(value) <= high:
+            return int(value)
+        raise ValueError
+
+    peer = fields.get(b"NEXUS")
+    if peer is not None and peer not in (b"UNCONFIGURED", b"WAITING", b"STALE", b"AUTHENTICATED"):
+        raise ValueError
+    if fields.get(b"Wi-Fi") != b"CONNECTED" or fields.get(b"TCP") != b"2323":
+        raise ValueError
+    if fields.get(b"Band") not in (b"2.4 GHz", b"5 GHz"):
+        raise ValueError
+    return dict(rssi_dbm=number(b"RSSI", -127, 0), channel=number(b"Channel", 1, 196),
+                band=fields[b"Band"].decode(),
+                nexus_reported=peer.decode() if peer else "NOT_REPORTED")
+
+
+def radio(host):
+    return exchange(host, b"STATUS")
+
+
+def sample(host, probe=None):
     try:
-        return ping(host), None
+        return (probe or ping)(host), None
     except TimeoutError:
         reason = "timeout"
     except EOFError:
@@ -112,8 +163,11 @@ def publish(data, path=STATE):
 
 def snapshot(path=STATE):
     data = json.loads(path.read_text())
-    if time.monotonic() >= data.pop("expires"):
+    now = time.monotonic()
+    if now >= data.pop("expires"):
         data["state"] = "STALE"
+    if now >= data.pop("radio_expires", 0) or data["state"] != "ONLINE":
+        data["radio"] = None
     return data
 
 
@@ -123,10 +177,49 @@ def show(data):
           "Median {median_ms} ms   p95 {p95_ms} ms".format(**data))
     print("Misses in a row {consecutive_misses}   Recoveries {recoveries}   "
           "Last success {last_ok}".format(**data))
+    print("C5 STATUS", data.get("radio_checked") or "pending", end="  ")
+    if data.get("radio"):
+        print("{band}  ch {channel}  {rssi_dbm} dBm  NEXUS reported by C5: {nexus_reported}".format(**data["radio"]))
+    else:
+        print(data.get("radio_error") or "no fresh report")
     if data["error"]:
         print("Last failure:", data["error"])
     for stamp, state in data["events"][-5:]:
         print(stamp, state)
+
+
+def utc():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+class Supervisor:
+    def __init__(self):
+        self.watch = Watch()
+        self.history = collections.deque(maxlen=WINDOW)
+        self.details = {}
+
+    def cycle(self, host):
+        ms, error = sample(host)
+        data = self.watch.record(ms, error, utc())
+        if error:
+            self.details = {}
+            self.history.append(dict(at=data["checked"], ms=None, error=error))
+        data.update(self.details, history=list(self.history))
+        publish(data)
+        if error:
+            time.sleep(data["next_seconds"])
+            return
+        # Use the idle gap. Never open overlapping sessions or extend the PING interval.
+        deadline = time.monotonic() + INTERVAL
+        time.sleep(INTERVAL / 2)
+        report, problem = sample(host, radio)
+        self.details = dict(radio=report, radio_error=problem, radio_checked=utc(),
+                            radio_expires=time.monotonic() + 45)
+        self.history.append(dict(at=data["checked"], ms=ms, status_at=self.details["radio_checked"],
+                                 radio=report, error=problem))
+        data.update(self.details, history=list(self.history))
+        publish(data)
+        time.sleep(max(0, deadline - time.monotonic()))
 
 
 def main():
@@ -137,13 +230,9 @@ def main():
         # Use a numeric address to keep DNS outside the probe deadline.
         host = os.environ["SENTINEL_IPV4"]
         socket.inet_pton(socket.AF_INET, host)
-        watch = Watch()
+        supervisor = Supervisor()
         while True:
-            result = sample(host)
-            now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-            data = watch.record(*result, now)
-            publish(data)
-            time.sleep(data["next_seconds"])
+            supervisor.cycle(host)
     while True:
         try:
             data = snapshot()
