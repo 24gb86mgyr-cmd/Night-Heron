@@ -4,12 +4,18 @@
 using namespace NH;
 int main(){
  Navigation n;n.begin(100);assert(n.state(100)==Screen::Boot);assert(!n.acceptKey(15099));n.tick(15100);assert(n.state(15100)==Screen::Status);assert(n.mode()==Mode::Standalone);
- n.move(-1);assert(n.mode()==Mode::Dictionary);n.move(1);assert(n.mode()==Mode::Standalone);n.move(1);assert(n.mode()==Mode::Wexp);n.open();n.move(1);assert(n.mode()==Mode::Wexp);
+ // Stage 4: Dictionary folded into Standalone (Fn+D overlay) -- Settings is now the last mode,
+ // so wrapping backward from Standalone lands there instead.
+ n.move(-1);assert(n.mode()==Mode::Settings);n.move(1);assert(n.mode()==Mode::Standalone);n.move(1);assert(n.mode()==Mode::Wexp);n.open();n.move(1);assert(n.mode()==Mode::Wexp);
  assert(n.state(75099)==Screen::Status);assert(n.state(75100)==Screen::Idle);assert(!n.acceptKey(75100));assert(n.state(75100)==Screen::Status&&n.inMode&&n.mode()==Mode::Wexp);assert(n.acceptKey(75101));n.home();assert(!n.inMode&&n.mode()==Mode::Wexp);
  n.begin(UINT32_MAX-999);n.tick(13999);assert(n.state(13999)==Screen::Boot);n.tick(14000);assert(n.state(14000)==Screen::Status);assert(n.state(74000)==Screen::Idle);
- // Grid is still 3 cols x 4 rows (12 cells) with MODE_COUNT=10, so cells 10/11
- // are skipped: a move that would land there wraps to the next valid cell.
+ // Grid is still 3 cols x 4 rows (12 cells); Stage 4 drops MODE_COUNT to 9 (Dictionary no longer
+ // a mode), so cells 9/10/11 -- the whole last row -- are now skipped, one more than before:
+ // a move that would land on any of them wraps to the next valid cell.
  n.begin(0);n.direction(1,0);assert(n.selected==1);n.direction(0,1);assert(n.selected==4);n.direction(0,1);assert(n.selected==7);n.direction(0,1);assert(n.selected==1);n.direction(1,0);assert(n.selected==2);n.direction(0,-1);assert(n.selected==8);n.selected=8;n.direction(0,1);assert(n.selected==2);n.direction(-1,0);assert(n.selected==1);n.open();n.direction(0,1);assert(n.selected==1);
+ // Specifically exercise the newly-invalid cell (r=3,c=0 / index 9, valid under the old
+ // MODE_COUNT=10 but not now): moving down from index 6 must skip over it and wrap to index 0.
+ n.begin(0);n.selected=6;n.direction(0,1);assert(n.selected==0);
  // Exercise the actual key decoder, not just the movement primitive.
  const char keys[]={';',':','.', '>',',','<','/','?'};
  const int xs[]={0,0,0,0,-1,-1,1,1}, ys[]={-1,-1,1,1,0,0,0,0};

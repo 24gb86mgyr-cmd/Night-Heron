@@ -1,7 +1,9 @@
 #pragma once
 #include "LineInput.h"
 namespace NH {
-enum class Mode : uint8_t { Standalone, Wexp, Nfc, Radio, Ble, System, Network, Web, Settings, Dictionary, Count };
+// Stage 4: Dictionary folded into the Terminal (Fn+D overlay) -- no longer a distinct mode. It
+// was the last entry here, so removing it doesn't renumber any other mode.
+enum class Mode : uint8_t { Standalone, Wexp, Nfc, Radio, Ble, System, Network, Web, Settings, Count };
 struct ModeCard { const char* title; const char* detail; const char* availability; };
 constexpr ModeCard cards[] = {
  {"TERMINAL", "Local command terminal", "LOCAL / READY"},
@@ -12,8 +14,7 @@ constexpr ModeCard cards[] = {
  {"SYSTEM", "Power, diagnostics, bus, archive", "LOCAL / READY"},
  {"NETWORK", "Wi-Fi station setup", "LOCAL / ON DEMAND"},
  {"CONSOLE", "Isolated local web", "LOCAL / ON DEMAND"},
- {"SETTINGS", "Display timing and USB", "LOCAL / CONFIGURABLE"},
- {"DICTIONARY", "Commands and user aliases", "LOCAL / CONFIGURABLE"}
+ {"SETTINGS", "Display timing and USB", "LOCAL / CONFIGURABLE"}
 };
 constexpr uint8_t MODE_COUNT=static_cast<uint8_t>(Mode::Count);
 static_assert(sizeof(cards)/sizeof(cards[0])==MODE_COUNT,"Card count mismatch");
@@ -34,7 +35,7 @@ struct Navigation {
  bool acceptKey(uint32_t now){tick(now);auto before=state(now);if(before==Screen::Boot)return false;activity=now;return before!=Screen::Idle;}
  void move(int step){if(inMode)return;selected=static_cast<uint8_t>((int(selected)+step+MODE_COUNT)%MODE_COUNT);}
  // Three-column, four-row grid; skip any slot past MODE_COUNT (currently the
- // last two of twelve) so wrapping never lands on an unused cell.
+ // last three of twelve) so wrapping never lands on an unused cell.
  void direction(int dx,int dy){if(inMode)return;int r=selected/3,c=selected%3;if(dx){int width=3;c=(c+dx+width)%width;}if(dy){do{r=(r+dy+4)%4;}while(r*3+c>=MODE_COUNT);}selected=uint8_t(r*3+c);}
  void open(){inMode=true;}
  void home(){inMode=false;}

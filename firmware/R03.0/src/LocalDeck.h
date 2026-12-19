@@ -1,7 +1,9 @@
 #pragma once
 #include <stdint.h>
 namespace NH {
-constexpr uint8_t BASE_CARDS=10, DECK_CARDS=14;
+// Stage 4: Dictionary folded into Standalone (Fn+D overlay), so BASE_CARDS drops to 9; the four
+// extras shift down by one absolute slot again, same as Stage 3's CENTINEL removal.
+constexpr uint8_t BASE_CARDS=9, DECK_CARDS=13;
 struct LocalDeck {
  uint8_t extra=0; bool open=false;
  uint8_t index(uint8_t legacy)const{return extra?uint8_t(BASE_CARDS+extra-1):legacy;}

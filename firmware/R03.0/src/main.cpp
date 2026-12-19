@@ -144,6 +144,10 @@ static NH::RadioPage radioPage=NH::RadioPage::Receive;
 // not a tabbed instrument panel, so there was no hidden page to reveal the way Radio's
 // Position tab was in Stage 2.
 static bool wexpStatus=false;
+// Stage 4: Dictionary's browsable list + alias CRUD, folded into Standalone the same way
+// CENTINEL was folded into WEXP -- a toggled full-screen overlay (Fn+D) instead of its own
+// carousel card, scoped strictly to Standalone from day one (see Stage 3's corrective PR #39).
+static bool dictOverlay=false;
 static uint8_t radioProfileRow=0;
 static char radioNotice[40]{};
 static unsigned bleOffset=0;
@@ -177,7 +181,10 @@ static void surveySnapshot(Reply& out,unsigned page=0){
 }
 
 static NH::ListScope listScope(bool scoped){using S=NH::ListScope;if(!scoped)return S::Local;
- if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){switch(nav.mode()){case NH::Mode::Radio:return radioPage==NH::RadioPage::Position?S::Gnss:S::Lora;case NH::Mode::Ble:return S::Ble;case NH::Mode::Network:return S::Wifi;case NH::Mode::Nfc:return S::Nfc;case NH::Mode::System:return S::System;case NH::Mode::Web:return S::Console;case NH::Mode::Settings:return S::Settings;case NH::Mode::Dictionary:return S::Dictionary;default:break;}}
+ // Stage 4: Dictionary is no longer a nav mode, so it can't be scoped by nav.mode() below; scope
+ // it by the overlay flag instead, same reasoning as every other scope here.
+ if(dictOverlay&&nav.mode()==NH::Mode::Standalone)return S::Dictionary;
+ if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){switch(nav.mode()){case NH::Mode::Radio:return radioPage==NH::RadioPage::Position?S::Gnss:S::Lora;case NH::Mode::Ble:return S::Ble;case NH::Mode::Network:return S::Wifi;case NH::Mode::Nfc:return S::Nfc;case NH::Mode::System:return S::System;case NH::Mode::Web:return S::Console;case NH::Mode::Settings:return S::Settings;default:break;}}
  switch(compatMode){case 5:return S::Bus;case 13:return S::Ble;case 14:return S::Wifi;case 24:return S::Lora;case 26:return S::Wexp;default:return S::Local;}}
 static bool listCommands(const char* cmd,Reply& out,bool scoped){
  using K=NH::ListKind;char verb[128];snprintf(verb,sizeof verb,"%s",cmd);unsigned page=1;char* last=strrchr(verb,' ');if(last&&last[1]>='0'&&last[1]<='9'){char* end=nullptr;unsigned long v=strtoul(last+1,&end,10);if(!*end&&v>=1&&v<=999){page=unsigned(v);*last=0;}}
@@ -232,7 +239,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  if(is("HELP")&&scoped&&compatMode==13)out.add("BLUETOOTH / existing bench subset\nSCAN passive discovery / STATUS / STOP\nM modes / D BLE dictionary / LOCAL STATUS\n");
  else if(is("HELP")&&scoped&&compatMode==24)out.add("LORA / existing bench subset\nINIT / RX / STATUS / STOP\nD LORA dictionary / M modes\nNo automatic TX; physical guard retained.\n");
  else if(is("HELP")&&scoped&&compatMode==26)out.add("ESP32-C5 BRIDGE / framed terminal\nP PING / V VERSION / S STATUS / I INFO\nLS: local mode list / COMMANDS: remote inventory\nC CONNECT S3 / LOCAL STATUS\nNETINFO MEMORY UPTIME CHANNEL TIME CAPS\nHOST / WIFI HELP / WIFI SCAN24 / WIFI SCAN5\nM modes / D C5 dictionary / WC cancel\nArrows scroll; Fn up/down history; ESC twice home\nFn+C: live health/peer dashboard (ESC or Fn+C back)\n4CAST [ZIP] / 4C [ZIP]\nRemote commands limited to supported diagnostics.\n");
- else if(is("HELP"))out.add("NIGHT HERON / SHARED COMMANDS\nM MODE / M 26 / MS MODE STATUS / EXIT\nC CONNECT  S STATUS  V VERSION\nP PING  H HELP  D DICT  A ALIASES\nD 2 = next dictionary page\nD NFC / D NFC 2 = search pages\nWP WEXP PING / WS STATUS / WV VERSION\nWR RESULT / WC CANCEL\nFn+T: console in every module\nArrows scroll/cursor; Fn up/down history\n4CAST [ZIP] / 4C [ZIP] via C5\nPhysical instrument guards unchanged.\n");
+ else if(is("HELP"))out.add("NIGHT HERON / SHARED COMMANDS\nM MODE / M 26 / MS MODE STATUS / EXIT\nC CONNECT  S STATUS  V VERSION\nP PING  H HELP  D DICT  A ALIASES\nD 2 = next dictionary page\nD NFC / D NFC 2 = search pages\nWP WEXP PING / WS STATUS / WV VERSION\nWR RESULT / WC CANCEL\nFn+T: console in every module\nFn+D: dictionary/alias browser (Standalone)\nArrows scroll/cursor; Fn up/down history\n4CAST [ZIP] / 4C [ZIP] via C5\nPhysical instrument guards unchanged.\n");
  else if(is("DICT")||!strncmp(cmd,"DICT ",5)||is("ALIASES")){
   char term[MAX_CMD+1]{};unsigned page=1,total=0;bool aliases=is("ALIASES");
   if(!aliases&&!NH::dictionaryQuery(!strncmp(cmd,"DICT ",5)?cmd+5:"",term,sizeof term,page)){out.add("ERR DICT [term] [page]\n");return;}
@@ -297,7 +304,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  }
  else if(is("NETINFO")){out.add("Wi-Fi: %s\nProfile: %s\nC5 direct: %s\n",Net::status,Net::profileState(),C5::health());if(Net::station&&WiFi.status()==WL_CONNECTED)out.add("IP: %s RSSI: %d dBm\n",WiFi.localIP().toString().c_str(),WiFi.RSSI());}
  else if(is("WEB STATUS"))out.add("Local web: %s; LAN or isolated AP, physical controls only\n",Web::active()?"ON":"OFF");
- else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: 14-card local carousel, 10 shared modules, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics + NH-MESH v1 (Zigbee/Thread via v8 mesh C5 images; ZT HELP)\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, MeshCore local chat, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
+ else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: 13-card local carousel, 9 shared modules, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics + NH-MESH v1 (Zigbee/Thread via v8 mesh C5 images; ZT HELP)\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, MeshCore local chat, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
  else if(is("BUS INFO"))out.add("Grove I2C SDA=2 SCL=1 100kHz NFC=0x50; explicit NFC sessions\n");
  else if(is("C5 INFO"))out.add("C5 endpoint: 10.0.0.92:2323\nWi-Fi: %s\nHeartbeat: %s\nLast verified RTT: %lu ms; failures: %u\nLast: %s / %s\nWhy: %s | Beat: %s\nCommands: C5 PING, STATUS, MEMORY, VERSION, NETINFO, UPTIME, CHANNEL, CAPS, TIME, BRIDGE STATUS, C5 REMOTE INFO, C5 COMMANDS\nC5 RESULT | C5 CANCEL\n",Net::status,C5::health(),(unsigned long)C5::heartbeatMs,C5::beatFailures,C5::last,C5::status,C5::why[0]?C5::why:"-",C5::beatWhy[0]?C5::beatWhy:"-");
  else if(is("C5 PEER")){uint32_t now=millis();out.add("PEER=%s\nVERSION=%s\nAGE_MS=",C5::peer.state(now),C5::peer.seen?C5::peer.version:"N/A");if(C5::peer.seen)out.add("%lu\n",(unsigned long)(now-C5::peer.observedAt));else out.add("N/A\n");out.add("HEARTBEAT=%s\nIdentity is a framed observation, not authentication.\n",C5::health());}
@@ -454,7 +461,6 @@ void modeRefresh(bool /*advance*/){
  case NH::Mode::Ble:loadMode("BLE STATUS");break;
  case NH::Mode::System:break;
  case NH::Mode::Settings:break;
- case NH::Mode::Dictionary:break;
  default:break;
  }
  dirty=true;
@@ -854,13 +860,14 @@ void radioPanel(){auto& d=M5Cardputer.Display;char b[64];auto& f=BenchGps::fix;a
  if(BenchRadio::packets){char msg[37]{};for(unsigned i=0;i<36&&i<BenchRadio::lastBytes;++i){unsigned char c=BenchRadio::payload[i];msg[i]=c>=32&&c<=126?c:'.';}snprintf(b,sizeof b,"MSG %.32s",msg);}else if(BenchRadio::listening)snprintf(b,sizeof b,"LEFT %us / SYNC %02X",NH::remainingSeconds(now,BenchRadio::startAt,NH::RADIO_RX_MS),p.sync);else if(radioNotice[0]&&!strncmp(radioNotice,"BUSY",4))snprintf(b,sizeof b,"%s",radioNotice);else snprintf(b,sizeof b,"%s / SYNC %02X",BenchRadio::attempted?(BenchRadio::expander?"U214 IOE":"LEGACY?"):"UNPROBED",p.sync);line(8,98,b,orange);
  footer(BenchRadio::active()||queued?"ENTER STOP / ESC HOME":"ENTER RECEIVE / ESC HOME",BenchRadio::active()||queued?"STOP TO SWITCH TAB":"LEFT / RIGHT SELECT TAB");
 }
-void dictionaryScreen(){auto& d=M5Cardputer.Display;char b[48];d.fillScreen(BG);plateHeader("10 / DICTIONARY","COMMANDS");unsigned total=dictionaryCount();if(dictionarySelected>=total)dictionarySelected=total?total-1:0;if(dictionarySelected<dictionaryOffset)dictionaryOffset=dictionarySelected;if(dictionarySelected>=dictionaryOffset+8)dictionaryOffset=dictionarySelected-7;
+// Stage 4: reused verbatim from the deleted Dictionary carousel card (same precedent as Stage 3's
+// CENTINEL dashboard) -- only the header/footer text changed to reflect it now lives in Standalone.
+void dictionaryScreen(){auto& d=M5Cardputer.Display;char b[48];d.fillScreen(BG);plateHeader("DICTIONARY","TERMINAL");unsigned total=dictionaryCount();if(dictionarySelected>=total)dictionarySelected=total?total-1:0;if(dictionarySelected<dictionaryOffset)dictionaryOffset=dictionarySelected;if(dictionarySelected>=dictionaryOffset+8)dictionaryOffset=dictionarySelected-7;
  const unsigned count=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);for(unsigned row=0;row<8&&dictionaryOffset+row<total;++row){unsigned i=dictionaryOffset+row;const char* name="",*alias="";if(i<count){name=NH::dictionary[i].name;alias=NH::dictionary[i].alias;}else if(auto e=customAt(i)){name=e->target;alias=e->name;}snprintf(b,sizeof b,"%-25.25s %.10s",name,alias);int y=20+row*11;uint16_t fg=i==dictionarySelected?IVORY:(row%2?IVORY:SIGNAL);uint16_t bg=i==dictionarySelected?ACTIVE:BG;if(i==dictionarySelected){d.fillRect(0,y-1,240,11,bg);d.fillRect(0,y-1,2,11,AMBER);}ink(6,y,b,fg,bg);}
- snprintf(b,sizeof b,"%u/%u  + NEW  E EDIT  DEL REMOVE",dictionarySelected+1,total);footer(b,"ARROWS LIST / ENTER DETAILS");}
+ snprintf(b,sizeof b,"%u/%u  + NEW  E EDIT  DEL REMOVE",dictionarySelected+1,total);footer(b,"ARROWS LIST / ESC TERMINAL");}
 static void dictionaryCommand(const char* prefix,const char* name="",const char* target=""){char b[128];snprintf(b,sizeof b,"%s%s%s",prefix,name,target);keyboard.load(b);compatMode=1;choosingMode=false;commandOverlay=true;dictionaryEdit=true;terminalValid=false;dirty=true;}
 void instrumentScreen(){
  auto& d=M5Cardputer.Display;d.setBrightness(activeBrightness());d.fillScreen(BG);const auto& p=plates[nav.selected];char head[32];snprintf(head,sizeof head,"%02u / %s",(unsigned)nav.selected+1,NHLab::modules[nav.selected].title);plateHeader(head,p.group);
- if(nav.mode()==NH::Mode::Dictionary){dictionaryScreen();return;}
  if(nav.mode()==NH::Mode::Nfc){nfcPanel();return;}
  if(nav.mode()==NH::Mode::Ble){blePanel();return;}
  if(nav.mode()==NH::Mode::Radio){radioPanel();return;}
@@ -874,9 +881,8 @@ void enterInstrument(){
  terminalValid=false;
  if(nav.mode()==NH::Mode::Network&&!fieldBusy()&&!Web::active()&&PowerStats::monitor.allow())Net::requestSavedNow(millis());
  if(nav.mode()==NH::Mode::Settings){settingsDraft=settings;settingsRow=0;settingsMessage="ENTER SAVE / R DEFAULTS";}
- if(nav.mode()==NH::Mode::Dictionary){dictionaryOffset=dictionarySelected=0;dictionaryEdit=false;commandOverlay=false;}
  if(nav.mode()==NH::Mode::System){systemPage=0;if(!fieldBusy()&&!Survey::running)PowerStats::readings(millis());}
- if(nav.mode()==NH::Mode::Standalone){compatMode=1;choosingMode=false;}
+ if(nav.mode()==NH::Mode::Standalone){compatMode=1;choosingMode=false;dictOverlay=false;scrollback.append("H help / Fn+D dictionary");}
  if(nav.mode()==NH::Mode::Wexp){compatMode=26;choosingMode=false;wexpStatus=false;scrollback.append("ESP32-C5 BRIDGE\nH help / D dictionary / Fn+C status");}
  modeRefresh(false);dirty=true;
 }
@@ -892,11 +898,21 @@ void keyboardTick(){
  uint64_t added=current&~previous;previous=current;if(!added)return;
  const uint32_t now=millis();dirty=true;
  if(!nav.acceptKey(now))return;
- if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;}else commandOverlay=!commandOverlay;return;}}
+ if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;
+   // Stage 4: clear alongside wexpStatus for the same reason, even though every dictOverlay read
+   // below is already co-gated on nav.mode()==Standalone (and re-entering Standalone resets it in
+   // enterInstrument() regardless) -- so a stale true here can never swallow input. Clearing it
+   // anyway keeps this exit path leaving no stale overlay flags at all, not just provably-inert ones.
+   dictOverlay=false;
+  }else commandOverlay=!commandOverlay;return;}}
  // Stage 3: CENTINEL's live health/peer view, now reached from inside WEXP instead of its own
  // carousel card. Fn+C toggles it as a full-screen overlay; scoped to WEXP so it can't collide
  // with Fn+T's terminal-overlay toggle used from every other mode.
  if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Wexp){for(char c:keys.word)if(c=='c'||c=='C'){wexpStatus=!wexpStatus;terminalValid=false;dirty=true;return;}}
+ // Stage 4: Dictionary's browsable list, now reached from inside Standalone instead of its own
+ // carousel card. Fn+D toggles it, scoped to Standalone (not WEXP) and gated on !commandOverlay so
+ // it can't fire mid alias-edit (that state exits back to the list on its own ESC handling below).
+ if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Standalone&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){dictOverlay=!dictOverlay;if(dictOverlay)dictionaryOffset=dictionarySelected=0;terminalValid=false;dirty=true;return;}}
  // M5Cardputer 1.1.1 exposes Fn plus ordinary key characters, not arrow flags.
  int dx=0,dy=0;bool escape=false;
  // Cardputer ADV prints arrows on ',' '.' ';' '/' (see Navigation.h::arrowFor). That overload
@@ -907,8 +923,12 @@ void keyboardTick(){
  // as command-history navigation inside the terminal -- see the dy branch below. 4CAST, MeshCore
  // and the mode carousel are untouched: none of them can have `typing` true (4CAST and MeshCore
  // run only with deck.open, which forces typing=false unless commandOverlay is also set, and the
- // carousel/mode screens require nav.mode() outside Standalone/Wexp).
- bool typing=commandOverlay||(!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp));
+ // carousel/mode screens require nav.mode() outside Standalone/Wexp). Stage 4: the Dictionary
+ // overlay is a browsable list, not free text, while it's just showing (commandOverlay false) --
+ // same as the old dedicated Dictionary mode (neither Standalone nor Wexp) used bare punctuation
+ // to move its selection; once Enter/+/e hand off into an alias edit, commandOverlay flips true
+ // and the OR up front already makes typing true for that part, matching the old behavior exactly.
+ bool typing=commandOverlay||((!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp))&&!(dictOverlay&&nav.mode()==NH::Mode::Standalone));
  for(char c:keys.word){if(escEdge)escape=true;if(keys.fn||(!typing&&!keys.shift&&!keys.ctrl)){auto a=NH::arrowFor(c);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}}
  if(deck.open&&!commandOverlay){
  if(deck.extra==4){FourCastUi::key(keys,enterEdge,escape,dx,dy,now);return;}
@@ -920,10 +940,9 @@ void keyboardTick(){
  if(!commandOverlay&&!nav.inMode){
   if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
   if(enterEdge){if(deck.extra)deck.enter();else enterInstrument();return;}
-  for(char c:keys.word){if(c=='f'||c=='F'){deck.select(13,nav.selected);return;}if(c=='g'||c=='G'){deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}if(c=='k'||c=='K'){deck.select(12,nav.selected);return;}if(c=='m'||c=='M'){deck.select(10,nav.selected);return;}int m=c>='1'&&c<='9'?c-'1':c=='0'?9:-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
+  for(char c:keys.word){if(c=='f'||c=='F'){deck.select(12,nav.selected);return;}if(c=='g'||c=='G'){deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}if(c=='k'||c=='K'){deck.select(11,nav.selected);return;}if(c=='m'||c=='M'){deck.select(9,nav.selected);return;}int m=c>='1'&&c<='9'?c-'1':-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
  }
  if(!commandOverlay&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){
-  if(nav.mode()==NH::Mode::Dictionary){unsigned n=dictionaryCount();if(escape){nav.home();return;}if(dy&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dy)%int(n));return;}if(dx&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dx*8)%int(n));return;}const auto* e=customAt(dictionarySelected);if(keys.del&&e){dictionaryCommand("ALIAS DEL ",e->name);return;}if(enterEdge){if(e){dictionaryCommand("ALIAS SET ",e->name," ");}else{const auto& entry=NH::dictionary[dictionarySelected];scrollback.append(entry.name);scrollback.append(entry.detail);keyboard.reset();commandOverlay=true;dictionaryEdit=true;terminalValid=false;}return;}for(char c:keys.word){if(c=='+'||c=='n'||c=='N'){dictionaryCommand("ALIAS SET ");return;}if((c=='e'||c=='E')&&e){char tail[72];snprintf(tail,sizeof tail," %s",e->target);dictionaryCommand("ALIAS SET ",e->name,tail);return;}}return;}
   if(nav.mode()==NH::Mode::Network&&Net::input){if(escape){Net::erase();Net::status=Net::wasConnected?"CONNECTED / SAVED":"INPUT CANCELLED";}else Net::key(keys);return;}
   if(nav.mode()==NH::Mode::Settings){
    if(keys.del||escape){settingsDraft=settings;nav.home();return;}
@@ -986,6 +1005,24 @@ void keyboardTick(){
  // still open (now also cleared there), but scoping the guard itself means a missed clear on some
  // future exit path can never again swallow input in Standalone or anywhere else.
  if(wexpStatus&&nav.mode()==NH::Mode::Wexp){if(escape){wexpStatus=false;terminalValid=false;dirty=true;}return;}
+ // Dictionary overlay (Fn+D, Stage 4): swallow list-navigation keys while browsing, same scoped
+ // pattern as the WEXP overlay above (guard requires nav.mode()==Standalone, not just the flag).
+ // Gated on !commandOverlay so that once Enter/+/e hand off into an alias edit (commandOverlay=
+ // true, dictionaryEdit=true), this block steps aside and the dictionaryEdit-escape line just
+ // below takes over; escaping *that* edit clears commandOverlay/dictionaryEdit but leaves
+ // dictOverlay set, so the very next key re-enters this block showing the list again -- exactly
+ // mirroring how the old dedicated Dictionary mode handled escape-from-edit before Stage 4.
+ if(dictOverlay&&nav.mode()==NH::Mode::Standalone&&!commandOverlay){
+  unsigned n=dictionaryCount();
+  if(escape){dictOverlay=false;terminalValid=false;dirty=true;return;}
+  if(dy&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dy)%int(n));return;}
+  if(dx&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dx*8)%int(n));return;}
+  const auto* e=customAt(dictionarySelected);
+  if(keys.del&&e){dictionaryCommand("ALIAS DEL ",e->name);return;}
+  if(enterEdge){if(e){dictionaryCommand("ALIAS SET ",e->name," ");}else{const auto& entry=NH::dictionary[dictionarySelected];scrollback.append(entry.name);scrollback.append(entry.detail);keyboard.reset();commandOverlay=true;dictionaryEdit=true;terminalValid=false;}return;}
+  for(char c:keys.word){if(c=='+'||c=='n'||c=='N'){dictionaryCommand("ALIAS SET ");return;}if((c=='e'||c=='E')&&e){char tail[72];snprintf(tail,sizeof tail," %s",e->target);dictionaryCommand("ALIAS SET ",e->name,tail);return;}}
+  return;
+ }
  if(escape&&dictionaryEdit){keyboard.reset();commandOverlay=false;dictionaryEdit=false;terminalValid=false;return;}
  if(escape){if(keys.fn||(escPending&&now-escAt<=500)){choosingMode=false;keyboard.reset();commandOverlay=false;nav.home();terminalValid=false;escPending=false;}else{keyboard.reset();choosingMode=false;escPending=true;escAt=now;}return;}
  // With the fix above, dy can only be nonzero here via Fn (a bare period/semicolon now falls
@@ -1008,7 +1045,7 @@ void keyboardTick(){
   // prioritizing the overlay the shortcut was typed from.
   if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
-  if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(12,nav.selected);deck.enter();return;}
+  if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(11,nav.selected);deck.enter();return;}
   if(!strcmp(normalized,"ARCHIVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;return;}
   if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;if(fieldBusy()||!PowerStats::monitor.allow())archive.last=NH::ArchiveState::Busy;else archive.save(evidence);return;}
   // WIFI/BLE/LORA: local-only shorthand for MODE 14/13/24, same no-op-radio semantics as
@@ -1089,6 +1126,7 @@ void wexpStatusScreen(){
 }
 void statusScreen(){auto& d=M5Cardputer.Display;
  if(nav.mode()==NH::Mode::Wexp&&wexpStatus){wexpStatusScreen();return;}
+ if(nav.mode()==NH::Mode::Standalone&&dictOverlay){dictionaryScreen();return;}
  const uint16_t green=settings.highContrast?SIGNAL:rgb565(99,196,72),pink=NEON,black=0;
  static char previous[NH::LargeScrollback::VIEW][NH::LargeScrollback::COLS+1]{};static bool colors[NH::LargeScrollback::VIEW]{};static char oldPrompt[40]{};static size_t oldCursor=99;static uint8_t oldBright=0;
  if(!terminalValid){d.setBrightness(activeBrightness());oldBright=activeBrightness();d.fillScreen(black);memset(previous,0,sizeof previous);oldPrompt[0]=0;oldCursor=99;d.drawFastHLine(0,119,240,NEON);terminalValid=true;}
