@@ -1,0 +1,25 @@
+[Unit]
+Description=Night Heron read-only v7 SENTINEL heartbeat
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/nh-sentinel-watch.conf
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/nh-sentinel-watch/sentinel_watch.py serve
+DynamicUser=yes
+RuntimeDirectory=nh-sentinel-watch
+RuntimeDirectoryMode=0755
+UMask=0022
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET
+CapabilityBoundingSet=
+MemoryMax=64M
+Restart=on-failure
+RestartSec=15s
+
+[Install]
+WantedBy=multi-user.target
