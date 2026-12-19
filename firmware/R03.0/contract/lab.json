@@ -31,7 +31,8 @@
         "PING",
         "VERSION",
         "STATUS",
-        "HELP"
+        "HELP",
+        "DICT"
       ]
     ],
     [
@@ -157,17 +158,6 @@
       "Inspect display settings and choose Lab refresh cadence. Device writes remain on the firmware.",
       [
         "DISPLAY STATUS",
-        "ALIASES",
-        "ALIAS LIST"
-      ]
-    ],
-    [
-      "dictionary",
-      "DICTIONARY",
-      "Command & alias reference",
-      "Search the actual R02.9 firmware registry, including device-only commands.",
-      [
-        "DICT",
         "ALIASES",
         "ALIAS LIST"
       ]
@@ -368,5 +358,5 @@
       "secrets_in_status": false
     }
   },
-  "id": "67710423ffe3f2ef"
+  "id": "38534a61850dfff4"
 }

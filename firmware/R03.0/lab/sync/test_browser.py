@@ -38,12 +38,12 @@ with sync_playwright() as p:
     html=html.replace('src="assets/heron.png"','src="'+images['heron']+'"')
     import json
     html=html.replace('<script src="app.js"></script>','<script>const IMG='+json.dumps(images)+';'+js+'</script>')
-    page.set_content(html);page.locator('.tile').last.wait_for();assert page.locator('.tile').count()==10
+    page.set_content(html);page.locator('.tile').last.wait_for();assert page.locator('.tile').count()==9
     assert page.locator('#overview-metrics').inner_text().find('DISCONNECTED')>=0
     page.screenshot(path=str(Path(os.environ.get('NH_PREVIEW_DIR',tempfile.gettempdir()))/'Night-Heron-Lab-R030-Preview.png'),full_page=True)
-    for mid in ['terminal','wexp','nfc','radio','ble','system','wifi','console','settings','dictionary','weather','home']:
+    for mid in ['terminal','wexp','nfc','radio','ble','system','wifi','console','settings','weather','home']:
         page.locator(f'[data-view="{mid}"]').click();assert page.locator('#main').inner_text()
-    page.locator('[data-view="dictionary"]').click();page.locator('#dict-search').fill('GNSS');assert page.locator('tbody tr').count()>0
+    page.locator('[data-view="terminal"]').click();page.locator('#dict-search').fill('GNSS');assert page.locator('tbody tr').count()>0
     page.locator('#connect').click();page.wait_for_function("document.querySelector('#usb-badge').textContent.includes('VERIFIED')&&!document.querySelector('#usb-badge').textContent.includes('UNVERIFIED')")
     page.locator('[data-view="home"]').click();page.locator('[data-collect="device-view"]').click();page.wait_for_function("document.querySelector('#crumb').textContent.includes('SYSTEM')");page.locator('[data-send="POWER"]').click();page.wait_for_function("document.querySelector('#instrument-data').textContent.includes('82%')");assert '—' in page.locator('#instrument-data').inner_text();page.locator('[data-send="POWER"]').click();page.wait_for_function("window.sent.filter(x=>x==='LOCAL POWER\\n').length===2");page.wait_for_timeout(100)
     page.screenshot(path=str(Path(os.environ.get('NH_PREVIEW_DIR',tempfile.gettempdir()))/'Night-Heron-Lab-R030-Power-Mock.png'),full_page=True)
@@ -81,4 +81,4 @@ with sync_playwright() as p:
     page.evaluate("window.contractID='legacy'");page.evaluate(mock);page.locator('#connect').click();page.wait_for_function("document.querySelector('#link-status').textContent.includes('contract mismatch')");page.locator('[data-view="wifi"]').click();assert page.locator('[data-collect="merged"]').is_disabled() and page.locator('[data-send="SURVEY START"]').is_disabled();page.locator('#disconnect').click();page.wait_for_function("document.querySelector('#usb-badge').textContent.includes('DISCONNECTED')")
     assert not errors, errors
     browser.close()
-srv.shutdown();print('PASS: 10-module deck, all routes, dictionary filter, fragmented USB mock handshake, POWER parsing, repeated snapshots, C5 result polling, merged survey, contract, prohibited command rejection, stale data after disconnect, mobile layout; no JavaScript errors.')
+srv.shutdown();print('PASS: 9-module deck, all routes, dictionary filter (terminal), fragmented USB mock handshake, POWER parsing, repeated snapshots, C5 result polling, merged survey, contract, prohibited command rejection, stale data after disconnect, mobile layout; no JavaScript errors.')
