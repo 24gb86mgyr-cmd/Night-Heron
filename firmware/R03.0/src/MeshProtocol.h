@@ -422,6 +422,13 @@ struct Model {
     if (!runs(tab)) return State::Unsupported;
     const bool zb = !strcmp(tab, "zb");
     if (!strcmp(gov, "FAULT") || !strcmp(gov, "RECOVERY") || !strcmp(zb ? zbStack : thStack, "fault")) return State::Fault;
+    // Field contract §10/§11: stack is one of init/ready/fault. Before any zb.state/th.state has
+    // arrived at all (stack==""), Ready is the deliberate default -- CAPS alone already confirmed
+    // the C5 runs this protocol and nothing is known to be wrong yet. But an explicit "init" is a
+    // real, distinct value the C5 does send while the stack is still coming up, and it must not
+    // read back as the same green "READY" state as an actually-initialized stack (the gap ARGUS's
+    // P1A audit asked DAEDALUS to confirm against: "stack initializing").
+    if (!strcmp(zb ? zbStack : thStack, "init")) return State::Waiting;
     if (runJob[0] && (!strcmp(owner, "ZIGBEE") || !strcmp(owner, "THREAD"))) return State::Scanning;
     if (!strcmp(gov, "RUNNING") || !strcmp(gov, "STOPPING")) return State::Busy;
     if (zb ? !strcmp(zbNet, "formed") : (!strcmp(thRole, "child") || !strcmp(thRole, "router") || !strcmp(thRole, "leader")))
