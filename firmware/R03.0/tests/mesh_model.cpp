@@ -263,6 +263,19 @@ static void states() {
   assert(m.state(6000, "zb") == S::Ready);
   assert(m.state(6000 + 45000, "zb") == S::Stale);
   assert(!strcmp(Model::stateName(S::Unsupported), "UNSUPPORTED"));
+  // Regression (ARGUS P1A audit, 19 Dec 2026): an explicit stack=="init" must not read back as
+  // Ready just because none of Fault/Scanning/Busy/Attached matched -- it is its own real state,
+  // distinct from both Ready and from never-yet-observed (stack=="", tested above as Ready).
+  Model init;
+  const char* capsInit =
+      "{\"v\":1,\"t\":\"hdr\",\"op\":\"caps\",\"ok\":true,\"code\":\"OK\",\"boot\":\"9f3a12bc\",\"seq\":1}\n"
+      "{\"t\":\"caps\",\"profile\":\"thread\",\"proto\":\"th\",\"key\":false,\"ctr\":0}\n";
+  assert(init.apply(capsInit, 7000, true) && init.state(7000, "th") == S::Ready);  // stack never observed: still Ready
+  const char* thInit =
+      "{\"v\":1,\"t\":\"hdr\",\"op\":\"status\",\"ok\":true,\"code\":\"OK\",\"boot\":\"9f3a12bc\",\"seq\":2}\n"
+      "{\"t\":\"th.state\",\"stack\":\"init\",\"role\":\"disabled\"}\n";
+  assert(init.apply(thInit, 7100, true) && !strcmp(init.thStack, "init"));
+  assert(init.state(7100, "th") == S::Waiting);  // explicit init: not Ready
 }
 
 int main() {
