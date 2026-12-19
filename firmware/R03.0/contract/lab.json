@@ -183,8 +183,8 @@
     "protocol": "NH-MESH-1",
     "major": 1,
     "card": {
-      "carousel_extra": 2,
-      "carousel_position": 12,
+      "carousel_extra": 1,
+      "carousel_position": 11,
       "shortcut": "M",
       "title": "Zigbee / Thread instrument",
       "cli4_index": null
@@ -368,5 +368,5 @@
       "secrets_in_status": false
     }
   },
-  "id": "57128553a8a1da9b"
+  "id": "67710423ffe3f2ef"
 }
