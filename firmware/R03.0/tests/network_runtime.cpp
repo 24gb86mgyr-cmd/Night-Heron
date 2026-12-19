@@ -18,6 +18,16 @@ int main(){
  // Heartbeat completion preserves manual result, records fresh verification.
  strcpy(C5::last,"MEMORY");strcpy(C5::frame.text,"old result");C5::frame.done=true;C5::automatic=true;C5::heartbeatFrame.done=true;C5::wireStarted=clockMs-200;C5::finish("FRAME COMPLETE");assert(!strcmp(C5::last,"MEMORY")&&!strcmp(C5::frame.text,"old result"));assert(!strcmp(C5::health(),"ONLINE")&&C5::heartbeatMs==200);C5::automatic=true;C5::heartbeatFrame.done=false;C5::finish("TIMEOUT");assert(!strcmp(C5::health(),"RETRYING"));
  C5::automatic=true;C5::identityProbe=true;C5::heartbeatFrame.done=true;strcpy(C5::heartbeatFrame.text,"ESP32-C5 BRIDGE VERSION: v6.7-bridge-safe-candidate\n");C5::finish("FRAME COMPLETE");assert(C5::peer.fresh(clockMs)&&!strcmp(C5::last,"MEMORY")&&!strcmp(C5::frame.text,"old result"));C5::linkDown();assert(!C5::peer.fresh(clockMs));
+ // Failure reasons survive finish(): what the C5 actually said, or the socket error.
+ auto feedFrame=[](NH::C5Frame& f,const char* t){for(;*t;++t)f.push((unsigned char)*t);};
+ C5::automatic=false;C5::frame.reset("0badc0de",false);feedFrame(C5::frame,"ERR server busy; retry\n");C5::finish("INCOMPLETE FRAME");assert(!strcmp(C5::why,"SAID: ERR server busy; retry"));
+ C5::automatic=false;C5::frame.reset("0badc0de",false);C5::finish("INCOMPLETE FRAME");assert(!strcmp(C5::why,"C5 SENT 0 BYTES, NO BEGIN"));
+ C5::automatic=false;C5::frame.reset("0badc0de",false);feedFrame(C5::frame,"@C5 BEGIN 0badc0de\nPART\n");C5::finish("INCOMPLETE FRAME");assert(!strncmp(C5::why,"BEGIN, NO END (",15));
+ errno=ECONNRESET;C5::automatic=false;C5::frame.reset("0badc0de",false);C5::finish("RECEIVE FAILED");assert(!strncmp(C5::why,"RECV RESET E",12));assert(strlen(C5::why)<sizeof C5::why);
+ errno=EPIPE;C5::automatic=false;C5::frame.reset("0badc0de",false);C5::finish("SEND FAILED");assert(!strncmp(C5::why,"SEND PIPE E",11));
+ C5::automatic=false;C5::frame.reset("0badc0de",false);C5::finish("CANCELLED / NOT VERIFIED");assert(!C5::why[0]);
+ C5::why[0]=0;C5::automatic=true;C5::heartbeatFrame.reset("0badc0de",true);feedFrame(C5::heartbeatFrame,"ERR server busy; retry\n");C5::finish("INCOMPLETE FRAME");assert(!strcmp(C5::beatWhy,"SAID: ERR server busy; retry")&&!C5::why[0]);
+ C5::automatic=true;C5::heartbeatFrame.reset("0badc0de",true);C5::heartbeatFrame.done=true;C5::finish("FRAME COMPLETE");assert(!C5::beatWhy[0]);
  Net::stop();assert(!Net::enabled&&Net::savedOK&&!nvs.empty());Net::resume();tick(35000);assert(WiFi.selected=="Home");Net::stop();
  resetReason=ESP_RST_BROWNOUT;Net::load(36000);assert(!Net::enabled&&Net::bootHold);tick(100000);assert(!Net::station);Net::resume();tick(100000);assert(Net::station);Net::stop();resetReason=1;Net::load(110000);tick(116499);assert(!Net::station);tick(116500);assert(Net::station);Net::forget();assert(nvs.empty()&&!Net::enabled&&!Net::savedOK);
  nvsOK=false;enter("Home","password");WiFi.st=WL_CONNECTED;tick(131100);assert(Net::savedOK&&Net::saveError&&nvs.empty());assert(!strcmp(Net::profileState(),"RAM ONLY / SAVE FAILED"));nvsOK=true;enter("Home","password");assert(!Net::saveError&&!nvs.empty());Net::forget();assert(nvs.empty());

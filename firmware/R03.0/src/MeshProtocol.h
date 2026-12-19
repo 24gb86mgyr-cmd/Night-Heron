@@ -377,6 +377,9 @@ struct Model {
   bool bootChanged = false;
   // transport
   uint32_t failAt = 0, okAt = 0; char failText[32]{};
+  // A complete frame arrived but its body is not NH-MESH (legacy or narrower C5 image). Framed TCP works and
+  // the C5 is reachable, so this is reported as UNSUPPORTED, never as a transport failure.
+  bool foreign = false; char foreignText[32]{};
   // MESH STATUS
   bool statusSeen = false; uint32_t statusAt = 0;
   char gov[10]{}, owner[10]{}, runJob[24]{}, fault[48]{};
@@ -413,7 +416,7 @@ struct Model {
   enum class State : uint8_t { Offline, Waiting, Stale, Unsupported, Fault, Scanning, Busy, Attached, Ready };
   State state(uint32_t now, const char* tab) const {
     const Peer p = peer(now);
-    if (p == Peer::Offline) return State::Offline;
+    if (p == Peer::Offline) return foreign ? State::Unsupported : State::Offline;
     if (p == Peer::Waiting || !capsSeen) return State::Waiting;
     if (p == Peer::Stale) return State::Stale;
     if (!runs(tab)) return State::Unsupported;
@@ -434,7 +437,37 @@ struct Model {
   void clearRows() { rowCount = 0; page = pages = total = 0; }
   void transportFail(uint32_t now, const char* why) {
     failAt = now ? now : 1; snprintf(failText, sizeof failText, "%s", why ? why : "no frame");
+    foreign = false; foreignText[0] = 0;
   }
+  // The C5 answered with a well-formed frame that is not NH-MESH (for example "ERR UNKNOWN OR UNAVAILABLE COMMAND").
+  // Whatever capability/profile set we previously learned no longer describes this peer -- it was reflashed to a
+  // different image, or its mesh stack dropped out -- so invalidate it here rather than let MeshDeck keep
+  // rendering a stale Zigbee/Thread profile under a now-foreign peer. Clearing capsSeen also re-arms periodic
+  // capability rediscovery (capsRetryMs() still backs it off while foreign, since only a reflash changes this).
+  void foreignFrame(uint32_t now, const char* firstLine) {
+    transportFail(now, "not NH-MESH"); foreign = true;
+    size_t k = 0;
+    if (firstLine) for (; firstLine[k] && k < sizeof foreignText - 1; ++k) { unsigned char v = (unsigned char)firstLine[k]; foreignText[k] = (v >= 32 && v <= 126) ? char(v) : '.'; }
+    foreignText[k] = 0;
+    capsSeen = false; capsAt = 0; proto[0] = 0; profile[0] = 0; features[0] = 0;
+    // Clearing the *Seen flags alone is not enough: state() reads gov/zbNet/thRole etc.
+    // directly (gated on capsSeen+runs(tab), never on zbSeen/statusSeen), so a stale
+    // zbNet=="formed" from before this peer went foreign would still read back as
+    // Attached the instant a fresh CAPS arrives, before any fresh status/zb.state/
+    // th.state has been seen in this new epoch. Clear the values those paths read, not
+    // just the flags, so recovery starts from Ready/Unsupported like a first discovery.
+    zbSeen = false; thSeen = false; statusSeen = false;
+    gov[0] = 0; owner[0] = 0; runJob[0] = 0; fault[0] = 0; heap = 0; heapMin = 0;
+    wifiUp = false; wifiRssi = 0;
+    zbStack[0] = 0; zbNet[0] = 0; zbPan[0] = 0; zbNote[0] = 0;
+    zbCh = zbPermit = zbDevices = zbReports = 0;
+    thStack[0] = 0; thRole[0] = 0; thName[0] = 0; thPan[0] = 0; thRloc[0] = 0; thNote[0] = 0;
+    thCh = 0; thDataset = false;
+    forgetJob(); clearRows();
+  }
+  // A C5 image without NH-MESH only changes by USB reflash: ask again rarely and skip MESH STATUS meanwhile.
+  uint32_t capsRetryMs() const { return foreign ? 60000u : 10000u; }
+  bool wantsStatus() const { return !foreign; }
 
   void addRow(const char* kind, const char* text, const char* key) {
     if (rowCount >= sizeof rows / sizeof rows[0]) return;
@@ -528,7 +561,7 @@ struct Model {
       p = e ? e + 1 : p + n;
       if (!n) continue;
       char t[16];
-      if (!field(line, "t", t, sizeof t)) { if (first) { transportFail(now, "not NH-MESH"); return false; } continue; }
+      if (!field(line, "t", t, sizeof t)) { if (first) { foreignFrame(now, line); return false; } continue; }
       if (first) {
         uint32_t ver = 0;
         if (strcmp(t, "hdr") || !fieldU32(line, "v", ver) || ver != 1) { transportFail(now, "bad header"); return false; }
@@ -541,7 +574,7 @@ struct Model {
         copyField(line, "detail", lastDetail); fieldU32(line, "seq", seq);
         char pr[8]{}; copyField(line, "profile", pr); if (pr[0]) memcpy(profile, pr, sizeof profile);
         char fwv[40]{}; copyField(line, "fw", fwv); if (fwv[0]) memcpy(fw, fwv, sizeof fw);
-        lastAt = okAt = now ? now : 1;
+        lastAt = okAt = now ? now : 1; foreign = false; foreignText[0] = 0;
         if (!strcmp(lastOp, "page") || !strcmp(lastOp, "list")) { rowCount = 0; rowsReset = true; page = pages = total = 0; }
         // A signed operation answers synchronously or starts its own job; either
         // way an earlier job's results must not be mistaken for its outcome.
