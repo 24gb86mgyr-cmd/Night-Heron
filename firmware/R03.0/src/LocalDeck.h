@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 namespace NH {
-constexpr uint8_t BASE_CARDS=10, DECK_CARDS=16;
+constexpr uint8_t BASE_CARDS=10, DECK_CARDS=15;
 struct LocalDeck {
  uint8_t extra=0; bool open=false;
  uint8_t index(uint8_t legacy)const{return extra?uint8_t(BASE_CARDS+extra-1):legacy;}
@@ -11,7 +11,7 @@ struct LocalDeck {
  void back(){open=false;}
  void reset(){extra=0;open=false;}
 };
-constexpr const char* extraNames[]={"CENTINEL","ZIGBEE/THREAD","NEXUS","MESHCORE","GNSS","4CAST"};
-constexpr const char* extraDetails[]={"C5 health / observed peer","Zigbee / Thread instrument","Linux host / planned","LoRa mesh / local chat","Navigation / saved waypoint","NEXUS forecast / local ZIP"};
+constexpr const char* extraNames[]={"CENTINEL","ZIGBEE/THREAD","NEXUS","MESHCORE","4CAST"};
+constexpr const char* extraDetails[]={"C5 health / observed peer","Zigbee / Thread instrument","Linux host / planned","LoRa mesh / local chat","NEXUS forecast / local ZIP"};
 static_assert(sizeof(extraNames)/sizeof(extraNames[0])==DECK_CARDS-BASE_CARDS,"deck count");
 }
