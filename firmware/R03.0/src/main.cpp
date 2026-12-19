@@ -442,8 +442,7 @@ constexpr Plate plates[]={
  {"SYSTEM","Power / memory / bus","Diagnostics + archive","CORE",5},
  {"WIFI","Wi-Fi station","Local connection","LINK",1},
  {"CONSOLE","Local web AP","Isolated session","CONTROL",9},
- {"SETTINGS","Display / USB","Device preferences","CONFIG",8},
- {"DICTIONARY","Command aliases","User vocabulary","CONFIG",8}
+ {"SETTINGS","Display / USB","Device preferences","CONFIG",8}
 };
 static_assert(sizeof(plates)/sizeof(plates[0])==NH::MODE_COUNT&&NHLab::COUNT==NH::MODE_COUNT,"plate mapping");
 void plateHeader(const char* name,const char* right,bool alert=false){auto& d=M5Cardputer.Display;d.fillRect(0,0,240,16,DARK);d.drawFastHLine(0,15,240,RULE);d.fillRect(0,14,48,2,alert?RED:NEON);ink(8,4,name,SIGNAL,DARK);ink(240-int(strlen(right))*6-8,4,right,alert?RED:AMBER,DARK);}
