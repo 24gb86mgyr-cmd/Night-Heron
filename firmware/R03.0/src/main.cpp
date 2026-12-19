@@ -959,7 +959,7 @@ void keyboardTick(){
    if(systemPage<2)for(char c:keys.word){if(c=='r'||c=='R'){PowerStats::reset();return;}}
   }
 
-  for(char c:keys.word){if(nav.mode()==NH::Mode::Nfc&&(c=='s'||c=='S'))return;if(nav.mode()==NH::Mode::Radio&&radioPage==NH::RadioPage::Position&&(c=='s'||c=='S'))return;if(c=='c'||c=='C'||c=='s'||c=='S'||c=='v'||c=='V'){commandOverlay=true;compatMode=1;choosingMode=false;char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);scrollback.append(r.text);return;}}
+  for(char c:keys.word){if(nav.mode()==NH::Mode::Nfc&&(c=='s'||c=='S'))return;if(nav.mode()==NH::Mode::Radio&&radioPage==NH::RadioPage::Position&&(c=='s'||c=='S'))continue;if(c=='c'||c=='C'||c=='s'||c=='S'||c=='v'||c=='V'){commandOverlay=true;compatMode=1;choosingMode=false;char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);scrollback.append(r.text);return;}}
   if(nav.mode()==NH::Mode::Radio){
    if(dx){if(!BenchRadio::active()&&!BenchGps::active&&!radioQueued()){radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;}return;}
    if(dy&&radioPage==NH::RadioPage::Profile){radioProfileRow=uint8_t((int(radioProfileRow)+dy+6)%6);return;}
