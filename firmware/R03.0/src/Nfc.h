@@ -55,8 +55,16 @@ void finish(){
  if(wireOpen){Wire.end();wireOpen=false;}
 }
 void clearResults(){uid[0]=type[0]=ndefStatus[0]=0;atqa=sak=userBytes=totalBytes=recordCount=shownCount=page=0;identified=false;for(auto& r:records)r=Record{};}
-void enter(){finish();state=IDLE;clearResults();say("IDLE; NS TO SCAN");}
-void leave(){finish();state=IDLE;clearResults();say("IDLE; NS TO SCAN");}
+// A deliberate exit (DEL/escape, or the USB "NFC CANCEL" command -- both of
+// which call leave() unconditionally, even from ERROR/rfWarning) is the
+// operator's explicit cancel/reset gesture, so it's the right place to clear
+// a latched rfWarning. start() itself still refuses on rfWarning and still
+// says "RECONNECT NFC / RESTART": a bare ENTER retry from the faulted state
+// does not silently retry past an unacknowledged warning -- only an explicit
+// leave gives init() a genuine fresh attempt and its own real ACK probe at
+// 0x50 a chance to run again.
+void enter(){finish();state=IDLE;clearResults();rfWarning=false;say("IDLE; NS TO SCAN");}
+void leave(){finish();state=IDLE;clearResults();rfWarning=false;say("IDLE; NS TO SCAN");}
 void error(const char* text){finish();state=ERROR;say(text);}
 void start(Operation op=READ_TAG){
  if(busy())return;
