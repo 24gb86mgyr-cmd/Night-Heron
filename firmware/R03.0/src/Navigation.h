@@ -1,7 +1,7 @@
 #pragma once
 #include "LineInput.h"
 namespace NH {
-enum class Mode : uint8_t { Standalone, Wexp, Nfc, Radio, Ble, Diagnostics, Power, Bus, Network, Web, Settings, Dictionary, Count };
+enum class Mode : uint8_t { Standalone, Wexp, Nfc, Radio, Ble, System, Network, Web, Settings, Dictionary, Count };
 struct ModeCard { const char* title; const char* detail; const char* availability; };
 constexpr ModeCard cards[] = {
  {"TERMINAL", "Local command terminal", "LOCAL / READY"},
@@ -9,9 +9,7 @@ constexpr ModeCard cards[] = {
  {"NFC", "NFC-A test instruments", "LOCAL / GROVE"},
  {"LORA / GNSS", "Radio and positioning", "LORA / GNSS"},
  {"BLUETOOTH", "BLE discovery", "PASSIVE / BENCH"},
- {"DIAGNOSTICS", "System / heap / uptime", "LOCAL / READY"},
- {"POWER", "Battery ADC estimate", "LOCAL / READY"},
- {"BUS", "Grove I2C pin information", "LOCAL / INFO ONLY"},
+ {"SYSTEM", "Power, diagnostics, bus, archive", "LOCAL / READY"},
  {"NETWORK", "Wi-Fi station setup", "LOCAL / ON DEMAND"},
  {"CONSOLE", "Isolated local web", "LOCAL / ON DEMAND"},
  {"SETTINGS", "Display timing and USB", "LOCAL / CONFIGURABLE"},
@@ -35,7 +33,8 @@ struct Navigation {
  // A physical key is ignored during splash; an idle key wakes only.
  bool acceptKey(uint32_t now){tick(now);auto before=state(now);if(before==Screen::Boot)return false;activity=now;return before!=Screen::Idle;}
  void move(int step){if(inMode)return;selected=static_cast<uint8_t>((int(selected)+step+MODE_COUNT)%MODE_COUNT);}
- // Three-column grid, wrap within row/column; skip the unused twelfth slot.
+ // Three-column, four-row grid; skip any slot past MODE_COUNT (currently the
+ // last two of twelve) so wrapping never lands on an unused cell.
  void direction(int dx,int dy){if(inMode)return;int r=selected/3,c=selected%3;if(dx){int width=3;c=(c+dx+width)%width;}if(dy){do{r=(r+dy+4)%4;}while(r*3+c>=MODE_COUNT);}selected=uint8_t(r*3+c);}
  void open(){inMode=true;}
  void home(){inMode=false;}
