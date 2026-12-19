@@ -97,8 +97,8 @@
     [
       "system",
       "SYSTEM",
-      "Hardware & runtime",
-      "Chip, memory, uptime, health and passive subsystem self-test.",
+      "Power, diagnostics & bus",
+      "Battery estimate, charge state, CPU load if supported, chip/memory/uptime health, bus topology and the local evidence archive.",
       [
         "SYSTEM",
         "MEMORY",
@@ -107,30 +107,14 @@
         "CAPS",
         "SELFTEST",
         "CHRONOS",
-        "BUILD"
-      ]
-    ],
-    [
-      "power",
-      "POWER",
-      "Power integrity & runtime",
-      "Battery estimate, charge state, CPU load if supported, voltage and fault history.",
-      [
+        "BUILD",
         "POWER",
         "FAULTS",
-        "HEALTH",
-        "MEMORY",
-        "UPTIME"
-      ]
-    ],
-    [
-      "bus",
-      "BUS",
-      "Peripheral topology",
-      "Inspect the implemented bus mapping. Do not probe unvalidated SD/SPI hardware.",
-      [
         "BUS INFO",
-        "NFC INFO"
+        "NFC INFO",
+        "ARCHIVE STATUS",
+        "ARCHIVE SAVE",
+        "ARCHIVE STORAGE"
       ]
     ],
     [
@@ -199,8 +183,8 @@
     "protocol": "NH-MESH-1",
     "major": 1,
     "card": {
-      "carousel_extra": 3,
-      "carousel_position": 15,
+      "carousel_extra": 2,
+      "carousel_position": 12,
       "shortcut": "M",
       "title": "Zigbee / Thread instrument",
       "cli4_index": null
@@ -384,5 +368,5 @@
       "secrets_in_status": false
     }
   },
-  "id": "f1dc32defb893569"
+  "id": "57128553a8a1da9b"
 }

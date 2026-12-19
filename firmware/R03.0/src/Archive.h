@@ -11,7 +11,7 @@
 // the mechanical SD work and always leaves the bus released on every exit,
 // success or failure, so a denied caller never needs special-case cleanup.
 namespace NH {
-enum class ArchiveState : uint8_t { Ram, Checking, SdReady, Busy, Saving, Verified, Error };
+enum class ArchiveState : uint8_t { Ram, Checking, SdReady, Busy, Saving, Verified, Error, NoCard };
 inline const char* archiveStateName(ArchiveState s){
  switch(s){
   case ArchiveState::Ram:return "RAM";
@@ -20,6 +20,7 @@ inline const char* archiveStateName(ArchiveState s){
   case ArchiveState::Busy:return "BUSY";
   case ArchiveState::Saving:return "SAVING";
   case ArchiveState::Verified:return "VERIFIED";
+  case ArchiveState::NoCard:return "NO CARD";
   default:return "ERROR";
  }
 }
@@ -61,7 +62,7 @@ struct ArchiveStore {
   busy=true;
   j.capture();
   if(!j.frozenCount){strncpy(lastError,"NO SAMPLES",sizeof lastError-1);busy=false;return last=ArchiveState::Error;}
-  if(!mount()){strncpy(lastError,"SD MOUNT FAILED",sizeof lastError-1);busy=false;return last=ArchiveState::Error;}
+  if(!mount()){strncpy(lastError,"NO SD CARD",sizeof lastError-1);busy=false;return last=ArchiveState::NoCard;}
   last=ArchiveState::Saving;
   // Sized for the worst case "/evidence/logs/ev1-xxxxxxxx-xxxxxxxx-xxxx.csv"
   // (45 chars + NUL = 46); part adds ".part" (+5). Keep in sync with lastPath.
