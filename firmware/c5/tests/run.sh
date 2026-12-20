@@ -9,3 +9,4 @@ CORE=components/nh_core
   -I "$CORE/include" "$CORE"/*.c tests/test_core.c -o "$TMP/test_core"
 "$TMP/test_core"
 python3 -I tests/test_client.py
+python3 -I tests/test_job_client.py
