@@ -23,7 +23,9 @@ import argparse
 import hashlib
 import hmac
 import json
+import math
 import os
+import re
 import secrets
 import socket
 import stat
@@ -35,6 +37,9 @@ CMD_MAX = 115
 FRAME_LIMIT = 65536
 CONNECT_TIMEOUT = 2.0
 RESPONSE_DEADLINE = 45.0
+JOB_MAX_RECORDS = 48
+JOB_PAGE_RECORDS = 8
+JOB_TOKEN = re.compile(r"[0-9a-fA-F]{8}-[1-9][0-9]{0,9}\Z")
 
 
 class FrameError(Exception):
@@ -75,15 +80,17 @@ class Reply:
     @property
     def ok(self) -> bool:
         h = self.header
-        return bool(h and h.get("ok"))
+        return bool(h and h.get("ok") is True)
 
 
 def request(host: str, command: str, port: int = 2323, deadline: float = RESPONSE_DEADLINE) -> Reply:
     if not command or len(command) > CMD_MAX or any(ord(c) < 32 or ord(c) > 126 for c in command):
         raise ValueError("command must be 1-115 printable ASCII characters")
+    if not math.isfinite(deadline) or deadline <= 0:
+        raise ValueError("deadline must be finite and positive")
     rid = secrets.token_hex(4)
     t0 = time.monotonic()
-    with socket.create_connection((host, port), timeout=CONNECT_TIMEOUT) as s:
+    with socket.create_connection((host, port), timeout=min(CONNECT_TIMEOUT, deadline)) as s:
         def remaining():
             left = deadline - (time.monotonic() - t0)
             if left <= 0:
@@ -134,6 +141,46 @@ def request(host: str, command: str, port: int = 2323, deadline: float = RESPONS
     return r
 
 
+def job_header(reply: Reply, op: str) -> dict:
+    """A transport frame is not a valid NH-MESH job response by itself."""
+    hdr = reply.header
+    if (not hdr or type(hdr.get("v")) is not int or hdr["v"] != 1
+            or hdr.get("op") != op or type(hdr.get("ok")) is not bool
+            or not isinstance(hdr.get("code"), str)
+            or hdr["ok"] != (hdr["code"] == "OK")
+            or not isinstance(hdr.get("boot"), str)
+            or not re.fullmatch(r"[0-9a-fA-F]{8}", hdr["boot"])):
+        raise FrameError(f"invalid {op} header")
+    if len(reply.records) != len(reply.lines) or any(
+            r.get("t") in ("hdr", "err", "malformed") or not isinstance(r.get("t"), str)
+            for r in reply.records[1:]):
+        raise FrameError(f"incomplete or malformed {op} records")
+    return hdr
+
+
+def job_record(reply: Reply, hdr: dict, previous: dict | None = None) -> dict:
+    jobs = [r for r in reply.records if r.get("t") == "job"]
+    if len(jobs) != 1:
+        raise FrameError("expected exactly one job record")
+    job = jobs[0]
+    token = job.get("job")
+    count, pages = job.get("records"), job.get("pages")
+    if (not isinstance(token, str) or not JOB_TOKEN.fullmatch(token)
+            or token[:8].lower() != hdr["boot"].lower()
+            or not isinstance(job.get("op"), str) or not job["op"]
+            or job.get("state") not in ("running", "done", "failed", "cancelled")
+            or not isinstance(job.get("code"), str)
+            or type(count) is not int or not 0 <= count <= JOB_MAX_RECORDS
+            or type(pages) is not int or not 0 <= pages <= count
+            or (pages == 0) != (count == 0)
+            or pages * JOB_PAGE_RECORDS < count):
+        raise FrameError("invalid job token, state or result counts")
+    if previous is not None and (token.lower() != previous["job"].lower()
+                                or job["op"] != previous["op"]):
+        raise FrameError("job identity changed")
+    return job
+
+
 def load_key(path: str) -> bytes:
     st = os.stat(path)
     if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
@@ -169,21 +216,63 @@ class Client:
         return self.cmd(f"MESH X {self._ctr} {mac16(self.key, caps['boot'], self._ctr, op)} {op}")
 
     def run_job(self, op: str, timeout: float = 60.0, poll: float = 1.0, mutation: bool = False) -> tuple[Reply, list[dict]]:
+        """Return a terminal job with validated result pages, or fail explicitly.
+
+        The job budget begins after the start reply; start has its own bounded
+        response deadline. Never replay a start or signed operation on failure.
+        A client deadline does not imply the radio job has stopped.
+        """
+        if not math.isfinite(timeout) or timeout <= 0 or not math.isfinite(poll) or poll <= 0:
+            raise ValueError("job timeout and poll interval must be finite and positive")
         start = self.mutate(op) if mutation else self.cmd(f"MESH START {canonical(op)}")
-        job = next((x for x in start.records if x.get("t") == "job"), None)
-        if not start.ok or not job:
+        hdr = job_header(start, "x" if mutation else "start")
+        if not start.ok:
             return start, start.records
+        if mutation and not any(x.get("t") == "job" for x in start.records):
+            return start, start.records  # a synchronous signed operation
+        job = job_record(start, hdr)
         token = job["job"]
-        t0 = time.monotonic()
+        end = time.monotonic() + timeout
+
+        def budget() -> float:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise FrameError(f"job {token}: deadline exceeded; radio completion unverified")
+            return min(RESPONSE_DEADLINE, left)
+
         last = start
-        while job.get("state") == "running" and time.monotonic() - t0 < timeout:
-            time.sleep(poll)
-            last = self.cmd(f"MESH POLL {token}")
-            job = next((x for x in last.records if x.get("t") == "job"), job)
+        while job["state"] == "running":
+            time.sleep(min(poll, budget()))
+            last = self.cmd(f"MESH POLL {token}", deadline=budget())
+            hdr = job_header(last, "poll")
+            if not last.ok:
+                return last, last.records
+            job = job_record(last, hdr, job)
+
         records = []
-        for page in range(1, int(job.get("pages", 0)) + 1):
-            p = self.cmd(f"MESH PAGE {token} {page}")
-            records += [x for x in p.records if x.get("t") not in ("hdr", "job")]
+        for page in range(1, job["pages"] + 1):
+            p = self.cmd(f"MESH PAGE {token} {page}", deadline=budget())
+            ph = job_header(p, "page")
+            if not p.ok:
+                raise FrameError(f"job {token}: page {page} failed ({ph['code']})")
+            pj = job_record(p, ph, job)
+            if any(pj[k] != job[k] for k in ("state", "code", "records", "pages")):
+                raise FrameError(f"job {token}: page {page} changed terminal result")
+            # Some NH-MESH v1 replies include an explicit page descriptor;
+            # it is metadata, not one of the radio result records.
+            descriptors = [x for x in p.records if x.get("t") == "page"]
+            if len(descriptors) > 1 or (descriptors and any(
+                    descriptors[0].get(k) != v
+                    for k, v in (("page", page), ("pages", job["pages"]), ("total", job["records"])))):
+                raise FrameError(f"job {token}: page {page} metadata mismatch")
+            rows = [x for x in p.records if x.get("t") not in ("hdr", "job", "page")]
+            if not 1 <= len(rows) <= JOB_PAGE_RECORDS:
+                raise FrameError(f"job {token}: page {page} has invalid record count")
+            records.extend(rows)
+            if len(records) > job["records"]:
+                raise FrameError(f"job {token}: result exceeds declared record count")
+        if len(records) != job["records"]:
+            raise FrameError(f"job {token}: incomplete result pages")
         return last, [job] + records
 
 
@@ -226,10 +315,12 @@ def main(argv=None) -> int:
             last, records = c.run_job(op, timeout=getattr(a, "timeout", 60), mutation=a.cmd == "do")
             for rec in records:
                 print(json.dumps(rec))
-            if a.cmd == "do" and not any(x.get("t") == "job" for x in records):
-                for rec in last.records:
-                    print(json.dumps(rec))
-            return 0 if last.ok and (not records or records[0].get("code", "OK") == "OK") else 1
+            job = next((x for x in records if x.get("t") == "job"), None)
+            if not last.ok:
+                return 1
+            if job is None:
+                return 0 if a.cmd == "do" else 1
+            return 0 if job["state"] == "done" and job["code"] == "OK" else 1
         if a.cmd == "ping-series":
             rtts, failures = [], 0
             for i in range(a.count):
