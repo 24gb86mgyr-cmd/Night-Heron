@@ -266,7 +266,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  }
  else if(is("STATUS")){out.add("LOCAL CLI: READY\nUSB CLI: READY at 115200\nCommands: %lu\n",(unsigned long)commands);if(usbSeen)out.add("Last USB command %lu s ago\n",(unsigned long)((millis()-lastUsb)/1000));else out.add("No USB command observed since boot\n");out.add("NFC: %s\nWi-Fi: %s\nWeb: %s\n",Nfc::message,Net::status,Web::active()?"ON":"OFF");}
  else if(is("CLEAR"))out.add("Local keyboard: CLS clears screen and history.\n");
- else if(is("LAB CONTRACT")){out.add("CONTRACT=%s\nFIRMWARE=%s\nPROTOCOL=CLI4\nDISPLAY=240x135\nMODULES=12\nSURVEY_PAGE_ROWS=8\nEDGE_EVIDENCE=1\nEDGE_FIRMWARE=%s\n",NHLab::ID,NHLab::VERSION,NH::EDGE_VERSION);for(unsigned i=0;i<NHLab::COUNT;++i)out.add("%02u|%s|%s\n",i+1,NHLab::modules[i].id,NHLab::modules[i].title);}
+ else if(is("LAB CONTRACT")){out.add("CONTRACT=%s\nFIRMWARE=%s\nPROTOCOL=CLI4\nDISPLAY=240x135\nMODULES=%u\nSURVEY_PAGE_ROWS=8\nEDGE_EVIDENCE=1\nEDGE_FIRMWARE=%s\n",NHLab::ID,NHLab::VERSION,NHLab::COUNT,NH::EDGE_VERSION);for(unsigned i=0;i<NHLab::COUNT;++i)out.add("%02u|%s|%s\n",i+1,NHLab::modules[i].id,NHLab::modules[i].title);}
  else if(is("LAB EVIDENCE STATUS")){out.add("EDGE_EVIDENCE=1 LIVE_COUNT=%u LIVE_DROPPED=%lu\n",evidence.count,(unsigned long)evidence.dropped);evidenceMeta(out);}
  else if(is("LAB EVIDENCE SNAPSHOT")){evidence.capture();evidenceMeta(out);}
  else if(!strncmp(cmd,"LAB EVIDENCE PAGE ",18)){unsigned page=0;if(!NH::evidencePage(cmd+18,page))out.add("ERR evidence page 1-8\n");else evidencePageReply(out,page);}
