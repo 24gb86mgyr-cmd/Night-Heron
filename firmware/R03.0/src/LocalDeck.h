@@ -3,7 +3,10 @@
 namespace NH {
 // Stage 4: Dictionary folded into Standalone (Fn+D overlay), so BASE_CARDS drops to 9; the four
 // extras shift down by one absolute slot again, same as Stage 3's CENTINEL removal.
-constexpr uint8_t BASE_CARDS=9, DECK_CARDS=13;
+// Stage 6: NEXUS was a static "planned" placeholder with no backend behind it (issue #46 P0) --
+// removed rather than left as empty UI. MESHCORE and 4CAST each shift down one extra slot; the
+// absolute carousel position of extras before NEXUS (ZIGBEE/THREAD) is unchanged.
+constexpr uint8_t BASE_CARDS=9, DECK_CARDS=12;
 struct LocalDeck {
  uint8_t extra=0; bool open=false;
  uint8_t index(uint8_t legacy)const{return extra?uint8_t(BASE_CARDS+extra-1):legacy;}
@@ -13,7 +16,7 @@ struct LocalDeck {
  void back(){open=false;}
  void reset(){extra=0;open=false;}
 };
-constexpr const char* extraNames[]={"ZIGBEE/THREAD","NEXUS","MESHCORE","4CAST"};
-constexpr const char* extraDetails[]={"Zigbee / Thread instrument","Linux host / planned","LoRa mesh / local chat","NEXUS forecast / local ZIP"};
+constexpr const char* extraNames[]={"ZIGBEE/THREAD","MESHCORE","4CAST"};
+constexpr const char* extraDetails[]={"Zigbee / Thread instrument","LoRa mesh / local chat","NEXUS forecast / local ZIP"};
 static_assert(sizeof(extraNames)/sizeof(extraNames[0])==DECK_CARDS-BASE_CARDS,"deck count");
 }
