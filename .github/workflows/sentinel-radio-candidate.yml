@@ -1,0 +1,58 @@
+name: SENTINEL radio-lifecycle candidate (unflashed)
+on:
+  pull_request:
+    branches: [main]
+    paths: ['firmware/c5/**', '.github/workflows/sentinel-radio-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: startsWith(github.head_ref, 'argus/c5-radio-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Portable tests
+        run: bash firmware/c5/tests/run.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/nh-sdk
+          key: nh-sdk-${{ hashFiles('firmware/c5/sdk.lock') }}-v1
+      - name: Fetch pinned SDKs
+        run: bash firmware/c5/tools/fetch-sdk.sh
+      - name: Build all three unflashed candidates
+        working-directory: firmware/c5
+        run: |
+          . tools/env.sh
+          ./build.sh
+          python3 tools/make-manifest.py --verify-source release
+          for p in wexp zigbee thread; do
+            (cd release/$p && sha256sum --strict -c SHA256SUMS)
+          done
+      - name: Show exact regenerated manifest metadata (not hardware qualification)
+        working-directory: firmware/c5
+        run: |
+          for p in wexp zigbee thread; do
+            echo "=== $p manifest.json ==="
+            cat "release/$p/manifest.json"
+            echo "=== $p SHA256SUMS ==="
+            cat "release/$p/SHA256SUMS"
+          done
+          echo "=== index.json ==="
+          cat release/index.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-radio-lifecycle-unflashed
+          path: firmware/c5/release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-radio-lifecycle-debug-symbols
+          path: |
+            firmware/c5/build/*/nh_sentinel_mesh.elf
+            firmware/c5/build/*/nh_sentinel_mesh.map
+            firmware/c5/build/*/sdkconfig
+          if-no-files-found: error

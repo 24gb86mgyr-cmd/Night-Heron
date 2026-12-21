@@ -7,6 +7,7 @@
 #include "nh_jobs.h"
 #include "nh_json.h"
 #include "nh_proto.h"
+#include "nh_radio_pending.h"
 #include "nh_text.h"
 #include "nh_zcl_fmt.h"
 
@@ -272,6 +273,32 @@ static void test_jobs(void)
     }
 }
 
+static void test_radio_pending(void)
+{
+    nh_radio_pending_t p = {0};
+    CHECK(!nh_radio_pending_begin(&p, 0, 100));
+    CHECK(nh_radio_pending_begin(&p, 17, 100));
+    CHECK(nh_radio_pending_channel(&p, 17, 11));
+    CHECK(!nh_radio_pending_channel(&p, 17, 11));
+    CHECK(nh_radio_pending_channel(&p, 17, 26));
+    CHECK(!nh_radio_pending_channel(&p, 17, 10));
+    CHECK(!nh_radio_pending_channel(&p, 17, 27));
+    CHECK(!nh_radio_pending_channel(&p, 18, 12));
+    CHECK(!nh_radio_pending_end(&p, 18));
+    CHECK(nh_radio_pending_abandon(&p, 17));
+    CHECK(p.abandoned && p.job == 17 && p.started == 100);
+    CHECK(!nh_radio_pending_channel(&p, 17, 12));
+    /* Hours later still no reuse until actual SDK completion. */
+    CHECK(!nh_radio_pending_begin(&p, 18, 3600000));
+    CHECK(nh_radio_pending_end(&p, 17));
+    CHECK(!p.job && !p.channels && !p.abandoned);
+    CHECK(nh_radio_pending_begin(&p, 18, 3600001));
+    CHECK(!nh_radio_pending_end(&p, 17)); /* stale callback cannot clear it */
+    CHECK(!nh_radio_pending_abandon(&p, 17));
+    CHECK(nh_radio_pending_channel(&p, 18, 11));
+    CHECK(nh_radio_pending_end(&p, 18));
+}
+
 static void test_zcl(void)
 {
     char out[64], raw[64];
@@ -309,6 +336,7 @@ int main(void)
     test_auth();
     test_gov();
     test_jobs();
+    test_radio_pending();
     test_zcl();
     if (failures) {
         fprintf(stderr, "c5 core: %d/%d checks failed\n", failures, checks);
