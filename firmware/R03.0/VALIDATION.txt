@@ -25,5 +25,6 @@ remains plausible, not proven.
 PASS (native): tests/punctuation.cpp -- arrowIntent truth table for , . ; / < > : ? across
 Fn/Shift/Ctrl/typing, 10.0.0.92 and 10.0.0.190:8788 through the terminal path, Fn history
 and cursor kept, TCA8418 inverse exact for all 56 keys.
-Follow-up commit: KEYTRACE pauses (one note, nothing per key) while the Wi-Fi password field is active.
+Follow-up commits: KEYTRACE pauses (one note, nothing per key) while the Wi-Fi password field is active,
+checked both before and after each press is handled (Enter/Backspace can close the field mid-press).
 NOT RUN on hardware for the follow-up commit: KEYTRACE redaction (dummy text only).

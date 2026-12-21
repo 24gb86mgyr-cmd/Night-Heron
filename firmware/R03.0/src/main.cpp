@@ -903,15 +903,17 @@ void settingsScreen(){auto& d=M5Cardputer.Display;d.setBrightness(NH::powerBrigh
 // over USB, but traced text is visible on screen: use dummy text while tracing.
 static bool keyTrace=false;
 struct KeyTraceScope{
- bool on=false,decided=false,typing=false;int dx=0,dy=0;uint64_t added=0;size_t d0=0,w0=0;const char* note="";
+ bool on=false,decided=false,typing=false,secretBefore=false;int dx=0,dy=0;uint64_t added=0;size_t d0=0,w0=0;const char* note="";
  const Keyboard_Class::KeysState* keys=nullptr;
  ~KeyTraceScope(){
   if(!on||!keys)return;
   // Wi-Fi password field: record nothing about its keys. Characters, positions, modifiers, the
   // length counter, even one line per press (the count is the length) could each help
   // reconstruct the password, so the trace pauses with a single note until the field closes.
+  // Checked before AND after the press was handled: Enter (submit) or Backspace on an empty
+  // field closes it during handling, and that press still belongs to the password field.
   static bool pausedNoted=false;
-  if(Net::input==2){if(!pausedNoted){scrollback.append("KEYTRACE paused: Wi-Fi password field");pausedNoted=true;}return;}
+  if(secretBefore||Net::input==2){if(!pausedNoted){scrollback.append("KEYTRACE paused: Wi-Fi password field");pausedNoted=true;}return;}
   pausedNoted=false;
   char b[200];size_t n=0;auto put=[&](const char* f,auto... v){if(n<sizeof b){int w=snprintf(b+n,sizeof b-n,f,v...);if(w>0)n+=size_t(w);if(n>=sizeof b)n=sizeof b-1;}};
   put("%s","K");
@@ -933,10 +935,11 @@ void keyboardTick(){
  static uint64_t previous=0;uint64_t current=0;for(const auto& pos:k.keyList())if(pos.x>=0&&pos.x<14&&pos.y>=0&&pos.y<4)current|=uint64_t(1)<<(pos.y*14+pos.x);
  if(keyTrace){static uint32_t offGridWas=0;uint32_t offGrid=0;char b[64]{};size_t n=0;
   for(const auto& pos:k.keyList())if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4){offGrid=offGrid*131u+uint32_t(pos.x*16+pos.y+1);if(n<sizeof b-12)n+=size_t(snprintf(b+n,sizeof b-n," @%d,%d",pos.x,pos.y));}
+  // The off-table report runs before any handling, so Net::input is still the press-time state.
   if(offGrid&&offGrid!=offGridWas&&Net::input!=2){char line[80];snprintf(line,sizeof line,"K DROP%s off 4x14 table",b);scrollback.append(line);dirty=true;}
   offGridWas=offGrid;}
  uint64_t added=current&~previous;previous=current;if(!added)return;
- KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;}
+ KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;trace.secretBefore=Net::input==2;}
  const uint32_t now=millis();dirty=true;
  if(!nav.acceptKey(now)){trace.note="WAKE/SPLASH";return;}
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;
