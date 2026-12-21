@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 namespace NHLab {
-constexpr char ID[]="38534a61850dfff4";
+constexpr char ID[]="505836f5599932f2";
 constexpr char VERSION[]="R03.0-SYNC";
 constexpr uint16_t rgb(unsigned r,unsigned g,unsigned b){return uint16_t(((r&248)<<8)|((g&252)<<3)|(b>>3));}
 constexpr uint16_t BG=rgb(7,6,10);
@@ -25,8 +25,7 @@ constexpr Module modules[]={
  {"radio","RADIO"},
  {"ble","BLE"},
  {"system","SYSTEM"},
- {"wifi","WIFI"},
- {"console","CONSOLE"},
+ {"wifi","NETWORK"},
  {"settings","SETTINGS"},
 };
 constexpr unsigned COUNT=sizeof(modules)/sizeof(modules[0]);

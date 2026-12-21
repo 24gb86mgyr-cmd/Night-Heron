@@ -120,9 +120,9 @@
     ],
     [
       "wifi",
-      "WIFI",
-      "Network & dual-band discovery",
-      "Separate local association from C5 reachability. Remote discovery uses the C5 diagnostic path.",
+      "NETWORK",
+      "Network, discovery & local console",
+      "Separate local association from C5 reachability. Remote discovery uses the C5 diagnostic path. The device's CONSOLE page (key L) runs the isolated local web session; session state and faults are observed here.",
       [
         "NETINFO",
         "C5 INFO",
@@ -133,15 +133,7 @@
         "C5 CANCEL",
         "SURVEY STATUS",
         "SURVEY START",
-        "SURVEY CANCEL"
-      ]
-    ],
-    [
-      "console",
-      "CONSOLE",
-      "Session observability",
-      "View local service state, fault events and timestamped request results.",
-      [
+        "SURVEY CANCEL",
         "STATUS",
         "WEB STATUS",
         "FIELD STATUS",
@@ -358,5 +350,5 @@
       "secrets_in_status": false
     }
   },
-  "id": "38534a61850dfff4"
+  "id": "505836f5599932f2"
 }
