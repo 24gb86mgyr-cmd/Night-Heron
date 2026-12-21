@@ -1,7 +1,7 @@
 {
   "schema": "NH-RELEASE-C5-1",
   "profile": "zigbee",
-  "firmware_id": "v8.0.0-mesh-zigbee",
+  "firmware_id": "v8.0.1-rc1-mesh-zigbee",
   "target": "esp32c5",
   "idf_version": "v5.5.6",
   "chip": "esp32c5",
@@ -32,16 +32,16 @@
     {
       "offset": "0x10000",
       "file": "nh-sentinel-zigbee.bin",
-      "bytes": 1266816,
-      "sha256": "f93591f765aeff64e49d98327a297f6b0ed46e1e4e429746d5554e1992af8b82"
+      "bytes": 1269536,
+      "sha256": "1719ed4aa462d92d1fe77afeb9492bd036ca81ed87aed2a8bd5af2acb1731539"
     }
   ],
   "app_partition_bytes": 3145728,
-  "app_bytes": 1266816,
-  "app_partition_used_pct": 40.27,
+  "app_bytes": 1269536,
+  "app_partition_used_pct": 40.36,
   "config": {
     "CONFIG_NH_PROFILE_ZIGBEE": "y",
-    "CONFIG_NH_FW_VERSION": "v8.0.0",
+    "CONFIG_NH_FW_VERSION": "v8.0.1-rc1",
     "CONFIG_ESP_COEX_SW_COEXIST_ENABLE": "y",
     "CONFIG_SPIRAM": "y",
     "CONFIG_ZB_ENABLED": "y"
@@ -67,8 +67,8 @@
     "matches_lock": true
   },
   "source": {
-    "sha256": "84908be1938942a214566da47b20478f4f32b86be5fb7324c06c31ca6f785e81",
-    "files": 38,
+    "sha256": "40832e234787989099a01dbe3bc353360913750381951bc3289458499b99206b",
+    "files": 39,
     "roots": [
       "CMakeLists.txt",
       "partitions.csv",
