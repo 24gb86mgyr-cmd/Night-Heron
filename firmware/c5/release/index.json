@@ -12,9 +12,9 @@
       "app_bytes": 913296
     },
     "zigbee": {
-      "firmware_id": "v8.0.0-mesh-zigbee",
-      "app_sha256": "f93591f765aeff64e49d98327a297f6b0ed46e1e4e429746d5554e1992af8b82",
-      "app_bytes": 1266816
+      "firmware_id": "v8.0.1-rc1-mesh-zigbee",
+      "app_sha256": "1719ed4aa462d92d1fe77afeb9492bd036ca81ed87aed2a8bd5af2acb1731539",
+      "app_bytes": 1269536
     }
   },
   "sdk": {
@@ -38,8 +38,8 @@
     "matches_lock": true
   },
   "source": {
-    "sha256": "84908be1938942a214566da47b20478f4f32b86be5fb7324c06c31ca6f785e81",
-    "files": 38,
+    "sha256": "40832e234787989099a01dbe3bc353360913750381951bc3289458499b99206b",
+    "files": 39,
     "roots": [
       "CMakeLists.txt",
       "partitions.csv",
