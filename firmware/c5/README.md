@@ -5,14 +5,14 @@ Native ESP-IDF firmware for the SENTINEL ESP32-C5 that adds its built-in IEEE 80
 | Image | Firmware ID | Radio role |
 | :--- | :--- | :--- |
 | `wexp` | `v8.0.0-mesh-wexp` | General WEXP bridge (legacy verbs, Wi-Fi scans). No 802.15.4. |
-| `zigbee` | `v8.0.0-mesh-zigbee` | Zigbee coordinator (ESP Zigbee SDK 2.1.1), native radio, Wi-Fi coexistence |
+| `zigbee` | `v8.0.1-rc1-mesh-zigbee` | Zigbee coordinator, **unflashed radio-lifecycle candidate** (ESP Zigbee SDK 2.1.1) |
 | `thread` | `v8.0.0-mesh-thread` | OpenThread FTD (router/leader capable), native radio, Wi-Fi coexistence |
 
 All three keep the framed TCP service on port 2323 (`@C5 <8 hex> <command>` → `@C5 BEGIN` … `@C5 END`, one request per connection) and add NH-MESH v1 (see `PROTOCOL-MESH.md`). Reading is open on the lab LAN. **Changing a network requires either the local USB/UART console or a signed `MESH X` request.** The 32-byte key is provisioned only over USB and is never reported back.
 
 This is separate from the CENTINEL v8 Arduino candidate in the Night-Heron-SENTINEL repository, which does NEXUS telemetry and leaves Zigbee/Thread out. Each is flashed on its own; they do not run together.
 
-**Status: built and host-tested only. Nothing here has been flashed or radio-tested.** Acceptance gates B–H (real Zigbee and Thread, three-node path, coexistence, recovery, endurance) are open.
+**Status: hardware qualification incomplete.** HERON flashed the earlier `v8.0.0-mesh-zigbee` on the C5 and confirmed framed transport and Zigbee stack initialization; energy scans timed out without records, and formation did not complete. The `v8.0.1-rc1` source candidate is not flashed or radio-qualified. Acceptance gates B–H (real Zigbee and Thread, three-node path, coexistence, recovery, endurance) remain open.
 
 ## Build
 
@@ -94,6 +94,22 @@ Local console commands bypass signing on purpose. Physical access is the authori
 - **Lab:** `lab/sync/zigbee-thread.html` over Web Serial through the Cardputer. Operations still need ENTER on the Cardputer.
 - **NEXUS:** `nexus/` collects read-only observations into CHRONICLE and MQTT.
 - **Host:** `python3 tools/nh_mesh.py --host 10.0.0.92 caps`; signed operations need `--key-file` (mode 600).
+
+## Radio-lifecycle candidate (Zigbee)
+
+The original bench observed `zb.energy` TIMEOUT with zero records, a subsequent scan submission returning `0x0003` (SDK 2.1.1 `EZB_ERR_INV_STATE`), and `zb.form` TIMEOUT with `zb.state.net=forming`. The first cause of missing radio callbacks is not established.
+
+The RC1 changes retain an SDK scan/form token after the host job ends, until its real completion signal arrives. No time-based release, automatic retry, key change, network erase or self-reboot occurs. Scan/formation actions return BUSY while completion is pending; status and framed transport remain available. SDK request submission, first result and terminal/late completion are logged to USB serial. BDB channel setters are checked and FORM restricts both masks to the explicitly requested channel. ED results must be real, distinct channels 11–26: 16 = OK, 1–15 = PARTIAL, zero on SDK completion = RADIO_FAULT. An active scan with zero beacons may legitimately complete OK.
+
+Candidate acceptance (after backup, successful pinned SDK build and artifact verification):
+
+1. From a fresh boot, run `python3 tools/nh_mesh.py --host 10.0.0.92 status`; record boot ID, firmware ID and Wi-Fi channel. Capture C5 USB serial logs.
+2. Run `python3 tools/nh_mesh.py --host 10.0.0.92 run ZB ENERGY`. Require `done / OK` and sixteen unique, genuine `zb.ed` records; no synthetic rows.
+3. If ENERGY times out, collect the full job, fresh status and USB logs. Confirm subsequent actions report BUSY if the SDK is still pending; do not queue repeated scans. Allow a late callback to reconcile, or perform an intentional normal reboot if none arrives. Repeat the fresh-boot test independently on an owned 2.4 GHz Wi-Fi network and the existing 5 GHz network to isolate coexistence. Do not erase NVS.
+4. Only on the authorized test network and when `net=none`, test FORM with explicit physical confirmation; require returned `zb.formed`, `net=formed`, requested channel and closed joining. If it times out while forming, capture logs and status; do not retry automatically.
+5. Flash the independently built Thread image after restoring/recording the baseline. Verify `th.energy` results, attachment to the owned test dataset, peer reachability, cancellation/reboot recovery and no unexpected Wi-Fi regressions.
+
+This is a diagnostic and lifecycle candidate, not proof that the SDK/RF fault has been fixed. A new build changes source digests: the committed release manifests remain the baseline until CI generates and verifies updated hashes. Keep hardware-qualification flags false until HERON confirms the measured results.
 
 ## Bench run order (one qualification pass; record every result, failures included)
 
