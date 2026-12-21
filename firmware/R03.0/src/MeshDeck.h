@@ -16,6 +16,7 @@
 //    "C5 MESH ...", updates the same view model.
 #include <Preferences.h>
 #include "MeshProtocol.h"
+#include "MeshDisplay.h"
 
 namespace Console {
 namespace MeshUi {
@@ -35,10 +36,20 @@ static char jobToken[24]{}; static bool fetchJobPage = false; static uint32_t jo
 static char device[8]{};
 static char confirmOp[80]{}, confirmText[40]{};
 static char notice[44] = "R REFRESH / S SCAN";
+// Which stack the current notice is about ('z', 't', or 0 for either): a Zigbee job result is
+// not shown on the Thread tab and vice versa.
+static char noticeTab = 0;
+// Last finished SCAN/ENERGY job per stack, from real C5 job results only.
+static NH::Mesh::Display::JobMemory lastJobs;
 static uint8_t key[32]; static bool haveKey = false; static char keyFp[9]{};
 static uint32_t ctr = 0;
 
-static void say(const char* s) { snprintf(notice, sizeof notice, "%s", s); dirty = true; }
+static void say(const char* s) { snprintf(notice, sizeof notice, "%.*s", NH::Mesh::Display::LINE_CHARS, s); noticeTab = 0; dirty = true; }
+static void sayJob() {  // finished job: one line that fits, tagged with its stack, remembered per stack
+  char b[44]; NH::Mesh::Display::jobSummary(model.jobOp, model.jobCode, model.jobRecords, model.jobDetail, b, sizeof b);
+  say(b); noticeTab = NH::Mesh::Display::protoOf(model.jobOp);
+  lastJobs.record(model.jobOp, model.jobCode, model.jobRecords, model.boot);
+}
 static bool due(uint32_t now, uint32_t at) { return int32_t(now - at) >= 0; }
 
 static void loadKey() {
@@ -84,7 +95,7 @@ static void startList(const char* cmd, uint32_t page) {
 
 static void afterReply(uint32_t now) {
   const char* op = model.lastOp;
-  if (model.bootChanged) { jobToken[0] = 0; fetchJobPage = false; say("C5 RESTARTED / CAPS RENEWED"); nextCaps = now; }
+  if (model.bootChanged) { jobToken[0] = 0; fetchJobPage = false; lastJobs.clear(); say("C5 RESTARTED / CAPS RENEWED"); nextCaps = now; }
   if (!tabChosen && model.capsSeen && (model.runs("th") || model.runs("zb"))) { threadTab = model.runs("th"); tabChosen = true; }
   if (!model.lastOk) {
     char b[44]; snprintf(b, sizeof b, "%s %.30s", model.lastCode, model.lastDetail); say(b);
@@ -103,9 +114,9 @@ static void afterReply(uint32_t now) {
       nextPoll = now + 1200;
     } else if (model.jobPages) {
       fetchJobPage = true; jobPage = 1;
-      char b[44]; snprintf(b, sizeof b, "%s %s %lu REC", model.jobOp, model.jobCode, (unsigned long)model.jobRecords); say(b);
+      sayJob();
     } else {
-      char b[44]; snprintf(b, sizeof b, "%s %s %.22s", model.jobOp, model.jobCode, model.jobDetail); say(b);
+      sayJob();
       nextStatus = now;
     }
   }
@@ -225,6 +236,11 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
   if (view == View::Status) {
     if (dx) { threadTab = !threadTab; tabChosen = true; dirty = true; return true; }
     bool zb = !threadTab;
+    // This tab's stack is not in the running C5 image: every action would only be refused.
+    if (c && c != 'R' && !model.runs(zb ? "zb" : "th")) {
+      say(!model.capsSeen ? "WAITING FOR C5 CAPS / R REFRESH" : zb ? "ZIGBEE NOT IN THIS C5 IMAGE" : "THREAD NOT IN THIS C5 IMAGE");
+      return true;
+    }
     switch (c) {
       case 'R': nextCaps = nextStatus = now; model.capsSeen = false; say("REFRESHING"); return true;
       case 'S': snprintf(want, sizeof want, "MESH START %s SCAN", proto()); say("SCAN REQUESTED"); return true;
@@ -301,7 +317,8 @@ void draw() {
   const auto st = model.state(now, threadTab ? "th" : "zb");
   using S = NH::Mesh::Model::State;
   const uint16_t stc = st == S::Attached || st == S::Ready ? SIGNAL : st == S::Offline || st == S::Fault ? RED : st == S::Waiting ? MUTED : AMBER;
-  d.fillCircle(150, 23, 3, stc); line(157, 20, NH::Mesh::Model::stateName(st), stc);
+  // READY is the stack's own report; it is not evidence the radio has done anything.
+  d.fillCircle(150, 23, 3, stc); line(157, 20, st == S::Ready ? "STACK READY" : NH::Mesh::Model::stateName(st), stc);
   d.drawFastHLine(0, 32, 240, RULE);
   const bool live = model.runs(threadTab ? "th" : "zb");
   if (view == View::Confirm) {
@@ -334,41 +351,53 @@ void draw() {
     else footer("UP/DN SELECT  L/R PAGE  ENTER", notice);
     return;
   }
-  // status view
+  // status view: rows come from NH::Mesh::Display::ROW only (see MeshDisplay.h)
+  const int* R = NH::Mesh::Display::ROW;
   if (!model.capsSeen && model.foreign) {
-    line(8, 38, "C5 REACHABLE / NO NH-MESH", AMBER);
-    line(8, 52, model.foreignText, MUTED);
-    line(8, 66, "This C5 image has no mesh:", MUTED); line(8, 78, "flash a v8 mesh profile on C5", MUTED);
+    line(8, R[0], "C5 REACHABLE / NO NH-MESH", AMBER);
+    line(8, R[1], model.foreignText, MUTED);
+    line(8, R[2], "This C5 image has no mesh:", MUTED); line(8, R[3], "flash a v8 mesh profile on C5", MUTED);
   } else if (!model.capsSeen) {
-    line(8, 38, peer == NH::Mesh::Peer::Offline ? "C5 NOT REACHABLE" : "WAITING FOR MESH CAPS", peer == NH::Mesh::Peer::Offline ? RED : AMBER);
-    line(8, 52, peer == NH::Mesh::Peer::Offline ? model.failText : "C5 / TCP 2323 / NH-MESH v1", MUTED);
-    line(8, 66, "v7 images answer UNSUPPORTED:", MUTED); line(8, 78, "flash a v8 mesh profile on C5", MUTED);
+    line(8, R[0], peer == NH::Mesh::Peer::Offline ? "C5 NOT REACHABLE" : "WAITING FOR MESH CAPS", peer == NH::Mesh::Peer::Offline ? RED : AMBER);
+    line(8, R[1], peer == NH::Mesh::Peer::Offline ? model.failText : "C5 / TCP 2323 / NH-MESH v1", MUTED);
+    line(8, R[2], "v7 images answer UNSUPPORTED:", MUTED); line(8, R[3], "flash a v8 mesh profile on C5", MUTED);
   } else if (!live) {
-    snprintf(b, sizeof b, "C5 RUNS %s", model.profile); line(8, 38, b, AMBER);
-    line(8, 52, threadTab ? "THREAD NOT IN THIS IMAGE" : "ZIGBEE NOT IN THIS IMAGE", IVORY);
-    line(8, 66, "Profiles are separate images;", MUTED); line(8, 78, "switch by USB reflash only.", MUTED);
+    snprintf(b, sizeof b, "C5 RUNS %s", model.profile); line(8, R[0], b, AMBER);
+    line(8, R[1], threadTab ? "THREAD NOT IN THIS IMAGE" : "ZIGBEE NOT IN THIS IMAGE", IVORY);
+    line(8, R[2], "Separate image: USB reflash only", MUTED);
   } else if (!threadTab) {
-    snprintf(b, sizeof b, "STACK %s  NET %s", model.zbStack, model.zbNet); line(8, 37, b, !strcmp(model.zbStack, "ready") ? SIGNAL : AMBER);
+    snprintf(b, sizeof b, "STACK %s  NET %s", model.zbStack, model.zbNet); line(8, R[0], b, !strcmp(model.zbStack, "ready") ? SIGNAL : AMBER);
+    const bool stalled = lastJobs.formStalled(model.zbNet, model.boot);
+    uint16_t c1 = model.zbPermit ? AMBER : IVORY;
     if (!strcmp(model.zbNet, "formed")) snprintf(b, sizeof b, "CH %lu  PAN %s  PERMIT %lus", (unsigned long)model.zbCh, model.zbPan, (unsigned long)model.zbPermit);
+    else if (stalled) { snprintf(b, sizeof b, "FORM TIMEOUT / STILL FORMING"); c1 = AMBER; }
+    else if (!strcmp(model.zbNet, "forming")) { snprintf(b, sizeof b, "FORMING / WAITING FOR STACK"); c1 = AMBER; }
     else snprintf(b, sizeof b, "NO NETWORK / F FORMS CH 15");
-    line(8, 49, b, model.zbPermit ? AMBER : IVORY);
-    snprintf(b, sizeof b, "DEVICES %lu  REPORTS %lu", (unsigned long)model.zbDevices, (unsigned long)model.zbReports); line(8, 61, b, VIOLET);
+    line(8, R[1], b, c1);
+    snprintf(b, sizeof b, "DEVICES %lu  REPORTS %lu", (unsigned long)model.zbDevices, (unsigned long)model.zbReports); line(8, R[2], b, VIOLET);
   } else {
-    snprintf(b, sizeof b, "STACK %s  ROLE %s", model.thStack, model.thRole); line(8, 37, b, !strcmp(model.thRole, "leader") || !strcmp(model.thRole, "router") || !strcmp(model.thRole, "child") ? SIGNAL : AMBER);
+    snprintf(b, sizeof b, "STACK %s  ROLE %s", model.thStack, model.thRole); line(8, R[0], b, !strcmp(model.thRole, "leader") || !strcmp(model.thRole, "router") || !strcmp(model.thRole, "child") ? SIGNAL : AMBER);
     if (model.thDataset) snprintf(b, sizeof b, "%.16s CH %lu PAN %s", model.thName, (unsigned long)model.thCh, model.thPan);
     else snprintf(b, sizeof b, "NO DATASET / F FORM  K JOIN");
-    line(8, 49, b, IVORY);
-    snprintf(b, sizeof b, "RLOC %s  BR: NOT CONFIGURED", model.thRloc[0] ? model.thRloc : "--"); line(8, 61, b, VIOLET);
+    line(8, R[1], b, IVORY);
+    snprintf(b, sizeof b, "RLOC %s  BR: NOT CONFIGURED", model.thRloc[0] ? model.thRloc : "--"); line(8, R[2], b, VIOLET);
   }
   if (model.capsSeen) {
-    if (jobToken[0]) snprintf(b, sizeof b, "JOB %s %s %lu REC", model.jobOp, model.jobRunning() ? "RUNNING" : model.jobCode, (unsigned long)model.jobRecords);
-    else snprintf(b, sizeof b, "GOV %s  HEAP %luK", model.gov[0] ? model.gov : "--", (unsigned long)model.heap / 1024);
-    line(8, 73, b, model.jobRunning() ? AMBER : MUTED);
-    snprintf(b, sizeof b, "%.24s / %s", model.fw, model.boot); line(8, 85, b, MUTED);
+    // Row 4: a running job of this tab's stack, else this stack's last SCAN/ENERGY outcomes,
+    // else governor and heap. Another stack's job is never shown here.
+    const bool ownJob = jobToken[0] && NH::Mesh::Display::protoOf(model.jobOp) == (threadTab ? 't' : 'z');
+    uint16_t c4 = MUTED;
+    if (live && ownJob && model.jobRunning()) { snprintf(b, sizeof b, "JOB %s RUNNING", model.jobOp); c4 = AMBER; }
+    else if (!(live && lastJobs.summary(threadTab, b, sizeof b))) snprintf(b, sizeof b, "GOV %s  HEAP %luK", model.gov[0] ? model.gov : "--", (unsigned long)model.heap / 1024);
+    line(8, R[3], b, c4);
+    snprintf(b, sizeof b, "%.24s / %s", model.fw, model.boot); line(8, R[4], b, MUTED);
   }
   snprintf(b, sizeof b, "KEY %s / C5 KEY %s", haveKey ? keyFp : "NONE", !model.capsSeen ? "?" : model.c5Key ? "SET" : "NONE");
-  line(8, 97, b, haveKey && model.c5Key ? SIGNAL : MUTED);
-  footer(threadTab ? "S SCAN E ENERGY D NBRS N RTRS A ADDR" : "S SCAN E ENERGY D DEVS N NBRS A RPTS", notice);
+  line(8, R[5], b, haveKey && model.c5Key ? SIGNAL : MUTED);
+  // Notices about the other stack stay on that stack's tab; actions are listed only where they can run.
+  const char* shown = noticeTab && noticeTab != (threadTab ? 't' : 'z') ? "R REFRESH / ARROWS SWITCH TAB" : notice;
+  if (!live) footer(model.capsSeen ? "NO ACTIONS: STACK NOT IN IMAGE" : "R REFRESH / ARROWS SWITCH TAB", shown);
+  else footer(threadTab ? "S SCAN E ENERGY D NBRS N RTRS A ADDR" : "S SCAN E ENERGY D DEVS N NBRS A RPTS", shown);
 }
 
 // ---- CLI4 ------------------------------------------------------------------------
