@@ -25,6 +25,7 @@
 #include "PowerReadings.h"
 #include "ScopedList.h"
 #include "LabContract.h"
+#include "BootArt.h"
 #include "LabSurvey.h"
 #include "EdgeEvidence.h"
 
@@ -206,7 +207,8 @@ void nfcResult(Reply& out,bool includeNdef){
   out.add("%s\n",Nfc::message);if(Nfc::state==Nfc::RESULT){out.add("UID=%s\nType=%s ATQA=%04X SAK=%02X\nCapacity=%u/%u B\n%s\n",Nfc::uid,Nfc::type,Nfc::atqa,Nfc::sak,Nfc::userBytes,Nfc::totalBytes,Nfc::ndefStatus);if(includeNdef)for(unsigned i=0;i<Nfc::shownCount;i++){const auto& r=Nfc::records[i];out.add("%u TNF=%u type=%s bytes=%u %s%s\n",i+1,r.tnf,r.type,r.bytes,r.preview,r.clipped?" [truncated]":"");}}out.add("RF shutdown warning=%s\nI2C last code=%d attempts=%u\n",Nfc::rfWarning?"YES":"NO",Nfc::lastAck,Nfc::attempts);
 }
 static bool healthCommand(const char* raw){while(*raw==' ')++raw;return !strncasecmp(raw,"HP",2)&&(raw[2]==0||raw[2]==' ');}
-namespace FourCastUi { const NHWeather::Settings& config(); bool configSaved(); } // defined with the 4CAST card
+// 21 Dec: the 4CAST card is gone; command()/ageText()/currentNotice() are the Terminal path now.
+namespace FourCastUi { const NHWeather::Settings& config(); bool configSaved(); void command(const char* c,uint32_t now); void ageText(char* out,size_t n,uint32_t s); const char* currentNotice(); }
 void dispatch(const char* raw,Reply& out,bool scoped=true){
  if(healthCommand(raw)){out.add("ERR health provisioning is USB only\n");return;}
  char cmd[MAX_CMD+1]{};if(strlen(raw)<=MAX_CMD&&NH::normalize(raw,cmd,sizeof cmd)&&listCommands(cmd,out,scoped)){++commands;dirty=true;return;}if(strlen(raw)>MAX_CMD||!NH::normalize(raw,cmd,sizeof cmd)||!NH::expand(cmd,sizeof cmd)||!userAliases.resolve(cmd,sizeof cmd)){out.add("ERR command length or invalid ASCII\n");return;}
@@ -314,7 +316,16 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("C5 PEER")){uint32_t now=millis();out.add("PEER=%s\nVERSION=%s\nAGE_MS=",C5::peer.state(now),C5::peer.seen?C5::peer.version:"N/A");if(C5::peer.seen)out.add("%lu\n",(unsigned long)(now-C5::peer.observedAt));else out.add("N/A\n");out.add("HEARTBEAT=%s\nIdentity is a framed observation, not authentication.\n",C5::health());}
  else if(is("C5 RESULT")||is("C5 RESULT 1")||is("C5 RESULT 2")||is("C5 RESULT 3")){unsigned page=is("C5 RESULT 2")?1:is("C5 RESULT 3")?2:0;out.add("%s: %s (%lu ms)\n",C5::last,C5::status,(unsigned long)C5::elapsed);if(C5::why[0])out.add("WHY: %s\n",C5::why);if(C5::frame.stray[0]&&!C5::frame.done)out.add("STRAY: %s\n",C5::frame.stray);if(C5::frame.done){unsigned offset=page*1400;out.add("Page %u/3; %u retained bytes%s\n",page+1,C5::frame.used,C5::frame.truncated?" / TRUNCATED":"");if(offset<C5::frame.used){unsigned limit=offset+1400;if(limit>C5::frame.used)limit=C5::frame.used;out.add("| ");for(unsigned i=offset;i<limit;++i){char c=C5::frame.text[i];out.add("%c",c);if(c=='\n'&&i+4<limit&&!strncmp(C5::frame.text+i+1,"NH> ",4))out.add("| ");}out.add("\n");}}}
  else if(is("C5 CANCEL")){if(Survey::running){Survey::stop();out.add("%s\n",Survey::message);}else{C5::cancel();out.add("%s\n",C5::status);}}
- else if(NH::weatherRequest(cmd)){const auto& c=FourCastUi::config();out.add("4CAST: physical F card; configure HOST, ZIP and UNITS.\nNEXUS %s / ZIP %s / %c / config %s\nCached forecast: %s\n",c.host[0]?c.host:"NOT SET",c.zip,c.units,FourCastUi::configSaved()?"SAVED":"NOT SAVED",wx.view.valid?"AVAILABLE ON CARD":"NOT LOADED");}
+ else if(NH::weatherRequest(cmd)){
+  // 21 Dec: no more 4CAST card: HOST/ZIP/UNITS/REFRESH/STATUS run here, same gateway client and
+  // config as before (FourCastUi::command/config), one foreground request per explicit REFRESH.
+  if(cmd[5])FourCastUi::command(cmd+6,millis());
+  const auto& c=FourCastUi::config();const auto& v=wx.view;uint32_t now=millis();
+  out.add("NEXUS %s / ZIP %s / %c / config %s\n",c.host[0]?c.host:"NOT SET",c.zip,c.units,FourCastUi::configSaved()?"SAVED":"NOT SAVED");
+  if(v.valid){char age[10];FourCastUi::ageText(age,sizeof age,v.ageSeconds(now));out.add("%s: %d%c, %s (%s, upd %s ago)\n",v.place,v.temp,v.units,v.sky,v.old(now)?"STALE":"FRESH",age);}
+  else out.add("No forecast loaded\n");
+  out.add("%s\n",FourCastUi::currentNotice());
+ }
  else if(!strncmp(cmd,"C5 ",3)&&NH::weatherRequest(cmd+3)){
   char weather[16]{};const char* arg=!strncmp(cmd,"C5 ",3)?cmd+3:cmd;
   if(!NH::makeWeatherRequest(arg,weather,sizeof weather)){out.add("ERR usage: 4CAST [5-digit US ZIP]\n");return;}
@@ -450,7 +461,7 @@ constexpr Plate plates[]={
 static_assert(sizeof(plates)/sizeof(plates[0])==NH::MODE_COUNT&&NHLab::COUNT==NH::MODE_COUNT,"plate mapping");
 void plateHeader(const char* name,const char* right,bool alert=false){auto& d=M5Cardputer.Display;d.fillRect(0,0,240,16,DARK);d.drawFastHLine(0,15,240,RULE);d.fillRect(0,14,48,2,alert?RED:NEON);ink(8,4,name,SIGNAL,DARK);ink(240-int(strlen(right))*6-8,4,right,alert?RED:AMBER,DARK);}
 void footer(const char* a,const char* b=""){auto& d=M5Cardputer.Display;d.drawFastHLine(0,110,240,RULE);d.fillRect(0,111,240,24,PAPER);ink(8,114,a,SIGNAL,PAPER);ink(8,125,b,MUTED,PAPER);}
-void art(uint8_t brightness){auto& d=M5Cardputer.Display;d.setBrightness(brightness);d.fillScreen(BG);ink(48,42,"NIGHT HERON",SIGNAL,BG,2);ink(60,77,"PHOSPHOR / ADV",NEON,BG);}
+void art(uint8_t brightness){auto& d=M5Cardputer.Display;d.setBrightness(brightness);if(d.width()==240&&d.height()==135)d.pushImage(0,0,240,135,bootArt);else{d.fillScreen(BG);ink(48,42,"NIGHT HERON",SIGNAL,BG,2);ink(60,77,"PHOSPHOR / ADV",NEON,BG);}}
 void loadMode(const char* cmd){
  auto& result=panelReply;result.len=0;result.text[0]=0;dispatch(cmd,result,false);
  modeScroll.clear();modeScroll.append(result.text);dirty=true;
@@ -488,11 +499,11 @@ void glyph(int id,int x,int y,uint16_t c,int scale=2){auto& d=M5Cardputer.Displa
 static_assert(NH::BASE_CARDS==NH::MODE_COUNT,"local deck must preserve shared module count");
 // Original RGB565 artwork and distinct neon signs; no canvas allocation.
 void neonExtra(unsigned n){
- // n is 0-indexed into NH::extraNames (ZIGBEE/THREAD, MESHCORE, 4CAST). CENTINEL's old hex-star
- // shape is gone with it -- Stage 3 folded CENTINEL into WEXP instead of the carousel. Stage 6
- // removed NEXUS's placeholder ladder shape the same way: n==1/n==2 are MESHCORE/4CAST now.
+ // n is 0-indexed into NH::extraNames (ZIGBEE/THREAD, MESHCORE). CENTINEL's old hex-star shape
+ // is gone with it -- Stage 3 folded CENTINEL into WEXP instead of the carousel. Stage 6 removed
+ // NEXUS's placeholder ladder shape the same way. Stage 7 (21 Dec) removed 4CAST's cloud shape
+ // (was n==2) along with its carousel card -- only n==0/n==1 (ZIGBEE/THREAD, MESHCORE) exist now.
  auto& d=M5Cardputer.Display;
- if(n==2){d.drawCircle(104,39,15,AMBER);d.drawCircle(126,52,17,SIGNAL);d.drawCircle(146,61,12,SIGNAL);d.drawFastHLine(96,73,66,SIGNAL);d.drawFastVLine(96,55,18,SIGNAL);d.drawFastVLine(162,61,12,SIGNAL);return;}
  const uint16_t colors[]={rgb565(240,70,255),rgb565(205,95,255)};
  const uint16_t glow[]={rgb565(64,12,65),rgb565(51,14,75)};
  auto seg=[&](int x,int y,int a,int b){for(int j=-2;j<=2;j++){d.drawLine(x+j,y,a+j,b,glow[n]);d.drawLine(x,y+j,a,b+j,glow[n]);}d.drawLine(x,y,a,b,colors[n]);d.drawLine(x,y+1,a,b+1,colors[n]);};
@@ -518,17 +529,27 @@ void carouselScreen(){
  const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;
  if(!extra)glyph(plates[i].glyph,120,54,SIGNAL,3);else neonExtra(n);
  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":i==3?"LORA":NHLab::modules[i].title;
- const uint16_t accents[]={NEON,VIOLET,AMBER};const uint16_t accent=extra?accents[n]:SIGNAL;
+ const uint16_t accents[]={NEON,VIOLET};const uint16_t accent=extra?accents[n]:SIGNAL;
  d.drawLine(15,49,8,56,AMBER);d.drawLine(8,56,15,63,AMBER);d.drawLine(225,49,232,56,AMBER);d.drawLine(232,56,225,63,AMBER);
  ink((240-int(strlen(title))*12)/2,91,title,accent,0,2);
  const unsigned pitch=224/NH::DECK_CARDS;for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect(8+j*pitch,110,pitch>3?pitch-3:1,3,j==i?accent:RULE);
- ink(8,120,"ARROWS / ENTER  F:4CAST",IVORY,0);
+ ink(8,120,"ARROWS / ENTER",IVORY,0);
 }
 }
 #include "MeshDeck.h"
 namespace Console {
 void meshCoreScreen(){
  using namespace NHMesh;char b[80];
+ if(help){
+  line(8,20,"MESHCORE HELP",VIOLET);
+  line(8,34,"RX: ENTER starts/stops listening",IVORY);
+  line(8,46,"PROFILES: L = LAB 915 / BOSTON RX",IVORY);
+  line(8,58,"CONTACTS: seen over air; UP/DN select",IVORY);
+  line(8,70,"INBOX: received messages; UP/DN browse",IVORY);
+  line(8,82,"CHAT: P public / D direct / V advert",IVORY);
+  line(8,94,"TX: A arms it -- LAB profile only",AMBER);
+  footer("H or ESC: close help","Radio/TX guards unchanged");return;
+ }
  if(compose){
   line(8,20,dm?"DIRECT MESSAGE":"PUBLIC / NOT PRIVATE",VIOLET);
   for(unsigned i=0;i<4;i++){unsigned offset=i*32;if(offset>=draftLen)break;snprintf(b,sizeof b,"%.32s",draft+offset);line(8,38+13*i,b,IVORY);}
@@ -552,12 +573,16 @@ void meshCoreScreen(){
   const Msg* m=message();if(m){snprintf(b,sizeof b,"%u/%u %.28s",inboxIndex+1,count,m->from);line(8,34,b,SIGNAL);unsigned len=strlen(m->text);for(unsigned i=0;i<5;i++){if(i*32>=len)break;snprintf(b,sizeof b,"%.32s",m->text+i*32);line(8,47+i*12,b,IVORY);}}
   else line(8,44,"No messages received",MUTED);
  }
- if(page==0)footer("ENTER RX/STOP / L PROFILE / A ARM","LEFT/RIGHT TABS / V ADVERT / P CHAT");
- else footer("UP/DOWN SELECT / D DM / P PUBLIC","LEFT/RIGHT TABS / ESC STOP");
+ if(page==0)footer("ENTER RX/STOP / L PROFILE / A ARM","H HELP / V ADVERT / P CHAT");
+ else footer("UP/DOWN SELECT / D DM / P PUBLIC","H HELP / ESC STOP");
 }
 void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
  using namespace NHMesh;const auto& keys=M5Cardputer.Keyboard.keysState();uint32_t now=millis();
  if(compose){if(escape){compose=false;return;}if(del&&draftLen)draft[--draftLen]=0;if(enter){sendDraft();return;}if(!keys.fn&&!keys.ctrl)for(char c:keys.word)if(c>=32&&c<=126&&draftLen<120){draft[draftLen++]=c;draft[draftLen]=0;}return;}
+ // Help is read-only: while it's open, ESC or H close it and nothing else is actioned -- no
+ // accidental RX start, arm or advert from a key meant for the help screen.
+ if(help){if(escape){help=false;return;}for(char ch:keys.word)if(toupper((unsigned char)ch)=='H'){help=false;return;}return;}
+ for(char ch:keys.word)if(toupper((unsigned char)ch)=='H'){help=true;return;}
  if(escape){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back();return;}
  if(dx){page=unsigned((int(page)+dx+3)%3);return;}
  if(dy){if(page==1&&contacts())selected=unsigned((int(selected)+dy+int(contacts()))%int(contacts()));if(page==2&&count)inboxIndex=unsigned((int(inboxIndex)+dy+int(count))%int(count));return;}
@@ -575,10 +600,9 @@ namespace FourCastUi {
 // HOST/ZIP/UNITS persist in NVS (FourCastSettings.h); the forecast itself stays RAM-only.
 static NHWeather::Settings cfg;
 static bool cfgSaved=false;
-static char draft[35]{},noticeBuf[48]{};
-static unsigned used=0,tab=0,offset=0;
+static char noticeBuf[48]{};
 static const char* notice="HOST <NEXUS IP> / ZIP";
-static const char* tabs[]={"NEAR","HOURLY","WEEK","ALERTS"};
+const char* currentNotice(){return notice;}
 static void load(){
  Preferences p;NHWeather::Settings v;
  if(p.begin("nh-4cast",true)){if(p.getBytesLength("cfg")==sizeof v&&p.getBytes("cfg",&v,sizeof v)==sizeof v&&v.valid()){cfg=v;cfgSaved=true;}p.end();}
@@ -613,9 +637,11 @@ static void changed(uint32_t now,bool fetch){
  if(!ok)notice="SET, NOT SAVED (POWER/NVS)";
  else if(!fetch)notice="HOST SAVED / ENTER REFRESH";
 }
-static void command(uint32_t now){
- const char* c=draft;
- if(!strncmp(c,"4CAST ",6))c+=6;
+// Parses one Terminal "4CAST" sub-command (the caller has already stripped the "4CAST"/"4CAST "
+// prefix). HOST/ZIP/UNITS/REFRESH/STATUS only -- the old card's NEAR/HOURLY/WEEK/ALERTS tabs and
+// its GPS placeholder went with the card; there is nothing left to switch tabs on from a line of
+// Terminal text, and the Terminal caller already prints status/forecast after every command.
+void command(const char* c,uint32_t now){
  if(!*c||!strcmp(c,"REFRESH"))refresh(now);
  else if(!strncmp(c,"HOST ",5)){
   if(NHWeather::Client::privateHost(c+5)&&cfg.setHost(c+5))changed(now,false);
@@ -624,89 +650,35 @@ static void command(uint32_t now){
   cfg.setZip(NHWeather::zipValid(c)?c:c+4);changed(now,true);
  }else if(!strcmp(c,"UNITS C")||!strcmp(c,"UNITS F")){
   cfg.setUnits(c[6]);changed(now,true);
- }else if(!strcmp(c,"NOW")||!strcmp(c,"NEAR")){tab=0;offset=0;}
- else if(!strcmp(c,"HOURLY")){tab=1;offset=0;}
- else if(!strcmp(c,"WEEK")){tab=2;offset=0;}
- else if(!strcmp(c,"ALERTS")){tab=3;offset=0;}
- else if(!strcmp(c,"STATUS")){snprintf(noticeBuf,sizeof noticeBuf,"%.26s / CFG %s",wx.status,cfgSaved?"SAVED":"NOT SAVED");notice=noticeBuf;}
- else if(!strcmp(c,"GPS"))notice="GPS CONSENT PATH NOT ENABLED";
+ }else if(!strcmp(c,"STATUS")){snprintf(noticeBuf,sizeof noticeBuf,"%.26s / CFG %s",wx.status,cfgSaved?"SAVED":"NOT SAVED");notice=noticeBuf;}
  else notice="ZIP / HOST / UNITS / REFRESH";
- used=0;draft[0]=0;dirty=true;
 }
-static void key(const Keyboard_Class::KeysState& keys,bool enter,bool escape,int dx,int dy,uint32_t now){
- if(escape){if(used){used=0;draft[0]=0;}else{if(wx.phase)wx.cancel();deck.back();}return;}
- if(keys.fn&&(dx||dy)){
-  if(dx){tab=(unsigned(int(tab)+dx+4))%4;offset=0;}
-  if(dy&&tab==1){int max=wx.view.nh>5?wx.view.nh-5:0;int x=int(offset)+dy;offset=unsigned(x<0?0:x>max?max:x);}return;
- }
- if(keys.del){if(used)draft[--used]=0;return;}
- if(enter){command(now);return;}
- for(char c:keys.word)if(c>=32&&c<=126&&used<sizeof draft-1){draft[used++]=char(toupper(static_cast<unsigned char>(c)));draft[used]=0;}
-}
-static void tick(uint32_t now,bool visible){
- // Opening the card loads once when a NEXUS host is saved and there is no forecast or it is
- // over 30 min old. Still one foreground request per opening -- no periodic fetch.
- static bool wasVisible=false;
- if(visible&&!wasVisible&&cfg.host[0]&&!wx.phase&&(!wx.view.valid||wx.view.ageSeconds(now)>=1800u))refresh(now);
- wasVisible=visible;
+// Runs any in-flight request every loop(), independent of the carousel -- there's no card to be
+// "visible" anymore. ready() already covers the resource-contention guards (field/survey/wifi/
+// power/C5); still one request per explicit HOST/ZIP/UNITS/REFRESH command, never a periodic poll.
+void tick(uint32_t now){
  if(wx.phase){
-  if(!visible||!ready()||(C5::phase&&!C5::automatic)){wx.cancel("REQUEST CANCELLED / GUARD");notice=wx.status;dirty=true;}
+  if(!ready()||(C5::phase&&!C5::automatic)){wx.cancel("REQUEST CANCELLED / GUARD");notice=wx.status;dirty=true;}
   else if(wx.tick(now)){
-   // A failed refresh keeps the last good forecast on screen, labelled as offline.
+   // A failed refresh keeps the last good forecast, labelled as offline.
    if(!wx.phase&&wx.lastFailed&&wx.view.valid)say("OFFLINE: ",wx.status);else notice=wx.status;
    dirty=true;
   }
  }
- static uint32_t ageDraw=0;if(visible&&wx.view.valid&&uint32_t(now-ageDraw)>=60000u){ageDraw=now;dirty=true;}
 }
-static void ageText(char* out,size_t n,uint32_t s){
+void ageText(char* out,size_t n,uint32_t s){
  if(s<60)snprintf(out,n,"<1m");else if(s<3600)snprintf(out,n,"%lum",(unsigned long)(s/60));
  else if(s<86400)snprintf(out,n,"%luh%02lu",(unsigned long)(s/3600),(unsigned long)(s%3600/60));else snprintf(out,n,">1d");
-}
-static void draw(){
- auto& d=M5Cardputer.Display;char b[64],a[12];const auto& v=wx.view;uint32_t now=millis();
- d.fillScreen(BG);plateHeader("4CAST",tabs[tab]);
- if(v.valid){
-  // FRESH/STALE is the gateway's flag plus the 3 h limit; the age is time since NEXUS
-  // retrieved it from NWS, advanced on the device since it arrived.
-  char age[10];ageText(age,sizeof age,v.ageSeconds(now));
-  snprintf(b,sizeof b,"%.14s / %s / UPD %s AGO",v.place,v.old(now)?"STALE":"FRESH",age);line(8,19,b,v.old(now)||wx.lastFailed?AMBER:MUTED);
- }else{snprintf(b,sizeof b,"ZIP %s / %c / %s",cfg.zip,cfg.units,cfg.host[0]?cfg.host:"NO HOST");line(8,19,b,MUTED);}
- if(!v.valid){
-  if(!cfg.host[0]){line(8,37,"NOT CONFIGURED",AMBER);line(8,52,"HOST 10.x.x.x   ZIP 02129",IVORY);line(8,65,"UNITS C / F    ENTER REFRESH",SIGNAL);}
-  else if(wx.phase){line(8,37,"LOADING FROM NEXUS",VIOLET);line(8,52,cfg.host,IVORY);line(8,65,"ESC CANCELS",MUTED);}
-  else if(wx.lastFailed){line(8,37,"NO FORECAST / NEXUS OFFLINE",AMBER);line(8,52,wx.status,IVORY);line(8,65,"ENTER RETRY / HOST <IP>",SIGNAL);}
-  else{line(8,37,"NO FORECAST YET",AMBER);line(8,52,"ENTER REFRESH",SIGNAL);line(8,65,"ZIP / UNITS C|F / HOST <IP>",IVORY);}
-  line(8,78,"FN ARROWS: TABS / ESC BACK",MUTED);
- }
- else if(tab==0){
-  d.drawCircle(27,43,11,AMBER);d.drawCircle(47,55,13,SIGNAL);d.drawFastHLine(16,69,54,SIGNAL);
-  snprintf(b,sizeof b,"%d %c",v.temp,v.units);ink(85,38,b,SIGNAL,BG,2);line(85,61,"NEAR-TERM FORECAST",MUTED);
-  line(8,79,v.sky,IVORY);line(8,91,v.wind,VIOLET);
- }else if(tab==1){
-  for(unsigned i=0;i<5&&offset+i<v.nh;++i){const auto& h=v.h[offset+i];if(h.pop<0)snprintf(a,sizeof a,"--");else snprintf(a,sizeof a,"%d%%",h.pop);snprintf(b,sizeof b,"%02u:00  %3d%c  %4s  %.3s",unsigned(h.hour),h.t,v.units,a,h.wind);line(8,32+12*i,b,i%2?IVORY:SIGNAL);if(h.pop>=0)d.fillRect(181,34+12*i,h.pop/2,3,VIOLET);}
- }else if(tab==2){
-  for(unsigned i=0;i<v.nd;++i){const auto& day=v.d[i];if(day.lo==INT16_MIN)snprintf(a,sizeof a,"--");else snprintf(a,sizeof a,"%d",day.lo);snprintf(b,sizeof b,"%.3s %3d/%-3s %.18s",day.name,day.hi,a,day.sky);line(8,31+10*i,b,i%2?IVORY:SIGNAL);}
- }else{
-  bool expired=v.alertsStale||(v.alertAge>=0&&uint64_t(v.alertAge)+uint32_t(now-v.received)/1000u>=300);
-  if(!v.hasAlerts)line(8,34,"ALERT STATUS UNKNOWN",AMBER);
-  else if(expired)line(8,34,"STALE ALERT CACHE",AMBER);
-  else{snprintf(b,sizeof b,"ACTIVE ALERTS: %d",v.alertCount);line(8,34,b,v.alertCount?AMBER:SIGNAL);}
-  for(unsigned i=0;i<v.nw;++i)line(8,48+12*i,v.w[i].event,AMBER);
-  if(v.hasAlerts&&v.alertCount>3)line(8,89,"MORE ALERTS ON NWS",AMBER);
- }
- line(8,104,notice,wx.phase?VIOLET:wx.lastFailed?AMBER:MUTED);
- d.drawFastHLine(0,116,240,NEON);snprintf(b,sizeof b,"4C> %s",draft);ink(4,122,b,NEON,BG);
 }
 }
 
 void localDeckScreen(){
- // Stage 6: NEXUS's static "planned" placeholder (the old extra==2 case) is gone -- three real
- // extras left, each with an actual instrument behind it. No bare fallback screen is reachable
- // for a valid deck.extra value now; the footer below only guards an out-of-range extra.
+ // Stage 6: NEXUS's static "planned" placeholder (the old extra==2 case) is gone. Stage 7 (21 Dec)
+ // removed 4CAST's card -- two real extras left, each with an actual instrument behind it. No bare
+ // fallback screen is reachable for a valid deck.extra value now; the footer below only guards an
+ // out-of-range extra.
  auto& d=M5Cardputer.Display;d.setBrightness(activeBrightness());d.fillScreen(BG);
  plateHeader(NH::extraNames[deck.extra-1],"LOCAL");
- if(deck.extra==3){FourCastUi::draw();return;}
  if(deck.extra==2){meshCoreScreen();return;}
  if(deck.extra==1){MeshUi::draw();return;}
  footer("ESC BACK","LOCAL VIEW / CLI4 UNCHANGED");
@@ -1016,10 +988,11 @@ void keyboardTick(){
  // terminal, or any commandOverlay editor such as a dictionary alias), those keys must type
  // their literal character instead, or a dotted address (e.g. "C5 PING 10.0.0.92") can never
  // be entered. Fn still forces arrow behavior everywhere, so Fn+period/semicolon keeps working
- // as command-history navigation inside the terminal -- see the dy branch below. 4CAST, MeshCore
- // and the mode carousel are untouched: none of them can have `typing` true (4CAST and MeshCore
- // run only with deck.open, which forces typing=false unless commandOverlay is also set, and the
- // carousel/mode screens require nav.mode() outside Standalone/Wexp). Stage 4: the Dictionary
+ // as command-history navigation inside the terminal -- see the dy branch below. MeshCore and
+ // the mode carousel are untouched: neither can have `typing` true (MeshCore runs only with
+ // deck.open, which forces typing=false unless commandOverlay is also set, and the carousel/mode
+ // screens require nav.mode() outside Standalone/Wexp). 4CAST has no card anymore (21 Dec) -- its
+ // Terminal commands go through Standalone/Wexp typing like any other command. Stage 4: the Dictionary
  // overlay is a browsable list, not free text, while it's just showing (commandOverlay false) --
  // same as the old dedicated Dictionary mode (neither Standalone nor Wexp) used bare punctuation
  // to move its selection; once Enter/+/e hand off into an alias edit, commandOverlay flips true
@@ -1028,7 +1001,6 @@ void keyboardTick(){
  for(char c:keys.word){if(escEdge)escape=true;auto a=NH::arrowIntent(c,keys.fn,keys.shift,keys.ctrl,typing);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}
  trace.decided=true;trace.typing=typing;trace.dx=dx;trace.dy=dy;
  if(deck.open&&!commandOverlay){
- if(deck.extra==3){FourCastUi::key(keys,enterEdge,escape,dx,dy,now);return;}
  if(deck.extra==2){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
  if(deck.extra==1&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
  if(escape||keys.del){deck.back();return;}
@@ -1037,7 +1009,7 @@ void keyboardTick(){
  if(!commandOverlay&&!nav.inMode){
   if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
   if(enterEdge){if(deck.extra)deck.enter();else enterInstrument();return;}
-  for(char c:keys.word){if(c=='f'||c=='F'){deck.select(11,nav.selected);return;}if(c=='g'||c=='G'){deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}if(c=='k'||c=='K'){deck.select(10,nav.selected);return;}if(c=='m'||c=='M'){deck.select(9,nav.selected);return;}int m=c>='1'&&c<='9'?c-'1':-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
+  for(char c:keys.word){if(c=='g'||c=='G'){deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}if(c=='m'||c=='M'){deck.select(9,nav.selected);return;}int m=c>='1'&&c<='9'?c-'1':-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
  }
  if(!commandOverlay&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){
   if(nav.mode()==NH::Mode::Network&&Net::input){if(escape){Net::erase();Net::status=Net::wasConnected?"CONNECTED / SAVED":"INPUT CANCELLED";}else Net::key(keys);return;}
@@ -1271,7 +1243,9 @@ void setup(){
  Console::displayOK=d.width()==240&&d.height()==135;
  // Physical opt-in after any reboot: brownouts may appear as a subsequent software reset.
  Console::nfcGuard.begin(true);
- Console::scrollback.append("NIGHT HERON / CORE-03 candidate\nH help / D dictionary\nM: ZIGBEE/THREAD  K: MESHCORE\n");Console::evidence.boot=esp_random();
+ // 21 Dec: dropped the stale "K: MESHCORE" claim -- K's shortcut pointed at 4CAST's now-removed
+ // carousel slot and never actually jumped to MESHCORE (M did). See LocalDeck.h / neonExtra().
+ Console::scrollback.append("NIGHT HERON / CORE-03 candidate\nH help / D dictionary\nM: MESHCORE\n");Console::evidence.boot=esp_random();
  if(!setCpuFrequencyMhz(NH::powerClock(false))||ESP.getCpuFreqMHz()!=NH::powerClock(false))Console::powerNotice="CPU CHANGE FAILED";
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();Console::loadWaypoint();Console::FourCastUi::load();Console::MeshUi::loadKey();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::activeBrightness());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
@@ -1281,7 +1255,7 @@ void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
  Console::localC5Tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
  Console::serialTick();uint32_t now=millis();
- if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now,Console::deck.open&&Console::deck.extra==3&&!Console::commandOverlay&&Console::nav.state(now)==NH::Screen::Status);Console::healthTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
+ if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now);Console::healthTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
  static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
  if(Console::nav.bootDone&&Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status&&!Console::fieldBusy()&&!Survey::running)PowerStats::readings(now);
  if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase&&!Console::healthPush.phase)PowerStats::transmit(Console::settings.logMode,now);
