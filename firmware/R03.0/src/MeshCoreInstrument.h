@@ -13,6 +13,10 @@ namespace NHMesh {
 static NH::MeshSessionPolicy policy;
 static const char* notice="ENTER TO START RX";
 static bool lab=false,identityReady=false,compose=false,dm=false,ackPending=false;
+// 21 Dec usability patch: a help/side screen (H toggles it, any page) explaining RX, profiles,
+// contacts, inbox and chat to an operator who hasn't used MeshCore before. Read-only -- it changes
+// no radio or TX state, so the existing guards (policy.arm/canSend/lab-profile TX lock) are untouched.
+static bool help=false;
 static unsigned page=0,selected=0,inboxIndex=0,draftLen=0,first=0,count=0;
 static uint32_t rxCount=0,txCount=0,failCount=0,blocked=0,ackHash=0,epoch=0,epochAt=0;
 static float rssi=0,snr=0;

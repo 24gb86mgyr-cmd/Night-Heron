@@ -20,6 +20,31 @@ constexpr bool rowsClear() {
 }
 static_assert(rowsClear(), "MESH status rows overlap each other or the footer");
 
+// 21 Dec legibility pass: status view became two pages instead of shrinking everything to fit.
+// HEADLINE_Y is the one enlarged (size-2) critical value -- the stack/peer state word, which used
+// to be a size-1 label squeezed into the tab row. CROW are the primary page's normal-size content
+// rows: the same information the old R[0..3] held, shifted one slot down to leave room for the
+// headline above them. HINT_Y points at the detail page, shown only when a branch leaves room
+// (3 of the 4 content rows used). DROW are the detail page's rows -- job history, firmware/boot id,
+// key fingerprint. Text there stays size-1 (same LINE_CHARS=38 budget jobSummary() was tuned for --
+// doubling it would re-cut the exact strings the Dec 21 fix stopped cutting); the gain is a page
+// of their own, spaced wide instead of three of six rows sharing the status view with everything
+// else.
+constexpr int HEADLINE_Y = 36;
+constexpr int CROW[4] = {56, 68, 80, 92};
+constexpr int HINT_Y = 100;
+constexpr int DROW[3] = {38, 62, 86};
+constexpr bool primaryClear() {
+  for (int i = 1; i < 4; ++i) if (CROW[i] - CROW[i - 1] < GLYPH_H + 2) return false;
+  return HEADLINE_Y + 2 * GLYPH_H <= CROW[0] && CROW[3] + GLYPH_H < FOOTER_TOP && HINT_Y + GLYPH_H < FOOTER_TOP;
+}
+static_assert(primaryClear(), "MESH primary-page rows overlap the headline or the footer");
+constexpr bool detailClear() {
+  for (int i = 1; i < 3; ++i) if (DROW[i] - DROW[i - 1] < GLYPH_H + 2) return false;
+  return DROW[2] + 2 * GLYPH_H < FOOTER_TOP;
+}
+static_assert(detailClear(), "MESH detail-page rows overlap each other or the footer");
+
 // Which stack a C5 job op belongs to (op names from firmware/c5 nh_job_begin): 'z' for zb.*,
 // 't' for th.*, 0 for anything else.
 inline char protoOf(const char* op) {
