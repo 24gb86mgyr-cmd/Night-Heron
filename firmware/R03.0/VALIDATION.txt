@@ -13,3 +13,18 @@ NOT RUN: physical flash, actual USB permission and transport, live RF and GNSS,
 weather provider verification, Base44 deployment or GitHub publication.
 Browser tests use synthetic serial responses injected into actual Lab source; they
 do not establish hardware or target compiler compatibility. No firmware binary.
+
+Night Heron R03.0 / ADV terminal punctuation / 2026-12-21
+Branch phosphor/adv-period-keytrace.
+PASS (hardware, HERON, supervised by ARGUS): commit 942458e9e4695cdd25cbc8c8179874816bcb6e7a
+built with build-only.sh, installed application backed up with update-app.sh --backup and
+confirmed by device verify-flash, candidate written, verified in flash, bootloader and
+partition table verified, booted on the physical Cardputer ADV; the period key types in the
+Terminal. The previous binary matched no local build archive, so the stale-build explanation
+remains plausible, not proven.
+PASS (native): tests/punctuation.cpp -- arrowIntent truth table for , . ; / < > : ? across
+Fn/Shift/Ctrl/typing, 10.0.0.92 and 10.0.0.190:8788 through the terminal path, Fn history
+and cursor kept, TCA8418 inverse exact for all 56 keys.
+Follow-up commits: KEYTRACE pauses (one note, nothing per key) while the Wi-Fi password field is active,
+checked both before and after each press is handled (Enter/Backspace can close the field mid-press).
+NOT RUN on hardware for the follow-up commit: KEYTRACE redaction (dummy text only).
