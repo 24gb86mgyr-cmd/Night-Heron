@@ -81,6 +81,12 @@ void nh_gov_release(nh_gov_t *g, uint32_t job, uint32_t now)
     }
 }
 
+void nh_gov_job_finished(nh_gov_t *g, uint32_t job, bool sdk_pending, uint32_t now)
+{
+    if (sdk_pending) nh_gov_stopping(g, job, now);
+    else nh_gov_release(g, job, now);
+}
+
 void nh_gov_fault(nh_gov_t *g, const char *why, uint32_t now)
 {
     snprintf(g->fault, sizeof g->fault, "%s", why ? why : "fault");

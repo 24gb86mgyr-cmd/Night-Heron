@@ -69,6 +69,8 @@ void nh_gov_ready(nh_gov_t *g, uint32_t now);                 /* BOOT|RECOVERY -
 nh_code_t nh_gov_admit(nh_gov_t *g, nh_owner_t owner, uint32_t job, uint32_t now);
 void nh_gov_stopping(nh_gov_t *g, uint32_t job, uint32_t now); /* RUNNING -> STOPPING */
 void nh_gov_release(nh_gov_t *g, uint32_t job, uint32_t now);  /* RUNNING|STOPPING -> READY */
+/* A terminal client job does not prove the asynchronous SDK operation finished. */
+void nh_gov_job_finished(nh_gov_t *g, uint32_t job, bool sdk_pending, uint32_t now);
 void nh_gov_fault(nh_gov_t *g, const char *why, uint32_t now); /* any -> FAULT */
 void nh_gov_recover(nh_gov_t *g, uint32_t now);                /* FAULT -> RECOVERY */
 const char *nh_gov_state_name(nh_gov_state_t s);

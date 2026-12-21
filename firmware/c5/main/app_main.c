@@ -85,13 +85,21 @@ nh_code_t nh_job_begin(const char *op, const char *args, nh_owner_t owner, uint3
     return NH_CODE_OK;
 }
 
+/* Caller holds the app lock. Inspect the async owner before releasing it,
+ * in the same critical section as the terminal job transition. */
+static void job_radio_finished_locked(uint32_t id, uint32_t now)
+{
+    bool pending = nh_engine && nh_engine->radio_pending_locked && nh_engine->radio_pending_locked(id);
+    nh_gov_job_finished(&g_nh.gov, id, pending, now);
+}
+
 void nh_job_end(uint32_t id, nh_job_state_t st, nh_code_t code, const char *detail)
 {
     uint32_t now = nh_now_ms();
     nh_lock();
     nh_job_t *j = nh_jobs_find(&g_nh.jobs, id);
     if (j) nh_jobs_finish(j, st, code, detail, now);
-    nh_gov_release(&g_nh.gov, id, now);
+    job_radio_finished_locked(id, now);
     nh_unlock();
 }
 
@@ -136,7 +144,7 @@ void nh_jobs_service(void)
     uint32_t now = nh_now_ms();
     nh_lock();
     uint32_t timed_out = nh_jobs_tick(&g_nh.jobs, now);
-    if (timed_out) nh_gov_release(&g_nh.gov, timed_out, now);
+    if (timed_out) job_radio_finished_locked(timed_out, now);
     nh_unlock();
     if (timed_out && nh_engine && nh_engine->abort) nh_engine->abort(timed_out);
 }

@@ -98,7 +98,6 @@ static struct {
     uint32_t form_job;
     uint32_t scan_job;
     bool     scan_inflight;
-    uint32_t scan_at;  /* when scan_inflight was set; a 60 s ceiling guards a lost callback */
     uint32_t iv_job;
     uint16_t iv_nwk;
     uint8_t  iv_eps[EP_MAX], iv_n, iv_i;
@@ -418,10 +417,16 @@ static void formation_done(bool ok, uint8_t status)
 {
     nh_lock();
     uint32_t job = z.form_job;
+    nh_job_t *pending = job ? nh_jobs_find(&g_nh.jobs, job) : NULL;
+    bool late = job && (!pending || pending->state != NH_JOB_RUNNING);
     z.form_job = 0;
     z.forming = false;
     z.formed = ok;
-    snprintf(z.note, sizeof z.note, ok ? "network formed" : "formation failed (bdb 0x%02x)", status);
+    if (ok) {
+        snprintf(z.note, sizeof z.note, "%s", late ? "network formed after local deadline" : "network formed");
+    } else {
+        snprintf(z.note, sizeof z.note, "%sformation failed (bdb 0x%02x)", late ? "late " : "", (unsigned)status);
+    }
     nh_unlock();
     if (!job) return;
     if (ok) {
@@ -478,6 +483,8 @@ static bool signal_handler(const ezb_app_signal_t *sig)
     } break;
     case EZB_BDB_SIGNAL_FORMATION: {
         ezb_bdb_comm_status_t st = params ? *(const ezb_bdb_comm_status_t *)params : 0xff;
+        ESP_LOGI(TAG, "BDB formation signal status=0x%02x", (unsigned)st);
+        if (st == EZB_BDB_STATUS_IN_PROGRESS) break; /* not a terminal result */
         if (st == EZB_BDB_STATUS_SUCCESS) cache_network_locked();
         formation_done(st == EZB_BDB_STATUS_SUCCESS, st);
     } break;
@@ -776,18 +783,42 @@ static void issue_read_locked(uint32_t job, uint16_t nwk, uint8_t ep, uint16_t c
     }
 }
 
+/* A terminal job and a terminal SDK scan are separate events. A late
+ * callback releases only its own governor lease and cannot rewrite a
+ * timed-out job or release a newer job. Called on the Zigbee task. */
+static void scan_finished(uint32_t job, const char *detail)
+{
+    nh_lock();
+    if (!z.scan_inflight || z.scan_job != job) {
+        nh_unlock();
+        return;
+    }
+    z.scan_inflight = false;
+    z.scan_job = 0;
+    nh_job_t *j = nh_jobs_find(&g_nh.jobs, job);
+    bool late = !j || j->state != NH_JOB_RUNNING || j->cancel;
+    if (late) {
+        snprintf(z.note, sizeof z.note, "scan SDK completion received after local stop");
+    }
+    uint32_t now = nh_now_ms();
+    if (j && j->cancel) {
+        nh_jobs_finish(j, NH_JOB_CANCELLED, NH_CODE_OK, "cancelled by request", now);
+    } else {
+        nh_jobs_finish(j, NH_JOB_DONE, NH_CODE_OK, detail, now);
+    }
+    nh_gov_release(&g_nh.gov, job, now);
+    nh_unlock();
+    ESP_LOGI(TAG, "scan completion job=%lu late=%d", (unsigned long)job, (int)late);
+}
+
 static void scan_cb(ezb_nwk_active_scan_result_t *r, void *ctx)
 {
     uint32_t job = (uint32_t)(uintptr_t)ctx;
     if (!r) {
         uint16_t n = nh_job_records(job);
-        nh_lock();
-        z.scan_inflight = false;
-        if (z.scan_job == job) z.scan_job = 0;
-        nh_unlock();
         char d[48];
         snprintf(d, sizeof d, "%u beacon(s) from 16 channels", n);
-        nh_job_end(job, NH_JOB_DONE, NH_CODE_OK, d);
+        scan_finished(job, d);
         return;
     }
     if (nh_job_cancelled(job)) return;
@@ -815,11 +846,7 @@ static void ed_cb(ezb_nwk_ed_scan_result_t *r, void *ctx)
 {
     uint32_t job = (uint32_t)(uintptr_t)ctx;
     if (!r) {
-        nh_lock();
-        z.scan_inflight = false;
-        if (z.scan_job == job) z.scan_job = 0;
-        nh_unlock();
-        nh_job_end(job, NH_JOB_DONE, NH_CODE_OK, "energy detect: receive only, no frames sent");
+        scan_finished(job, "energy detect: receive only, no frames sent");
         return;
     }
     if (nh_job_cancelled(job)) return;
@@ -1089,6 +1116,7 @@ static nh_code_t need_ready(bool need_network, char *detail, size_t dl)
 {
     nh_lock();
     bool ready = z.ready, formed = z.formed, fault = z.fault;
+    bool scan = z.scan_inflight, forming = z.forming;
     nh_unlock();
     if (fault) {
         snprintf(detail, dl, "zigbee stack fault");
@@ -1096,6 +1124,10 @@ static nh_code_t need_ready(bool need_network, char *detail, size_t dl)
     }
     if (!ready) {
         snprintf(detail, dl, "zigbee stack initializing");
+        return NH_CODE_BUSY;
+    }
+    if (scan || forming) {
+        snprintf(detail, dl, scan ? "scan SDK completion pending" : "formation SDK completion pending");
         return NH_CODE_BUSY;
     }
     if (need_network && !formed) {
@@ -1116,13 +1148,6 @@ static nh_code_t start_scan(bool ed, uint32_t *job, char *detail, size_t dl)
 {
     nh_code_t c = need_ready(false, detail, dl);
     if (c != NH_CODE_OK) return c;
-    nh_lock();
-    bool inflight = z.scan_inflight && nh_now_ms() - z.scan_at < 60000;
-    nh_unlock();
-    if (inflight) {
-        snprintf(detail, dl, "previous scan still completing");
-        return NH_CODE_BUSY;
-    }
     c = nh_job_begin(ed ? "zb.energy" : "zb.scan", "ch 11-26", NH_OWNER_ZIGBEE, 20000, false, job);
     if (c != NH_CODE_OK) {
         snprintf(detail, dl, "radio governor");
@@ -1135,7 +1160,6 @@ static nh_code_t start_scan(bool ed, uint32_t *job, char *detail, size_t dl)
     nh_lock();
     z.scan_job = *job;
     z.scan_inflight = true;
-    z.scan_at = nh_now_ms();
     nh_unlock();
     ezb_nwk_scan_req_t req = {
         .scan_type = ed ? EZB_NWK_SCAN_TYPE_ED : EZB_NWK_SCAN_TYPE_ACTIVE,
@@ -1149,6 +1173,8 @@ static nh_code_t start_scan(bool ed, uint32_t *job, char *detail, size_t dl)
         req.active_scan_cb = scan_cb;
     }
     ezb_err_t e = ezb_nwk_scan(&req);
+    ESP_LOGI(TAG, "%s submit job=%lu rc=0x%04x", ed ? "energy" : "active scan",
+             (unsigned long)*job, (unsigned)e);
     esp_zigbee_lock_release();
     if (e != EZB_ERR_NONE) {
         nh_lock();
@@ -1272,14 +1298,8 @@ static nh_code_t zb_start(int argc, char **argv, uint32_t *job, char *detail, si
         snprintf(detail, dl, "Zigbee inventory unavailable (no memory at boot)");
         return NH_CODE_RADIO_FAULT;
     }
-    nh_lock();
-    bool scan_busy = z.scan_inflight && nh_now_ms() - z.scan_at < 60000;
-    nh_unlock();
-    if (scan_busy) {
-        /* a cancelled or timed-out scan still owns the radio until the stack finishes it */
-        snprintf(detail, dl, "previous scan still completing");
-        return NH_CODE_BUSY;
-    }
+    nh_code_t ready = need_ready(false, detail, dl);
+    if (ready != NH_CODE_OK) return ready;
     /* argv[0] == "ZB" */
     const char *op = argv[1];
     uint16_t nwk = 0, cl = 0;
@@ -1316,14 +1336,8 @@ static nh_code_t zb_mutate(int argc, char **argv, uint32_t *job, nh_out_t *out, 
         snprintf(detail, dl, "Zigbee inventory unavailable (no memory at boot)");
         return NH_CODE_RADIO_FAULT;
     }
-    nh_lock();
-    bool scan_busy = z.scan_inflight && nh_now_ms() - z.scan_at < 60000;
-    nh_unlock();
-    if (scan_busy) {
-        /* a cancelled or timed-out scan still owns the radio until the stack finishes it */
-        snprintf(detail, dl, "previous scan still completing");
-        return NH_CODE_BUSY;
-    }
+    nh_code_t ready = need_ready(false, detail, dl);
+    if (ready != NH_CODE_OK) return ready;
     const char *op = argv[1];
     uint32_t v = 0, ep = 0;
     uint16_t nwk = 0;
@@ -1353,11 +1367,13 @@ static nh_code_t zb_mutate(int argc, char **argv, uint32_t *job, nh_out_t *out, 
         nh_lock();
         z.form_job = *job;
         z.forming = true;
+        snprintf(z.note, sizeof z.note, "formation requested; joining closed");
         nh_unlock();
         if (!stack_lock(detail, dl)) {
             nh_lock();
             z.form_job = 0;
             z.forming = false;
+            snprintf(z.note, sizeof z.note, "formation not submitted: stack busy");
             nh_unlock();
             nh_job_end(*job, NH_JOB_FAILED, NH_CODE_BUSY, detail);
             return NH_CODE_BUSY;
@@ -1365,11 +1381,14 @@ static nh_code_t zb_mutate(int argc, char **argv, uint32_t *job, nh_out_t *out, 
         ezb_bdb_set_primary_channel_set(1u << v);
         ezb_bdb_set_secondary_channel_set(0);
         ezb_err_t e = ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_NETWORK_FORMATION);
+        ESP_LOGI(TAG, "formation submit job=%lu ch=%lu rc=0x%04x",
+                 (unsigned long)*job, (unsigned long)v, (unsigned)e);
         esp_zigbee_lock_release();
         if (e != EZB_ERR_NONE) {
             nh_lock();
             z.form_job = 0;
             z.forming = false;
+            snprintf(z.note, sizeof z.note, "formation not accepted (0x%04x)", (unsigned)e);
             nh_unlock();
             snprintf(detail, dl, "formation not accepted (0x%04x)", (unsigned)e);
             nh_job_end(*job, NH_JOB_FAILED, NH_CODE_ERROR, detail);
@@ -1756,21 +1775,31 @@ static void legacy_scan(nh_out_t *out)
     nh_unlock();
 }
 
+/* Called under the app lock by the job service. Never query the SDK here. */
+static bool zb_radio_pending_locked(uint32_t job)
+{
+    return job && ((z.scan_inflight && z.scan_job == job) ||
+                   (z.forming && z.form_job == job));
+}
+
 static void zb_abort(uint32_t job)
 {
-    /* The SDK offers no way to recall a scan or a ZDO/ZCL request in flight;
-     * we only forget the job so late callbacks are ignored. scan_inflight
-     * stays set until the stack reports the scan finished. */
+    /* Keep scan/formation identity until the SDK actually completes.
+     * No arbitrary expiry, automatic reboot, dataset erase or retry. */
     nh_lock();
+    bool pending = zb_radio_pending_locked(job);
     if (z.iv_job == job) z.iv_job = 0;
     if (z.read_job == job) z.read_job = 0;
     if (z.nbr_job == job) z.nbr_job = 0;
-    if (z.scan_job == job) z.scan_job = 0;
+    if (z.scan_job == job && z.scan_inflight)
+        snprintf(z.note, sizeof z.note, "scan stopped locally; SDK completion pending");
     if (z.ctl_job == job) z.ctl_job = 0;
     if (z.rep_job == job) { z.rep_job = 0; z.rep_stage = 0; }
     if (z.rm_job == job) z.rm_job = 0;
-    if (z.form_job == job) z.form_job = 0;
+    if (z.form_job == job && z.forming)
+        snprintf(z.note, sizeof z.note, "formation timeout; SDK completion pending");
     nh_unlock();
+    if (pending) ESP_LOGW(TAG, "job=%lu ended locally; SDK completion pending", (unsigned long)job);
 }
 
 static const nh_engine_t s_engine = {
@@ -1782,6 +1811,7 @@ static const nh_engine_t s_engine = {
     .start = zb_start,
     .mutate = zb_mutate,
     .list = zb_list,
+    .radio_pending_locked = zb_radio_pending_locked,
     .abort = zb_abort,
     .legacy_scan = legacy_scan,
     .local = NULL,

@@ -65,6 +65,9 @@ typedef struct {
     nh_code_t (*mutate)(int argc, char **argv, uint32_t *job, nh_out_t *out, char *detail, size_t dl);
     /* Snapshot tables: argv excludes "MESH" (e.g. {"ZB","DEVICES","1"}). */
     nh_code_t (*list)(int argc, char **argv, nh_out_t *out, char *detail, size_t dl);
+    /* Optional: called under the app lock, must never call the SDK or take
+     * another lock. True retains the governor until the completion callback. */
+    bool (*radio_pending_locked)(uint32_t job);
     /* Called with the app lock NOT held when a job is cancelled or times out. */
     void (*abort)(uint32_t job);
     /* Legacy synchronous "ZB SCAN" text. */

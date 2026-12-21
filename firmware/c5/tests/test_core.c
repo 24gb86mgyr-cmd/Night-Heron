@@ -272,6 +272,50 @@ static void test_jobs(void)
     }
 }
 
+/* Simulate the application hook while the real SDK callback is outstanding.
+ * The bench observed failed ENERGY/FORM jobs followed by a still-busy stack.
+ * This portable regression verifies the governor/job invariant, not RF. */
+static void test_sdk_retains_radio(void)
+{
+    nh_jobs_t jobs;
+    nh_gov_t gov;
+    nh_code_t why;
+    const uint8_t allowed = NH_OWNER_BIT(NH_OWNER_ZIGBEE);
+    nh_jobs_init(&jobs, 0x12345678, malloc, free);
+    nh_gov_init(&gov, allowed, 0);
+    nh_gov_ready(&gov, 1);
+    nh_job_t *job = nh_jobs_create(&jobs, "zb.energy", "", NH_OWNER_ZIGBEE, 2, 20000, &why);
+    CHECK(job && why == NH_CODE_OK);
+    if (!job) return;
+    uint32_t old = job->id;
+    CHECK(nh_gov_admit(&gov, NH_OWNER_ZIGBEE, old, 2) == NH_CODE_OK);
+    CHECK(nh_jobs_tick(&jobs, 20002) == old);
+    CHECK(job->state == NH_JOB_FAILED && job->code == NH_CODE_TIMEOUT);
+    nh_gov_job_finished(&gov, old, true, 20002);
+    CHECK(gov.state == NH_GOV_STOPPING && gov.owner == NH_OWNER_ZIGBEE && gov.job == old);
+    /* More than the old 60-second ceiling has passed. No new job until SDK completion. */
+    CHECK(nh_gov_admit(&gov, NH_OWNER_ZIGBEE, old + 1, 90000) == NH_CODE_BUSY);
+    nh_gov_job_finished(&gov, old + 1, false, 90001); /* unrelated completion */
+    CHECK(gov.state == NH_GOV_STOPPING && gov.job == old);
+    nh_jobs_finish(job, NH_JOB_DONE, NH_CODE_OK, "late completion", 90002);
+    CHECK(job->state == NH_JOB_FAILED && job->code == NH_CODE_TIMEOUT);
+    nh_gov_job_finished(&gov, old, false, 90002);
+    CHECK(gov.state == NH_GOV_READY && gov.owner == NH_OWNER_NONE);
+    CHECK(nh_gov_admit(&gov, NH_OWNER_ZIGBEE, old + 1, 90003) == NH_CODE_OK);
+    nh_gov_job_finished(&gov, old, false, 90004); /* stale duplicate callback */
+    CHECK(gov.state == NH_GOV_RUNNING && gov.job == old + 1);
+    nh_gov_job_finished(&gov, old + 1, false, 90005);
+    CHECK(gov.state == NH_GOV_READY);
+    /* Cancelled read-only scan: STOPPING remains held even though the client job is terminal. */
+    CHECK(nh_gov_admit(&gov, NH_OWNER_ZIGBEE, old + 2, 90006) == NH_CODE_OK);
+    nh_gov_stopping(&gov, old + 2, 90007);
+    nh_gov_job_finished(&gov, old + 2, true, 90008);
+    CHECK(gov.state == NH_GOV_STOPPING && gov.job == old + 2);
+    nh_gov_job_finished(&gov, old + 2, false, 90009);
+    CHECK(gov.state == NH_GOV_READY && gov.job == 0);
+    for (int i = 0; i < NH_JOB_MAX; ++i) if (jobs.jobs[i].buf) free(jobs.jobs[i].buf);
+}
+
 static void test_zcl(void)
 {
     char out[64], raw[64];
@@ -309,6 +353,7 @@ int main(void)
     test_auth();
     test_gov();
     test_jobs();
+    test_sdk_retains_radio();
     test_zcl();
     if (failures) {
         fprintf(stderr, "c5 core: %d/%d checks failed\n", failures, checks);
