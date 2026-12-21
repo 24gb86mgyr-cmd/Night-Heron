@@ -891,12 +891,16 @@ void settingsScreen(){auto& d=M5Cardputer.Display;d.setBrightness(NH::powerBrigh
 // Terminal; handled beside the other local shortcuts below and never routed through dispatch(),
 // so USB/Lab framing and contract/lab.json are untouched. While on, each new physical press
 // appends one record to the Terminal scrollback after the press has been fully handled:
-//   K <ch><hex>.. @x,y T<row>/<col> e<code> F<fn>S<shift>C<ctrl> t<typing> a<dx>,<dy> d<before>><after> [w<before>><after>] M<mode>/<inMode>/<deckOpen>/<overlay> [note]
-// x,y: logical position from M5Cardputer 1.1.1's TCA8418 reader. T/e: TCA8418 row/col and
-// key-event code that position came from (NH::tcaFromLogical, exact inverse of the library's
-// remap). t/a: the typing decision and NH::arrowIntent result ('?' if a Fn shortcut returned
-// first). d: command draft length -- grows by one when the character reached the buffer.
-// w: Wi-Fi SSID/password entry length when that field is active.
+//   K <ch><hex>.. @x,y ~T<row>/<col> e<code> F<fn>S<shift>C<ctrl> t<typing> a<dx>,<dy> d<before>><after> [w<before>><after>] M<mode>/<inMode>/<deckOpen>/<overlay> [note]
+// x,y: logical position M5Cardputer 1.1.1's TCA8418 reader reported. ~T/e are DERIVED, not read
+// from the chip: the TCA8418 row/col and event code that would produce x,y under the library's
+// remap (NH::tcaFromLogical). The library keeps the raw event private, so true raw capture would
+// need a replacement reader; not done here. t/a: typing decision and NH::arrowIntent result
+// ('?' if a Fn shortcut returned first). d: command draft length -- grows by one when the
+// character reached the buffer. w: Wi-Fi entry length; characters typed into the Wi-Fi password
+// field are shown as '*'. A position the reader reports outside the 4x14 table is logged as
+// "K DROP", because the edge filter below cannot see it. Scrollback is RAM-only and is not sent
+// over USB, but traced text is visible on screen: use dummy text while tracing.
 static bool keyTrace=false;
 struct KeyTraceScope{
  bool on=false,decided=false,typing=false;int dx=0,dy=0;uint64_t added=0;size_t d0=0,w0=0;const char* note="";
@@ -905,9 +909,10 @@ struct KeyTraceScope{
   if(!on||!keys)return;
   char b[200];size_t n=0;auto put=[&](const char* f,auto... v){if(n<sizeof b){int w=snprintf(b+n,sizeof b-n,f,v...);if(w>0)n+=size_t(w);if(n>=sizeof b)n=sizeof b-1;}};
   put("%s","K");
-  for(char c:keys->word){unsigned char u=(unsigned char)c;if(u>=33&&u<=126)put(" %c%02X",c,u);else put(" %02X",u);}
+  const bool secret=Net::input==2;
+  for(char c:keys->word){unsigned char u=(unsigned char)c;if(secret)put("%s"," *");else if(u>=33&&u<=126)put(" %c%02X",c,u);else put(" %02X",u);}
   if(keys->word.empty())put("%s"," -");
-  for(const auto& pos:M5Cardputer.Keyboard.keyList()){if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4||!(added&(uint64_t(1)<<(pos.y*14+pos.x))))continue;NH::TcaKey t{};NH::tcaFromLogical(pos.x,pos.y,t);put(" @%d,%d T%d/%d e%d",pos.x,pos.y,t.row,t.col,t.code);}
+  for(const auto& pos:M5Cardputer.Keyboard.keyList()){if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4||!(added&(uint64_t(1)<<(pos.y*14+pos.x))))continue;NH::TcaKey t{};NH::tcaFromLogical(pos.x,pos.y,t);put(" @%d,%d ~T%d/%d e%d",pos.x,pos.y,t.row,t.col,t.code);}
   put(" F%dS%dC%d",keys->fn?1:0,keys->shift?1:0,keys->ctrl?1:0);
   if(decided)put(" t%d a%d,%d",typing?1:0,dx,dy);else put("%s"," t? a?");
   put(" d%u>%u",unsigned(d0),unsigned(keyboard.n));
@@ -921,6 +926,10 @@ void keyboardTick(){
  auto& k=M5Cardputer.Keyboard;const auto& keys=k.keysState();bool enterEdge=keys.enter&&!enterWas;enterWas=keys.enter;bool escDown=false;for(char c:keys.word)if(c=='`'&&!keys.shift&&!keys.ctrl)escDown=true;bool escEdge=escDown&&!escWas;escWas=escDown;
  // Pinned library isChange compares only key count. Track a fixed bitset of physical positions instead.
  static uint64_t previous=0;uint64_t current=0;for(const auto& pos:k.keyList())if(pos.x>=0&&pos.x<14&&pos.y>=0&&pos.y<4)current|=uint64_t(1)<<(pos.y*14+pos.x);
+ if(keyTrace){static uint32_t offGridWas=0;uint32_t offGrid=0;char b[64]{};size_t n=0;
+  for(const auto& pos:k.keyList())if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4){offGrid=offGrid*131u+uint32_t(pos.x*16+pos.y+1);if(n<sizeof b-12)n+=size_t(snprintf(b+n,sizeof b-n," @%d,%d",pos.x,pos.y));}
+  if(offGrid&&offGrid!=offGridWas){char line[80];snprintf(line,sizeof line,"K DROP%s off 4x14 table",b);scrollback.append(line);dirty=true;}
+  offGridWas=offGrid;}
  uint64_t added=current&~previous;previous=current;if(!added)return;
  KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;}
  const uint32_t now=millis();dirty=true;
@@ -1073,7 +1082,7 @@ void keyboardTick(){
   // prioritizing the overlay the shortcut was typed from.
   // KEYTRACE: local-only toggle for the keyboard trace above. The ON line carries this binary's
   // compile time, so it also proves which build is actually on the device.
-  if(!strcmp(normalized,"KEYTRACE")){keyboard.reset();keyTrace=!keyTrace;scrollback.offset=0;scrollback.append(keyTrace?"KEYTRACE ON / build " __DATE__ " " __TIME__:"KEYTRACE OFF");return;}
+  if(!strcmp(normalized,"KEYTRACE")){keyboard.reset();keyTrace=!keyTrace;scrollback.offset=0;scrollback.append(keyTrace?"KEYTRACE ON / build " __DATE__ " " __TIME__ " / ~T e = derived, not raw / use dummy text":"KEYTRACE OFF");return;}
   if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
   if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(10,nav.selected);deck.enter();return;}
