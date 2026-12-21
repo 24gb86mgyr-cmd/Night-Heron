@@ -1,11 +1,13 @@
 """OBSERVER: bounded, read-only collection from each SENTINEL into CHRONICLE.
 
-Every reply with an NH-MESH header becomes an observation; every failure is a
-transport event. Nothing is inferred from absence: a C5 that does not answer
+Validated job replies become observations; rejected/incomplete job results
+are transport events, not completed jobs. Other framed observations retain
+their existing collection path. Nothing is inferred from absence: a C5 that does not answer
 is recorded as a transport error, never as "no devices".
 """
 from __future__ import annotations
 
+import math
 import socket
 import time
 import uuid
@@ -37,7 +39,7 @@ class Target:
 
 
 class Observer:
-    def __init__(self, chronicle: Chronicle, targets: list[Target], clock=time.time, sleep=time.sleep,
+    def __init__(self, chronicle: Chronicle, targets: list[Target], clock=time.monotonic, sleep=time.sleep,
                  request=nhmesh.request, deadline=nhmesh.RESPONSE_DEADLINE, stopping=lambda: False, admit=lambda: True):
         self.chronicle, self.targets, self.clock, self.sleep, self.request = chronicle, targets, clock, sleep, request
         self.deadline, self.stopping, self.admit = deadline, stopping, admit
@@ -48,18 +50,20 @@ class Observer:
             for j in t.jobs:
                 j.every_seconds = max(MIN_JOB_SECONDS, int(j.every_seconds))
 
-    def call(self, target: Target, command: str) -> nhmesh.Reply | None:
+    def call(self, target: Target, command: str, *, persist=True, deadline=None) -> nhmesh.Reply | None:
         if self.stopping() or not self.admit():
             return None
         s = target.sentinel
         try:
-            reply = s.call(command, deadline=self.deadline, request=self.request)
+            reply = s.call(command, deadline=self.deadline if deadline is None else deadline, request=self.request)
         except Refused:
             raise
         except (OSError, socket.timeout, nhmesh.FrameError, ValueError) as e:
             self.chronicle.transport_error(s.name, command, f"{type(e).__name__}: {e}")
             s.backoff.failed(self.clock())
             return None
+        if not persist:
+            return reply  # job callers validate before writing any observations
         s.backoff.ok()
         if reply.header:
             self.chronicle.record(s.name, command, reply.records)
@@ -101,36 +105,132 @@ class Observer:
         return True
 
     def run_job(self, target: Target, command: str, timeout: float = 120.0, poll: float = 2.0) -> str:
-        """Runs one read-only job to completion and stores every reply. Returns the final state."""
-        proto = command.split()[2].lower() if len(command.split()) > 2 else ""
+        """Collect an identified read-only job, never reporting incomplete results as done.
+
+        Persist validated running replies immediately. Commit the terminal reply
+        together with all validated pages; otherwise a rejected/missing page
+        could publish a false successful job through CHRONICLE.
+        """
+        if not math.isfinite(timeout) or timeout <= 0 or not math.isfinite(poll) or poll <= 0:
+            raise ValueError("job timeout and poll interval must be finite and positive")
+        parts = command.split()
+        proto = parts[2].lower() if len(parts) > 2 else ""
         if target.proto != proto:
-            return "skipped"  # this C5 image does not run that protocol; not an error
-        start = self.call(target, command)
-        job = next((r for r in start.records if r.get("t") == "job"), None) if start else None
-        if not job:
-            return "not-started"
-        token, t0 = job["job"].upper(), self.clock()
-        while job.get("state") == "running":
-            if self.stopping():
-                return "stopping"
-            if self.clock() - t0 > timeout:
-                self.call(target, f"MESH CANCEL {token}")
-                return "timeout"
-            self.sleep(poll)
-            if self.stopping():
-                return "stopping"
-            r = self.call(target, f"MESH POLL {token}")
-            if not r:
-                return "transport-error"
-            job = next((x for x in r.records if x.get("t") == "job"), job)
-            if r.header and not r.header.get("ok"):
-                return "invalid"
-        for page in range(1, min(int(job.get("pages", 0)), 64) + 1):
-            if self.stopping():
-                return "stopping"
-            if not self.call(target, f"MESH PAGE {token} {page}"):
-                return "transport-error"
-        return str(job.get("state"))
+            return "skipped"
+        expected_op = ".".join(parts[2:]).lower()
+        source = target.sentinel.name
+        pending = []
+        result_kind = {"zb.scan": "zb.net", "zb.energy": "zb.ed",
+                       "th.scan": "th.net", "th.energy": "th.ed"}.get(expected_op)
+        seen = set()
+        current = command
+
+        def fail(state, reason):
+            self.chronicle.transport_error(source, current, reason)
+            target.sentinel.backoff.failed(self.clock())
+            return state
+
+        def validate(reply, kind, previous=None):
+            hdr = nhmesh.job_header(reply, kind)
+            if not reply.ok:
+                raise nhmesh.FrameError("unsuccessful job reply")
+            seq = hdr.get("seq")
+            if type(seq) is not int or not 0 <= seq <= 2**63-1 or seq in seen:
+                raise nhmesh.FrameError("invalid or repeated reply sequence")
+            job = nhmesh.job_record(reply, hdr, previous)
+            if job["op"] != expected_op or job.get("mut") is not False:
+                raise nhmesh.FrameError("unexpected job operation or mutation flag")
+            seen.add(seq)
+            return job
+
+        def budget():
+            left = end - self.clock()
+            if left <= 0:
+                raise TimeoutError("job deadline exceeded; radio completion unverified")
+            return min(self.deadline, left)
+
+        def record_running(reply):
+            if not self.chronicle.record(source, current, reply.records):
+                raise nhmesh.FrameError("unrecordable job reply")
+            target.sentinel.backoff.ok()
+
+        try:
+            reply = self.call(target, current, persist=False)
+            if reply is None:
+                return "stopping" if self.stopping() else "transport-error"
+            job = validate(reply, "start")
+            token = job["job"].upper()
+            end = self.clock() + timeout  # start has its own response deadline
+
+            while job["state"] == "running":
+                record_running(reply)
+                if self.stopping():
+                    return "stopping"
+                self.sleep(min(poll, budget()))
+                if self.stopping():
+                    return "stopping"
+                current = f"MESH POLL {token}"
+                reply = self.call(target, current, persist=False, deadline=budget())
+                if reply is None:
+                    return "stopping" if self.stopping() else ("timeout" if self.clock() >= end else "transport-error")
+                budget()
+                job = validate(reply, "poll", job)
+
+            pending.append((current, reply.records))
+            count = 0
+            for page in range(1, job["pages"] + 1):
+                if self.stopping():
+                    return "stopping"
+                current = f"MESH PAGE {token} {page}"
+                reply = self.call(target, current, persist=False, deadline=budget())
+                if reply is None:
+                    return "stopping" if self.stopping() else ("timeout" if self.clock() >= end else "transport-error")
+                budget()
+                pj = validate(reply, "page", job)
+                if any(pj[k] != job[k] for k in ("state", "code", "records", "pages")):
+                    raise nhmesh.FrameError("page changed terminal result")
+                descriptors = [x for x in reply.records if x.get("t") == "page"]
+                if len(descriptors) > 1 or (descriptors and any(
+                        descriptors[0].get(k) != v for k, v in
+                        (("page", page), ("pages", job["pages"]), ("total", job["records"])))):
+                    raise nhmesh.FrameError("page metadata mismatch")
+                rows = [x for x in reply.records if x.get("t") not in ("hdr", "job", "page")]
+                if not 1 <= len(rows) <= nhmesh.JOB_PAGE_RECORDS:
+                    raise nhmesh.FrameError("invalid page record count")
+                if result_kind is not None and any(x.get("t") != result_kind for x in rows):
+                    raise nhmesh.FrameError("unexpected radio result type")
+                count += len(rows)
+                if count > job["records"]:
+                    raise nhmesh.FrameError("excess result records")
+                pending.append((current, reply.records))
+            if count != job["records"]:
+                raise nhmesh.FrameError("incomplete result pages")
+            if self.stopping() or not self.admit():
+                return "stopping" if self.stopping() else "storage-paused"
+
+            # CHRONICLE.record uses a nested savepoint for each reply.
+            # A reader/publisher never sees a terminal success with missing pages.
+            db = self.chronicle.db
+            db.execute("SAVEPOINT observer_job")
+            try:
+                for cmd, records in pending:
+                    if not self.chronicle.record(source, cmd, records):
+                        raise nhmesh.FrameError("unrecordable terminal job reply")
+                db.execute("RELEASE observer_job")
+            except BaseException:
+                db.execute("ROLLBACK TO observer_job")
+                db.execute("RELEASE observer_job")
+                raise
+            target.sentinel.backoff.ok()
+            if job["state"] == "done" and job["code"] != "OK":
+                return "failed"
+            return job["state"]
+        except TimeoutError as exc:
+            # The local deadline is not proof of cancellation on the radio.
+            # Do not issue a new request after exhausting the job budget.
+            return fail("timeout", str(exc))
+        except nhmesh.FrameError as exc:
+            return fail("invalid", str(exc))
 
     def tick(self) -> int:
         """Runs whatever is due. Returns the number of targets contacted."""

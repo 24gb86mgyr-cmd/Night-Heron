@@ -65,7 +65,7 @@ class FakeC5(threading.Thread):
                                        "records": 1 if done else 0, "pages": 1 if done else 0, "mut": False}]
         if cmd.startswith("MESH PAGE "):
             return [self.hdr("page"), {"t": "job", "job": self.boot + "-1", "op": "zb.scan", "state": "done", "code": "OK",
-                                       "records": 1, "pages": 1}, {"t": "zb.net", "ch": 15, "pan": "0x1a2b", "rssi": -60},
+                                       "records": 1, "pages": 1, "mut": False}, {"t": "zb.net", "ch": 15, "pan": "0x1a2b", "rssi": -60},
                     {"t": "page", "page": 1, "pages": 1, "total": 1}]
         return [self.hdr("?", False, "INVALID", "unknown")]
 
