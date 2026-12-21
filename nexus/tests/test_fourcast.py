@@ -1,6 +1,7 @@
 import json
 import sys
 import threading
+import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -65,5 +66,40 @@ class TestFourcast(unittest.TestCase):
                 url=f"http://127.0.0.1:{srv.server_port}/v1/4cast?zip=02129"
                 with urllib.request.urlopen(url,timeout=3) as r:
                     self.assertEqual(r.read(),b"4C2 TEST\nE\n")
+            finally:srv.shutdown();t.join()
+    def test_zcta_tab_and_pipe_files(self):
+        import tempfile,os
+        from nh_nexus.fourcast import load_zcta
+        rows=[("GEOID","ALAND","AWATER","ALAND_SQMI","AWATER_SQMI","INTPTLAT","INTPTLONG                                                                                                               "),
+              ("02129","3561421","1468017","1.375","0.567","42.379692","-71.062561"),
+              ("90210","26341843","27598","10.170","0.011","34.100517","-118.414712")]
+        for d in ("\t","|"):
+            with tempfile.NamedTemporaryFile("w",suffix=".txt",delete=False,encoding="utf-8") as f:
+                f.write("\n".join(d.join(r) for r in rows)+"\n");name=f.name
+            try:self.assertEqual(load_zcta(name),{"02129":(42.38,-71.06),"90210":(34.1,-118.41)})
+            finally:os.unlink(name)
+        with tempfile.NamedTemporaryFile("w",suffix=".txt",delete=False) as f:
+            f.write("ZIP,LAT,LON\n02129,42,-71\n");name=f.name
+        try:
+            with self.assertRaises(ValueError):load_zcta(name)
+        finally:os.unlink(name)
+    def test_http_status_codes_for_adv(self):
+        """Permanent answers are 400 (the ADV stops at once); pending/unavailable stay 503."""
+        import urllib.error
+        from nh_nexus.fourcast import AsyncWeather
+        w=AsyncWeather(Weather({"02129":(42.36,-71.06)},lambda url:(_ for _ in ()).throw(OSError("offline"))))
+        with make_server("127.0.0.1",0,[],w) as srv:
+            t=threading.Thread(target=srv.serve_forever,daemon=True);t.start()
+            def status(query):
+                time.sleep(1.05)
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/v1/4cast?{query}",timeout=3) as r:return r.status
+                except urllib.error.HTTPError as e:return e.code
+            try:
+                self.assertEqual(status("zip=99999"),400)       # not in the ZCTA table
+                self.assertEqual(status("zip=02129&units=K"),400)
+                self.assertEqual(status("zip=02129&zip=02129"),400)
+                self.assertEqual(status("zip"),400)              # malformed query string
+                self.assertEqual(status("zip=02129"),503)        # valid but nothing cached yet
             finally:srv.shutdown();t.join()
 if __name__=="__main__":unittest.main()

@@ -1,4 +1,5 @@
-# Optional independent 4CAST process. Copy to /etc/night-heron/fourcast.toml.
+# Optional independent 4CAST process. tools/install-fourcast.sh writes
+# /etc/nh-fourcast/fourcast.toml from its arguments; this file is for manual runs.
 [fourcast]
 bind = "127.0.0.1"
 port = 8788
