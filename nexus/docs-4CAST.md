@@ -5,6 +5,44 @@ background fetches and no shared health-server worker. It has no MQTT command
 path and no radio privileges. Not enabled by the NEXUS installer. No deployment
 or live-provider qualification implied.
 
+## Install on NEXUS (R04 4CAST end to end)
+
+Self-contained: its own unit (`nh-fourcast.service`), its own copy of `nh_nexus` in
+`/usr/local/lib/nh-fourcast` and its own config directory `/etc/nh-fourcast`. It does not
+use or change `night-heron-nexus.service`, its release directories or `/etc/night-heron`.
+
+1. Download the ZIP Code Tabulation Areas national file from the Census Gazetteer files page
+   (census.gov, Gazetteer Files) and unzip it. 2020 files are tab-delimited, later years
+   pipe-delimited; both load. ZIPs are placed from this local table, never geocoded online.
+2. From the `nexus` directory:
+
+       sudo bash tools/install-fourcast.sh <NEXUS LAN IPv4> <ADV IPv4> <NWS contact> <ZCTA .txt>
+       # e.g. sudo bash tools/install-fourcast.sh 10.0.0.67 10.0.0.<adv> you@example.com ~/2020_Gaz_zcta_national.txt
+
+   It checks Python 3.11+, that the bind address belongs to this machine, that both addresses
+   are private and different, and that the ZCTA file is the national table; installs; starts
+   the unit; then checks from the Pi itself that the gateway answers (HTTP 403 there is the
+   expected allowlist refusal, since the Pi is not the enrolled ADV). Any failure rolls back.
+   No forecast is requested during install. `--uninstall` removes the unit and library and
+   keeps `/etc/nh-fourcast`.
+3. The ADV address must stay the same (DHCP reservation recommended); a changed address shows
+   on the card as `NEXUS REFUSED / ALLOW ADV IP`. Edit `allowed_clients` in
+   `/etc/nh-fourcast/fourcast.toml`, then `sudo systemctl restart nh-fourcast`.
+
+## HTTP status codes seen by the ADV
+
+- 200: 4C2 record (FRESH, or STALE from cache when NWS is failing, up to 3 h).
+- 503 + Retry-After 3: forecast pending (cold cache, fetch started) or NWS unavailable with
+  no usable cache. The ADV retries every 3 s, up to 12 attempts / 45 s.
+- 429: more than one request per second. Retried the same way.
+- 400: the query can never succeed (ZIP not in the local ZCTA table, malformed query). The ADV
+  stops at once and shows `ZIP UNKNOWN TO NEXUS` instead of retrying for 45 s.
+- 403: client address not in `allowed_clients`. 404: not the 4CAST route.
+
+End-to-end check without hardware: `python3 -m unittest discover -s tests -p
+'test_fourcast_adv_e2e.py' -v` builds the ADV's own client (FourCastClient.h) for the host and
+runs it against this gateway with NWS simulated. `NH_SLOW=1` adds the 40 s no-cache case.
+
 ## Local configuration
 
 Copy config/fourcast.example.toml to a private config file, set a genuine NWS

@@ -1,0 +1,33 @@
+[Unit]
+Description=Night Heron 4CAST NWS gateway (on demand, no periodic fetch)
+Documentation=https://github.com/24gb86mgyr-cmd/Night-Heron/blob/main/nexus/docs-4CAST.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# Installed by tools/install-fourcast.sh. Self-contained copy of nh_nexus under
+# /usr/local/lib/nh-fourcast; independent of night-heron-nexus.service and its release dirs.
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/nh-fourcast/nh-fourcast.py --config /etc/nh-fourcast/fourcast.toml
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# NWS over HTTPS needs DNS; AF_UNIX covers resolvers that use a local socket.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=96M
+# The private bind address may appear after boot; retry rather than give up.
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

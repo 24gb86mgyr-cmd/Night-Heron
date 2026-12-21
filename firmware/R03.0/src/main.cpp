@@ -34,6 +34,7 @@ static bool ecoMode=false;
 #include "Nfc.h"
 #include "NHNetwork.h"
 #include "FourCastClient.h"
+#include "FourCastSettings.h"
 #include "HealthPush.h"
 #include "NetworkSurvey.h"
 #include "BenchBle.h"
@@ -205,6 +206,7 @@ void nfcResult(Reply& out,bool includeNdef){
   out.add("%s\n",Nfc::message);if(Nfc::state==Nfc::RESULT){out.add("UID=%s\nType=%s ATQA=%04X SAK=%02X\nCapacity=%u/%u B\n%s\n",Nfc::uid,Nfc::type,Nfc::atqa,Nfc::sak,Nfc::userBytes,Nfc::totalBytes,Nfc::ndefStatus);if(includeNdef)for(unsigned i=0;i<Nfc::shownCount;i++){const auto& r=Nfc::records[i];out.add("%u TNF=%u type=%s bytes=%u %s%s\n",i+1,r.tnf,r.type,r.bytes,r.preview,r.clipped?" [truncated]":"");}}out.add("RF shutdown warning=%s\nI2C last code=%d attempts=%u\n",Nfc::rfWarning?"YES":"NO",Nfc::lastAck,Nfc::attempts);
 }
 static bool healthCommand(const char* raw){while(*raw==' ')++raw;return !strncasecmp(raw,"HP",2)&&(raw[2]==0||raw[2]==' ');}
+namespace FourCastUi { const NHWeather::Settings& config(); bool configSaved(); } // defined with the 4CAST card
 void dispatch(const char* raw,Reply& out,bool scoped=true){
  if(healthCommand(raw)){out.add("ERR health provisioning is USB only\n");return;}
  char cmd[MAX_CMD+1]{};if(strlen(raw)<=MAX_CMD&&NH::normalize(raw,cmd,sizeof cmd)&&listCommands(cmd,out,scoped)){++commands;dirty=true;return;}if(strlen(raw)>MAX_CMD||!NH::normalize(raw,cmd,sizeof cmd)||!NH::expand(cmd,sizeof cmd)||!userAliases.resolve(cmd,sizeof cmd)){out.add("ERR command length or invalid ASCII\n");return;}
@@ -312,7 +314,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("C5 PEER")){uint32_t now=millis();out.add("PEER=%s\nVERSION=%s\nAGE_MS=",C5::peer.state(now),C5::peer.seen?C5::peer.version:"N/A");if(C5::peer.seen)out.add("%lu\n",(unsigned long)(now-C5::peer.observedAt));else out.add("N/A\n");out.add("HEARTBEAT=%s\nIdentity is a framed observation, not authentication.\n",C5::health());}
  else if(is("C5 RESULT")||is("C5 RESULT 1")||is("C5 RESULT 2")||is("C5 RESULT 3")){unsigned page=is("C5 RESULT 2")?1:is("C5 RESULT 3")?2:0;out.add("%s: %s (%lu ms)\n",C5::last,C5::status,(unsigned long)C5::elapsed);if(C5::why[0])out.add("WHY: %s\n",C5::why);if(C5::frame.stray[0]&&!C5::frame.done)out.add("STRAY: %s\n",C5::frame.stray);if(C5::frame.done){unsigned offset=page*1400;out.add("Page %u/3; %u retained bytes%s\n",page+1,C5::frame.used,C5::frame.truncated?" / TRUNCATED":"");if(offset<C5::frame.used){unsigned limit=offset+1400;if(limit>C5::frame.used)limit=C5::frame.used;out.add("| ");for(unsigned i=offset;i<limit;++i){char c=C5::frame.text[i];out.add("%c",c);if(c=='\n'&&i+4<limit&&!strncmp(C5::frame.text+i+1,"NH> ",4))out.add("| ");}out.add("\n");}}}
  else if(is("C5 CANCEL")){if(Survey::running){Survey::stop();out.add("%s\n",Survey::message);}else{C5::cancel();out.add("%s\n",C5::status);}}
- else if(NH::weatherRequest(cmd)){out.add("4CAST: physical F card; configure HOST, ZIP and UNITS.\nCached forecast: %s\n",wx.view.valid?"AVAILABLE ON CARD":"NOT LOADED");}
+ else if(NH::weatherRequest(cmd)){const auto& c=FourCastUi::config();out.add("4CAST: physical F card; configure HOST, ZIP and UNITS.\nNEXUS %s / ZIP %s / %c / config %s\nCached forecast: %s\n",c.host[0]?c.host:"NOT SET",c.zip,c.units,FourCastUi::configSaved()?"SAVED":"NOT SAVED",wx.view.valid?"AVAILABLE ON CARD":"NOT LOADED");}
  else if(!strncmp(cmd,"C5 ",3)&&NH::weatherRequest(cmd+3)){
   char weather[16]{};const char* arg=!strncmp(cmd,"C5 ",3)?cmd+3:cmd;
   if(!NH::makeWeatherRequest(arg,weather,sizeof weather)){out.add("ERR usage: 4CAST [5-digit US ZIP]\n");return;}
@@ -570,10 +572,27 @@ static void loadWaypoint(){Preferences p;if(!p.begin("nh-gnss",true))return;Wayp
 static void saveWaypoint(){const auto& f=BenchGps::fix;if(!BenchGps::active||!f.fresh(millis())){waypointNotice="NEED LIVE FIX";return;}if(!PowerStats::monitor.allow()){waypointNotice="POWER GUARD";return;}Waypoint w{};w.magic=0x4e484750u;w.lat=f.lat;w.lon=f.lon;w.valid=true;Preferences p;if(!p.begin("nh-gnss",false)){waypointNotice="SAVE FAILED";return;}bool ok=p.putBytes("home",&w,sizeof w)==sizeof w;p.end();if(ok){waypoint=w;waypointNotice="HOME SAVED IN NVS";}else waypointNotice="SAVE FAILED";}
 
 namespace FourCastUi {
-static char host[16]{},zip[6]="02129",units='F',draft[35]{};
+// HOST/ZIP/UNITS persist in NVS (FourCastSettings.h); the forecast itself stays RAM-only.
+static NHWeather::Settings cfg;
+static bool cfgSaved=false;
+static char draft[35]{},noticeBuf[48]{};
 static unsigned used=0,tab=0,offset=0;
 static const char* notice="HOST <NEXUS IP> / ZIP";
 static const char* tabs[]={"NEAR","HOURLY","WEEK","ALERTS"};
+static void load(){
+ Preferences p;NHWeather::Settings v;
+ if(p.begin("nh-4cast",true)){if(p.getBytesLength("cfg")==sizeof v&&p.getBytes("cfg",&v,sizeof v)==sizeof v&&v.valid()){cfg=v;cfgSaved=true;}p.end();}
+}
+static bool save(){
+ if(!cfg.valid()||!PowerStats::monitor.allow())return cfgSaved=false;
+ Preferences p;if(!p.begin("nh-4cast",false))return cfgSaved=false;
+ NHWeather::Settings check;
+ bool ok=p.putBytes("cfg",&cfg,sizeof cfg)==sizeof cfg&&p.getBytes("cfg",&check,sizeof check)==sizeof check&&!memcmp(&check,&cfg,sizeof cfg);
+ p.end();return cfgSaved=ok;
+}
+const NHWeather::Settings& config(){return cfg;}
+bool configSaved(){return cfgSaved;}
+static void say(const char* a,const char* b){snprintf(noticeBuf,sizeof noticeBuf,"%s%s",a,b);notice=noticeBuf;}
 static bool ready(){
  return !fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!Net::input&&!Net::pending&&
   Net::station&&Net::wasConnected&&WiFi.status()==WL_CONNECTED&&PowerStats::monitor.allow()&&
@@ -581,27 +600,35 @@ static bool ready(){
 }
 static void refresh(uint32_t now){
  if(wx.phase){notice="REQUEST ALREADY ACTIVE";return;}
- if(!NHWeather::Client::privateHost(host)){notice="SET HOST <PRIVATE IP>";return;}
+ if(!NHWeather::Client::privateHost(cfg.host)){notice="SET HOST <PRIVATE IP>";return;}
  if(!ready()){notice="WIFI / FIELD / POWER GUARD";return;}
  if(C5::automatic)C5::yieldHeartbeat();
- wx.start(host,zip,units,now);notice=wx.status;dirty=true;
+ wx.start(cfg.host,cfg.zip,cfg.units,now);notice=wx.status;dirty=true;
+}
+// A setting change clears the shown forecast (it no longer matches) and is saved at once.
+static void changed(uint32_t now,bool fetch){
+ wx.cancel();wx.lastFailed=false;wx.view=NHWeather::View{};
+ const bool ok=save();
+ if(fetch)refresh(now);
+ if(!ok)notice="SET, NOT SAVED (POWER/NVS)";
+ else if(!fetch)notice="HOST SAVED / ENTER REFRESH";
 }
 static void command(uint32_t now){
  const char* c=draft;
  if(!strncmp(c,"4CAST ",6))c+=6;
  if(!*c||!strcmp(c,"REFRESH"))refresh(now);
  else if(!strncmp(c,"HOST ",5)){
-  if(NHWeather::Client::privateHost(c+5)){wx.cancel();NHWeather::copy(host,c+5);wx.view=NHWeather::View{};notice="HOST SET / ENTER REFRESH";}
+  if(NHWeather::Client::privateHost(c+5)&&cfg.setHost(c+5))changed(now,false);
   else notice="PRIVATE IPV4 REQUIRED";
  }else if(NHWeather::zipValid(c)||(!strncmp(c,"ZIP ",4)&&NHWeather::zipValid(c+4))){
-  const char* z=NHWeather::zipValid(c)?c:c+4;wx.cancel();NHWeather::copy(zip,z);wx.view=NHWeather::View{};refresh(now);
+  cfg.setZip(NHWeather::zipValid(c)?c:c+4);changed(now,true);
  }else if(!strcmp(c,"UNITS C")||!strcmp(c,"UNITS F")){
-  wx.cancel();units=c[6];wx.view=NHWeather::View{};refresh(now);
+  cfg.setUnits(c[6]);changed(now,true);
  }else if(!strcmp(c,"NOW")||!strcmp(c,"NEAR")){tab=0;offset=0;}
  else if(!strcmp(c,"HOURLY")){tab=1;offset=0;}
  else if(!strcmp(c,"WEEK")){tab=2;offset=0;}
  else if(!strcmp(c,"ALERTS")){tab=3;offset=0;}
- else if(!strcmp(c,"STATUS"))notice=wx.status;
+ else if(!strcmp(c,"STATUS")){snprintf(noticeBuf,sizeof noticeBuf,"%.26s / CFG %s",wx.status,cfgSaved?"SAVED":"NOT SAVED");notice=noticeBuf;}
  else if(!strcmp(c,"GPS"))notice="GPS CONSENT PATH NOT ENABLED";
  else notice="ZIP / HOST / UNITS / REFRESH";
  used=0;draft[0]=0;dirty=true;
@@ -617,18 +644,41 @@ static void key(const Keyboard_Class::KeysState& keys,bool enter,bool escape,int
  for(char c:keys.word)if(c>=32&&c<=126&&used<sizeof draft-1){draft[used++]=char(toupper(static_cast<unsigned char>(c)));draft[used]=0;}
 }
 static void tick(uint32_t now,bool visible){
+ // Opening the card loads once when a NEXUS host is saved and there is no forecast or it is
+ // over 30 min old. Still one foreground request per opening -- no periodic fetch.
+ static bool wasVisible=false;
+ if(visible&&!wasVisible&&cfg.host[0]&&!wx.phase&&(!wx.view.valid||wx.view.ageSeconds(now)>=1800u))refresh(now);
+ wasVisible=visible;
  if(wx.phase){
   if(!visible||!ready()||(C5::phase&&!C5::automatic)){wx.cancel("REQUEST CANCELLED / GUARD");notice=wx.status;dirty=true;}
-  else if(wx.tick(now)){notice=wx.status;dirty=true;}
+  else if(wx.tick(now)){
+   // A failed refresh keeps the last good forecast on screen, labelled as offline.
+   if(!wx.phase&&wx.lastFailed&&wx.view.valid)say("OFFLINE: ",wx.status);else notice=wx.status;
+   dirty=true;
+  }
  }
  static uint32_t ageDraw=0;if(visible&&wx.view.valid&&uint32_t(now-ageDraw)>=60000u){ageDraw=now;dirty=true;}
+}
+static void ageText(char* out,size_t n,uint32_t s){
+ if(s<60)snprintf(out,n,"<1m");else if(s<3600)snprintf(out,n,"%lum",(unsigned long)(s/60));
+ else if(s<86400)snprintf(out,n,"%luh%02lu",(unsigned long)(s/3600),(unsigned long)(s%3600/60));else snprintf(out,n,">1d");
 }
 static void draw(){
  auto& d=M5Cardputer.Display;char b[64],a[12];const auto& v=wx.view;uint32_t now=millis();
  d.fillScreen(BG);plateHeader("4CAST",tabs[tab]);
- if(v.valid){snprintf(b,sizeof b,"%.17s / %s / %lum",v.place,v.old(now)?"STALE":"CACHE",(unsigned long)v.ageSeconds(now)/60);line(8,19,b,v.old(now)?AMBER:MUTED);}
- else{snprintf(b,sizeof b,"ZIP %s / %c / %s",zip,units,host[0]?"HOST SET":"NO HOST");line(8,19,b,MUTED);}
- if(!v.valid){line(8,37,"NEXUS / NO FORECAST",AMBER);line(8,52,"HOST 10.x.x.x   ZIP 02129",IVORY);line(8,65,"UNITS C / F    ENTER REFRESH",SIGNAL);line(8,78,"FN ARROWS: TABS / ESC BACK",MUTED);}
+ if(v.valid){
+  // FRESH/STALE is the gateway's flag plus the 3 h limit; the age is time since NEXUS
+  // retrieved it from NWS, advanced on the device since it arrived.
+  char age[10];ageText(age,sizeof age,v.ageSeconds(now));
+  snprintf(b,sizeof b,"%.14s / %s / UPD %s AGO",v.place,v.old(now)?"STALE":"FRESH",age);line(8,19,b,v.old(now)||wx.lastFailed?AMBER:MUTED);
+ }else{snprintf(b,sizeof b,"ZIP %s / %c / %s",cfg.zip,cfg.units,cfg.host[0]?cfg.host:"NO HOST");line(8,19,b,MUTED);}
+ if(!v.valid){
+  if(!cfg.host[0]){line(8,37,"NOT CONFIGURED",AMBER);line(8,52,"HOST 10.x.x.x   ZIP 02129",IVORY);line(8,65,"UNITS C / F    ENTER REFRESH",SIGNAL);}
+  else if(wx.phase){line(8,37,"LOADING FROM NEXUS",VIOLET);line(8,52,cfg.host,IVORY);line(8,65,"ESC CANCELS",MUTED);}
+  else if(wx.lastFailed){line(8,37,"NO FORECAST / NEXUS OFFLINE",AMBER);line(8,52,wx.status,IVORY);line(8,65,"ENTER RETRY / HOST <IP>",SIGNAL);}
+  else{line(8,37,"NO FORECAST YET",AMBER);line(8,52,"ENTER REFRESH",SIGNAL);line(8,65,"ZIP / UNITS C|F / HOST <IP>",IVORY);}
+  line(8,78,"FN ARROWS: TABS / ESC BACK",MUTED);
+ }
  else if(tab==0){
   d.drawCircle(27,43,11,AMBER);d.drawCircle(47,55,13,SIGNAL);d.drawFastHLine(16,69,54,SIGNAL);
   snprintf(b,sizeof b,"%d %c",v.temp,v.units);ink(85,38,b,SIGNAL,BG,2);line(85,61,"NEAR-TERM FORECAST",MUTED);
@@ -645,7 +695,7 @@ static void draw(){
   for(unsigned i=0;i<v.nw;++i)line(8,48+12*i,v.w[i].event,AMBER);
   if(v.hasAlerts&&v.alertCount>3)line(8,89,"MORE ALERTS ON NWS",AMBER);
  }
- line(8,104,notice,wx.phase?VIOLET:MUTED);
+ line(8,104,notice,wx.phase?VIOLET:wx.lastFailed?AMBER:MUTED);
  d.drawFastHLine(0,116,240,NEON);snprintf(b,sizeof b,"4C> %s",draft);ink(4,122,b,NEON,BG);
 }
 }
@@ -1223,7 +1273,7 @@ void setup(){
  Console::nfcGuard.begin(true);
  Console::scrollback.append("NIGHT HERON / CORE-03 candidate\nH help / D dictionary\nM: ZIGBEE/THREAD  K: MESHCORE\n");Console::evidence.boot=esp_random();
  if(!setCpuFrequencyMhz(NH::powerClock(false))||ESP.getCpuFreqMHz()!=NH::powerClock(false))Console::powerNotice="CPU CHANGE FAILED";
- Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();Console::loadWaypoint();Console::MeshUi::loadKey();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::activeBrightness());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
+ Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();Console::loadWaypoint();Console::FourCastUi::load();Console::MeshUi::loadKey();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::activeBrightness());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
  Console::usbReply.begin("Night Heron R03.2-EDGE-WEXP / CLI4 / NH-CORE-03 + 4CAST CANDIDATE / HELP\n");
 }

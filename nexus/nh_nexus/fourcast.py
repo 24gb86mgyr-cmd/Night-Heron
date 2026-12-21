@@ -37,9 +37,18 @@ def coord(lat, lon):
 
 
 def load_zcta(path):
+    """Census ZCTA Gazetteer: 2020 national files are tab-delimited, later years are
+    pipe-delimited; the delimiter is taken from the header row, which must name GEOID,
+    INTPTLAT and INTPTLONG."""
     out = {}
     with open(path, encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f, delimiter="\t"):
+        header = f.readline()
+        delim = "|" if header.count("|") > header.count("\t") else "\t"
+        names = {h.strip() for h in header.split(delim)}
+        if not {"GEOID", "INTPTLAT", "INTPTLONG"} <= names:
+            raise ValueError("not a Census ZCTA Gazetteer file (GEOID, INTPTLAT, INTPTLONG)")
+        f.seek(0)
+        for row in csv.DictReader(f, delimiter=delim):
             row = {k.strip(): v.strip() for k, v in row.items() if k is not None and v is not None}
             z = row["GEOID"]
             if ZIP.fullmatch(z):
@@ -203,6 +212,11 @@ def build_record(label, point, forecast, hourly, alerts, age, alert_age, stale=F
     return out
 
 
+class BadQuery(ValueError):
+    """The request itself can never succeed (unknown ZIP, malformed query): answered with
+    HTTP 400 so the ADV stops at once instead of retrying a 503 for 45 seconds."""
+
+
 class Weather:
     def __init__(self, zcta, fetch, clock=time.time):
         self.zcta, self.fetch, self.clock = zcta, fetch, clock
@@ -210,21 +224,26 @@ class Weather:
 
     def resolve(self, query):
         if set(query)-{"zip","lat","lon","units"} or any(len(v)!=1 for v in query.values()):
-            raise ValueError("invalid query")
+            raise BadQuery("invalid query")
         units=query.get("units",["F"])[0]
         if units not in ("C","F"):
-            raise ValueError("invalid units")
-        if "zip" in query and not ({"lat","lon"} & set(query)):
-            label=query["zip"][0]
-            if not ZIP.fullmatch(label) or label not in self.zcta:
-                raise ValueError("ZIP not present in local ZCTA table")
-            lat,lon=self.zcta[label]
-        elif "zip" not in query and {"lat","lon"} <= set(query):
-            lat,lon=coord(query["lat"][0],query["lon"][0])
-            label="GPS"
-        else:
-            raise ValueError("choose ZIP or coordinates")
-        lat,lon=coord(lat,lon)
+            raise BadQuery("invalid units")
+        try:
+            if "zip" in query and not ({"lat","lon"} & set(query)):
+                label=query["zip"][0]
+                if not ZIP.fullmatch(label) or label not in self.zcta:
+                    raise BadQuery("ZIP not present in local ZCTA table")
+                lat,lon=self.zcta[label]
+            elif "zip" not in query and {"lat","lon"} <= set(query):
+                lat,lon=coord(query["lat"][0],query["lon"][0])
+                label="GPS"
+            else:
+                raise BadQuery("choose ZIP or coordinates")
+            lat,lon=coord(lat,lon)
+        except BadQuery:
+            raise
+        except ValueError as exc:
+            raise BadQuery("invalid coordinates") from exc
         return label,units,lat,lon
 
     def query(self, query):
@@ -377,6 +396,10 @@ def make_server(bind, port, clients, weather, health_port=None):
                 return
             try:
                 q=parse_qs(url.query,strict_parsing=True,keep_blank_values=True,max_num_fields=3)
+            except ValueError:
+                self.reply(400,"ERR BAD QUERY\n")
+                return
+            try:
                 if time.monotonic()-self.server.last_request<1:
                     self.reply(429,"ERR RETRY\n")
                     return
@@ -384,6 +407,9 @@ def make_server(bind, port, clients, weather, health_port=None):
                 record=weather.query(q)
             except Pending:
                 self.reply(503,"ERR FORECAST PENDING\n")
+                return
+            except BadQuery:
+                self.reply(400,"ERR UNKNOWN LOCATION\n")
                 return
             except (OSError,ValueError,KeyError,TypeError,OverflowError):
                 self.reply(503,"ERR FORECAST UNAVAILABLE\n")
