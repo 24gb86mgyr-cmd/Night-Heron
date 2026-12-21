@@ -22,5 +22,15 @@ if [[ ${NH_KEEP_ELF:-0} == 1 ]]; then cp .pio/build/cardputer-adv/firmware.elf "
 1b3c270cd085273aa710c0542405906d2908eebee331cb012a1ddf2dc79fac71  partitions.bin
 CHECKSUMS
 )
+# Record what this archive was built from, for the install log and bench reports.
+{
+  printf 'built: %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')"
+  printf 'commit: %s\n' "$(git rev-parse HEAD 2>/dev/null || echo 'not a git checkout')"
+  printf 'branch: %s\n' "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '-')"
+  printf 'tracked-changes: %s\n' "$(git status --porcelain --untracked-files=no -- . 2>/dev/null | wc -l | tr -d ' ') file(s) differ from the commit"
+  printf 'source-manifest-sha256: %s\n' "$(shasum -a 256 SOURCE-SHA256SUMS | cut -d' ' -f1)"
+  printf 'app-sha256: %s\n' "$(shasum -a 256 "$DEST/NightHeron-ADV-Unified-R03.0-Sync.bin" | cut -d' ' -f1)"
+} > "$DEST/BUILD-INFO.txt"
+cat "$DEST/BUILD-INFO.txt"
 printf '%s\n' "$DEST" > latest-release.txt
 printf 'Build archived: %s (no upload performed)\n' "$DEST"

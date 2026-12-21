@@ -887,13 +887,61 @@ void settingsScreen(){auto& d=M5Cardputer.Display;d.setBrightness(NH::powerBrigh
  for(unsigned i=0;i<NH::UserSettings::ROWS;++i){int y=19+i*13;bool sel=i==settingsRow;uint16_t bg=sel?ACTIVE:PAPER;d.fillRect(4,y,232,12,bg);ink(8,y+2,names[i],IVORY,bg);char v[20];switch(i){case 0:snprintf(v,sizeof v,"%u/10",settingsDraft.brightness);break;case 1:snprintf(v,sizeof v,"%u s",settingsDraft.bootSeconds);break;case 2:snprintf(v,sizeof v,"%u s",settingsDraft.idleSeconds);break;case 3:snprintf(v,sizeof v,"%s",settingsDraft.logMode?"UDP":"OFF");break;case 4:snprintf(v,sizeof v,"%s",settingsDraft.autoConnect?"ON":"OFF");break;default:snprintf(v,sizeof v,"%s",settingsDraft.highContrast?"ON":"OFF");break;}ink(155,y+2,v,sel?AMBER:IVORY,bg);if(i==0)segmentMeter(192,y+3,40,6,10,int(settingsDraft.brightness)*10,sel?AMBER:SIGNAL,bg);}
  line(8,99,settingsMessage,AMBER);footer("ARROWS EDIT / ENTER SAVE","R DEFAULTS / ESC BACK");
 }
+// KEYTRACE: local-only keyboard diagnostic. Toggled by typing KEYTRACE in the on-device
+// Terminal; handled beside the other local shortcuts below and never routed through dispatch(),
+// so USB/Lab framing and contract/lab.json are untouched. While on, each new physical press
+// appends one record to the Terminal scrollback after the press has been fully handled:
+//   K <ch><hex>.. @x,y ~T<row>/<col> e<code> F<fn>S<shift>C<ctrl> t<typing> a<dx>,<dy> d<before>><after> [w<before>><after>] M<mode>/<inMode>/<deckOpen>/<overlay> [note]
+// x,y: logical position M5Cardputer 1.1.1's TCA8418 reader reported. ~T/e are DERIVED, not read
+// from the chip: the TCA8418 row/col and event code that would produce x,y under the library's
+// remap (NH::tcaFromLogical). The library keeps the raw event private, so true raw capture would
+// need a replacement reader; not done here. t/a: typing decision and NH::arrowIntent result
+// ('?' if a Fn shortcut returned first). d: command draft length -- grows by one when the
+// character reached the buffer. w: Wi-Fi SSID entry length. While the Wi-Fi password field is
+// active nothing about the key is shown (no character, position, modifier or length). A position the reader reports outside the 4x14 table is logged as
+// "K DROP", because the edge filter below cannot see it. Scrollback is RAM-only and is not sent
+// over USB, but traced text is visible on screen: use dummy text while tracing.
+static bool keyTrace=false;
+struct KeyTraceScope{
+ bool on=false,decided=false,typing=false,secretBefore=false;int dx=0,dy=0;uint64_t added=0;size_t d0=0,w0=0;const char* note="";
+ const Keyboard_Class::KeysState* keys=nullptr;
+ ~KeyTraceScope(){
+  if(!on||!keys)return;
+  // Wi-Fi password field: record nothing about its keys. Characters, positions, modifiers, the
+  // length counter, even one line per press (the count is the length) could each help
+  // reconstruct the password, so the trace pauses with a single note until the field closes.
+  // Checked before AND after the press was handled: Enter (submit) or Backspace on an empty
+  // field closes it during handling, and that press still belongs to the password field.
+  static bool pausedNoted=false;
+  if(secretBefore||Net::input==2){if(!pausedNoted){scrollback.append("KEYTRACE paused: Wi-Fi password field");pausedNoted=true;}return;}
+  pausedNoted=false;
+  char b[200];size_t n=0;auto put=[&](const char* f,auto... v){if(n<sizeof b){int w=snprintf(b+n,sizeof b-n,f,v...);if(w>0)n+=size_t(w);if(n>=sizeof b)n=sizeof b-1;}};
+  put("%s","K");
+  for(char c:keys->word){unsigned char u=(unsigned char)c;if(u>=33&&u<=126)put(" %c%02X",c,u);else put(" %02X",u);}
+  if(keys->word.empty())put("%s"," -");
+  for(const auto& pos:M5Cardputer.Keyboard.keyList()){if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4||!(added&(uint64_t(1)<<(pos.y*14+pos.x))))continue;NH::TcaKey t{};NH::tcaFromLogical(pos.x,pos.y,t);put(" @%d,%d ~T%d/%d e%d",pos.x,pos.y,t.row,t.col,t.code);}
+  put(" F%dS%dC%d",keys->fn?1:0,keys->shift?1:0,keys->ctrl?1:0);
+  if(decided)put(" t%d a%d,%d",typing?1:0,dx,dy);else put("%s"," t? a?");
+  put(" d%u>%u",unsigned(d0),unsigned(keyboard.n));
+  if(Net::input)put(" w%u>%u",unsigned(w0),unsigned(Net::len));
+  put(" M%u/%d/%d/%d",unsigned(nav.selected),nav.inMode?1:0,deck.open?1:0,commandOverlay?1:0);
+  if(*note)put(" %s",note);
+  scrollback.append(b);
+ }
+};
 void keyboardTick(){
  auto& k=M5Cardputer.Keyboard;const auto& keys=k.keysState();bool enterEdge=keys.enter&&!enterWas;enterWas=keys.enter;bool escDown=false;for(char c:keys.word)if(c=='`'&&!keys.shift&&!keys.ctrl)escDown=true;bool escEdge=escDown&&!escWas;escWas=escDown;
  // Pinned library isChange compares only key count. Track a fixed bitset of physical positions instead.
  static uint64_t previous=0;uint64_t current=0;for(const auto& pos:k.keyList())if(pos.x>=0&&pos.x<14&&pos.y>=0&&pos.y<4)current|=uint64_t(1)<<(pos.y*14+pos.x);
+ if(keyTrace){static uint32_t offGridWas=0;uint32_t offGrid=0;char b[64]{};size_t n=0;
+  for(const auto& pos:k.keyList())if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4){offGrid=offGrid*131u+uint32_t(pos.x*16+pos.y+1);if(n<sizeof b-12)n+=size_t(snprintf(b+n,sizeof b-n," @%d,%d",pos.x,pos.y));}
+  // The off-table report runs before any handling, so Net::input is still the press-time state.
+  if(offGrid&&offGrid!=offGridWas&&Net::input!=2){char line[80];snprintf(line,sizeof line,"K DROP%s off 4x14 table",b);scrollback.append(line);dirty=true;}
+  offGridWas=offGrid;}
  uint64_t added=current&~previous;previous=current;if(!added)return;
+ KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;trace.secretBefore=Net::input==2;}
  const uint32_t now=millis();dirty=true;
- if(!nav.acceptKey(now))return;
+ if(!nav.acceptKey(now)){trace.note="WAKE/SPLASH";return;}
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;
    // Stage 4: clear alongside wexpStatus for the same reason, even though every dictOverlay read
    // below is already co-gated on nav.mode()==Standalone (and re-entering Standalone resets it in
@@ -925,7 +973,8 @@ void keyboardTick(){
  // to move its selection; once Enter/+/e hand off into an alias edit, commandOverlay flips true
  // and the OR up front already makes typing true for that part, matching the old behavior exactly.
  bool typing=commandOverlay||((!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp))&&!(dictOverlay&&nav.mode()==NH::Mode::Standalone));
- for(char c:keys.word){if(escEdge)escape=true;if(keys.fn||(!typing&&!keys.shift&&!keys.ctrl)){auto a=NH::arrowFor(c);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}}
+ for(char c:keys.word){if(escEdge)escape=true;auto a=NH::arrowIntent(c,keys.fn,keys.shift,keys.ctrl,typing);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}
+ trace.decided=true;trace.typing=typing;trace.dx=dx;trace.dy=dy;
  if(deck.open&&!commandOverlay){
  if(deck.extra==3){FourCastUi::key(keys,enterEdge,escape,dx,dy,now);return;}
  if(deck.extra==2){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
@@ -1039,6 +1088,9 @@ void keyboardTick(){
   // reaches this block. Each also drops commandOverlay/dictionaryEdit (same as the existing
   // MENU command) so displayTick() actually shows the card just jumped to, instead of still
   // prioritizing the overlay the shortcut was typed from.
+  // KEYTRACE: local-only toggle for the keyboard trace above. The ON line carries this binary's
+  // compile time, so it also proves which build is actually on the device.
+  if(!strcmp(normalized,"KEYTRACE")){keyboard.reset();keyTrace=!keyTrace;scrollback.offset=0;scrollback.append(keyTrace?"KEYTRACE ON / build " __DATE__ " " __TIME__ " / ~T e = derived, not raw / use dummy text":"KEYTRACE OFF");return;}
   if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
   if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(10,nav.selected);deck.enter();return;}
