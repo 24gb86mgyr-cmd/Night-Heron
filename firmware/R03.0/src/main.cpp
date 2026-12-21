@@ -79,6 +79,8 @@ static NH::LargeScrollback scrollback;
 static NH::KeyboardLine keyboard;
 static bool localError=false;
 static bool commandOverlay=false;
+// Stage 5: Network card is showing its CONSOLE page (the former CONSOLE card, isolated local web).
+static bool consolePage=false;
 static unsigned compatMode=1;
 static bool choosingMode=false;
 static bool localC5Pending=false;
@@ -184,7 +186,7 @@ static NH::ListScope listScope(bool scoped){using S=NH::ListScope;if(!scoped)ret
  // Stage 4: Dictionary is no longer a nav mode, so it can't be scoped by nav.mode() below; scope
  // it by the overlay flag instead, same reasoning as every other scope here.
  if(dictOverlay&&nav.mode()==NH::Mode::Standalone)return S::Dictionary;
- if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){switch(nav.mode()){case NH::Mode::Radio:return radioPage==NH::RadioPage::Position?S::Gnss:S::Lora;case NH::Mode::Ble:return S::Ble;case NH::Mode::Network:return S::Wifi;case NH::Mode::Nfc:return S::Nfc;case NH::Mode::System:return S::System;case NH::Mode::Web:return S::Console;case NH::Mode::Settings:return S::Settings;default:break;}}
+ if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){switch(nav.mode()){case NH::Mode::Radio:return radioPage==NH::RadioPage::Position?S::Gnss:S::Lora;case NH::Mode::Ble:return S::Ble;case NH::Mode::Network:return consolePage?S::Console:S::Wifi;case NH::Mode::Nfc:return S::Nfc;case NH::Mode::System:return S::System;case NH::Mode::Settings:return S::Settings;default:break;}}
  switch(compatMode){case 5:return S::Bus;case 13:return S::Ble;case 14:return S::Wifi;case 24:return S::Lora;case 26:return S::Wexp;default:return S::Local;}}
 static bool listCommands(const char* cmd,Reply& out,bool scoped){
  using K=NH::ListKind;char verb[128];snprintf(verb,sizeof verb,"%s",cmd);unsigned page=1;char* last=strrchr(verb,' ');if(last&&last[1]>='0'&&last[1]<='9'){char* end=nullptr;unsigned long v=strtoul(last+1,&end,10);if(!*end&&v>=1&&v<=999){page=unsigned(v);*last=0;}}
@@ -304,7 +306,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  }
  else if(is("NETINFO")){out.add("Wi-Fi: %s\nProfile: %s\nC5 direct: %s\n",Net::status,Net::profileState(),C5::health());if(Net::station&&WiFi.status()==WL_CONNECTED)out.add("IP: %s RSSI: %d dBm\n",WiFi.localIP().toString().c_str(),WiFi.RSSI());}
  else if(is("WEB STATUS"))out.add("Local web: %s; LAN or isolated AP, physical controls only\n",Web::active()?"ON":"OFF");
- else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: 12-card local carousel, 9 shared modules, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics + NH-MESH v1 (Zigbee/Thread via v8 mesh C5 images; ZT HELP)\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, MeshCore local chat, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
+ else if(is("CAPS"))out.add("LOCAL: keyboard + USB CLI, SYSTEM, POWER, NFC-A read + test NDEF write/emu, HEX/DEC\nDISPLAY: 11-card local carousel, 8 shared modules, configurable boot and idle, key wake\nNETWORK: saved STA / reconnect / local LAN console\nC5: background PING + bounded diagnostics + NH-MESH v1 (Zigbee/Thread via v8 mesh C5 images; ZT HELP)\nDESKTOP: MARKET, NEWS, FLOW, FILES, CLOUD, OBS\nBENCH: BLE passive scan, LoRa P2P RX/TX bench, MeshCore local chat, GNSS GGA/RMC/GSV, NFC-A test sessions\nFIELD: one bounded session; S3 Wi-Fi quiet then resume\n");
  else if(is("BUS INFO"))out.add("Grove I2C SDA=2 SCL=1 100kHz NFC=0x50; explicit NFC sessions\n");
  else if(is("C5 INFO"))out.add("C5 endpoint: 10.0.0.92:2323\nWi-Fi: %s\nHeartbeat: %s\nLast verified RTT: %lu ms; failures: %u\nLast: %s / %s\nWhy: %s | Beat: %s\nCommands: C5 PING, STATUS, MEMORY, VERSION, NETINFO, UPTIME, CHANNEL, CAPS, TIME, BRIDGE STATUS, C5 REMOTE INFO, C5 COMMANDS\nC5 RESULT | C5 CANCEL\n",Net::status,C5::health(),(unsigned long)C5::heartbeatMs,C5::beatFailures,C5::last,C5::status,C5::why[0]?C5::why:"-",C5::beatWhy[0]?C5::beatWhy:"-");
  else if(is("C5 PEER")){uint32_t now=millis();out.add("PEER=%s\nVERSION=%s\nAGE_MS=",C5::peer.state(now),C5::peer.seen?C5::peer.version:"N/A");if(C5::peer.seen)out.add("%lu\n",(unsigned long)(now-C5::peer.observedAt));else out.add("N/A\n");out.add("HEARTBEAT=%s\nIdentity is a framed observation, not authentication.\n",C5::health());}
@@ -440,8 +442,7 @@ constexpr Plate plates[]={
  {"RADIO","LoRa / GNSS","RX / positioning","RADIO",3},
  {"BLE","Passive survey","Bluetooth LE","WIRELESS",4},
  {"SYSTEM","Power / memory / bus","Diagnostics + archive","CORE",5},
- {"WIFI","Wi-Fi station","Local connection","LINK",1},
- {"CONSOLE","Local web AP","Isolated session","CONTROL",9},
+ {"NETWORK","Wi-Fi / local web","Station + console","LINK",1},
  {"SETTINGS","Display / USB","Device preferences","CONFIG",8}
 };
 static_assert(sizeof(plates)/sizeof(plates[0])==NH::MODE_COUNT&&NHLab::COUNT==NH::MODE_COUNT,"plate mapping");
@@ -455,7 +456,7 @@ void loadMode(const char* cmd){
 void modeRefresh(bool /*advance*/){
  switch(nav.mode()){
  case NH::Mode::Wexp:break;
- case NH::Mode::Network:case NH::Mode::Web:break;
+ case NH::Mode::Network:break;
  case NH::Mode::Radio:loadMode("LORA STATUS");break;
  case NH::Mode::Ble:loadMode("BLE STATUS");break;
  case NH::Mode::System:break;
@@ -800,14 +801,14 @@ static bool chargeTick(uint32_t now){
  return true;
 }
 
-void networkScreen(){auto& d=M5Cardputer.Display;d.fillScreen(BG);plateHeader("07 / WIFI","STA");line(8,23,Net::status,SIGNAL);d.drawFastHLine(8,36,224,RULE);
+void networkScreen(){auto& d=M5Cardputer.Display;d.fillScreen(BG);plateHeader("07 / NETWORK","STA");line(8,23,Net::status,SIGNAL);d.drawFastHLine(8,36,224,RULE);
  if(Net::input){char b[33]{};size_t n=Net::len>32?32:Net::len;if(Net::input==1)memcpy(b,Net::ssid,n);else memset(b,'*',n);line(8,44,Net::input==1?"SSID":"PASSWORD",MUTED);line(8,58,b);line(8,82,"Saved after successful connection",MUTED);footer("ENTER NEXT / DEL ERASE","LOCAL CONFIGURATION");}
  else if(remoteSurvey){line(8,42,remoteSurveyPending?"C5 scan pending":C5::status,AMBER);size_t first=modeScroll.count>5+modeScroll.offset?modeScroll.count-5-modeScroll.offset:0;for(unsigned i=0;i<5;++i)line(4,55+i*10,modeScroll.at(first+i));footer("2 / 5 C5 SCAN / ARROWS","ESC BACK / RAW C5 RESULTS");}
  else if(Survey::visible){line(8,42,Survey::message,AMBER);
   if(surveyDetails&&!Survey::running&&Survey::selected<Survey::count){const auto& a=Survey::rows[Survey::selected];char b[48],mac[18];line(8,55,a.ssid[0]?a.ssid:"[hidden]",SIGNAL);snprintf(b,sizeof b,"%ld dBm / %s GHz / CH %u",(long)a.rssi,a.channel>14?"5":"2.4",unsigned(a.channel));line(8,68,b);snprintf(b,sizeof b,"%s / SECURITY %s",a.remote?"C5 REMOTE":"S3 LOCAL",NH::authText(a.auth));line(8,81,b);NH::bssidText(a.bssid,mac);line(8,94,mac,MUTED);footer(Survey::canConnect()?"C CONNECT SSID / LEFT BACK":"DETAILS ONLY / LEFT BACK","ENTER RESCAN / ESC BACK");}
   else {unsigned start=Survey::selected>3?Survey::selected-3:0;for(unsigned j=start;j<Survey::count&&j<start+5;++j){char b[48];const auto& a=Survey::rows[j];snprintf(b,sizeof b,"%c%02u %-13.13s %4ld %3s %-5s %c",j==Survey::selected?'>':' ',j+1,a.ssid[0]?a.ssid:"[hidden]",(long)a.rssi,a.channel>14?"5":"2.4",NH::authText(a.auth),a.remote?'C':'S');line(4,55+int(j-start)*10,b,j==Survey::selected?AMBER:(j%2?IVORY:SIGNAL));}footer("ENTER SCAN / RIGHT DETAILS","dBm GHz SEC / S=S3 C=C5");}}
- else{metricCard(4,39,114,"S3 PROFILE",Net::profileState());metricCard(122,39,114,"LOCAL IP",Net::station&&WiFi.status()==WL_CONNECTED?WiFi.localIP().toString().c_str():"N/A");bool online=!strcmp(C5::health(),"ONLINE");metricCard(4,70,140,"C5 REACHABILITY",C5::health(),online?SIGNAL:AMBER);char rt[24];if(online)snprintf(rt,sizeof rt,"%lu ms",(unsigned long)C5::heartbeatMs);else snprintf(rt,sizeof rt,"-- / RETRY");metricCard(148,70,88,"C5 RTT",rt,online?SIGNAL:AMBER);char b[40];snprintf(b,sizeof b,"BOOT WIFI %s / %.20s",settings.autoConnect?"ON":"OFF",Net::savedOK?Net::saved.ssid:"W CONFIGURE");line(8,100,b,MUTED);footer("C/W CONNECT / N NEW NETWORK","ENTER SCAN / 2/5 C5 / F FORGET");}}
-void webScreen(){auto& d=M5Cardputer.Display;d.fillScreen(BG);plateHeader("08 / CONSOLE","LAN");line(8,21,Web::webMessage);if(Web::active()){if(Web::isolatedAP){line(8,34,"SSID: NightHeron",MUTED);line(8,46,Web::apPass);}else{line(8,34,"LAN / SHARED STATION",MUTED);line(8,46,"C5 link retained");}line(8,58,"SESSION CODE",MUTED);line(8,70,Web::token);line(8,84,(Web::isolatedAP?WiFi.softAPIP():WiFi.localIP()).toString().c_str());char left[40];unsigned secs=NHPanel::secondsLeft(millis(),Web::opened,Web::SESSION_MS);snprintf(left,sizeof left,"READ ONLY / %02u:%02u LEFT",secs/60,secs%60);line(8,98,left,secs<60?AMBER:MUTED);}else line(8,70,"Connect Wi-Fi first for LAN",MUTED);footer("ENTER START/STOP  DEL HOME","SESSION CODE STAYS LOCAL");}
+ else{metricCard(4,39,114,"S3 PROFILE",Net::profileState());metricCard(122,39,114,"LOCAL IP",Net::station&&WiFi.status()==WL_CONNECTED?WiFi.localIP().toString().c_str():"N/A");bool online=!strcmp(C5::health(),"ONLINE");metricCard(4,70,140,"C5 REACHABILITY",C5::health(),online?SIGNAL:AMBER);char rt[24];if(online)snprintf(rt,sizeof rt,"%lu ms",(unsigned long)C5::heartbeatMs);else snprintf(rt,sizeof rt,"-- / RETRY");metricCard(148,70,88,"C5 RTT",rt,online?SIGNAL:AMBER);char b[40];snprintf(b,sizeof b,"BOOT WIFI %s / %.20s",settings.autoConnect?"ON":"OFF",Net::savedOK?Net::saved.ssid:"W CONFIGURE");line(8,100,b,MUTED);footer("C/W CONNECT / N NEW NETWORK","ENTER SCAN 2/5 C5 F FORGET L CONSOLE");}}
+void webScreen(){auto& d=M5Cardputer.Display;d.fillScreen(BG);plateHeader("07 / NETWORK","CONSOLE");line(8,21,Web::webMessage);if(Web::active()){if(Web::isolatedAP){line(8,34,"SSID: NightHeron",MUTED);line(8,46,Web::apPass);}else{line(8,34,"LAN / SHARED STATION",MUTED);line(8,46,"C5 link retained");}line(8,58,"SESSION CODE",MUTED);line(8,70,Web::token);line(8,84,(Web::isolatedAP?WiFi.softAPIP():WiFi.localIP()).toString().c_str());char left[40];unsigned secs=NHPanel::secondsLeft(millis(),Web::opened,Web::SESSION_MS);snprintf(left,sizeof left,"READ ONLY / %02u:%02u LEFT",secs/60,secs%60);line(8,98,left,secs<60?AMBER:MUTED);}else line(8,70,"Connect Wi-Fi first for LAN",MUTED);footer("ENTER START/STOP  DEL WI-FI PAGE","SESSION CODE STAYS LOCAL");}
 // Compact live instrument panels. Values come from the existing driver state;
 // no extra radio activity, fabricated readings, or telemetry persistence.
 void nfcPanel(){auto& d=M5Cardputer.Display;char b[48];
@@ -875,6 +876,7 @@ void instrumentScreen(){
 void enterInstrument(){
  nav.open();radioPage=NH::RadioPage::Receive;radioProfileRow=0;radioNotice[0]=0;bleOffset=0;surveyDetails=false;
  terminalValid=false;
+ if(nav.mode()==NH::Mode::Network)consolePage=Web::active(); // open on the Wi-Fi page unless a web session is somehow still running
  if(nav.mode()==NH::Mode::Network&&!fieldBusy()&&!Web::active()&&PowerStats::monitor.allow())Net::requestSavedNow(millis());
  if(nav.mode()==NH::Mode::Settings){settingsDraft=settings;settingsRow=0;settingsMessage="ENTER SAVE / R DEFAULTS";}
  if(nav.mode()==NH::Mode::System){systemPage=0;if(!fieldBusy()&&!Survey::running)PowerStats::readings(millis());}
@@ -882,7 +884,7 @@ void enterInstrument(){
  if(nav.mode()==NH::Mode::Wexp){compatMode=26;choosingMode=false;wexpStatus=false;scrollback.append("ESP32-C5 BRIDGE\nH help / D dictionary / Fn+C status");}
  modeRefresh(false);dirty=true;
 }
-void settingsScreen(){auto& d=M5Cardputer.Display;d.setBrightness(NH::powerBrightness(settingsDraft.active(),ecoMode));d.fillScreen(BG);plateHeader("09 / SETTINGS","EDIT");
+void settingsScreen(){auto& d=M5Cardputer.Display;d.setBrightness(NH::powerBrightness(settingsDraft.active(),ecoMode));d.fillScreen(BG);plateHeader("08 / SETTINGS","EDIT");
  const char* names[]={"Brightness","Boot splash","Idle timeout","Fault telemetry","Boot Wi-Fi (next boot)","High contrast"};
  for(unsigned i=0;i<NH::UserSettings::ROWS;++i){int y=19+i*13;bool sel=i==settingsRow;uint16_t bg=sel?ACTIVE:PAPER;d.fillRect(4,y,232,12,bg);ink(8,y+2,names[i],IVORY,bg);char v[20];switch(i){case 0:snprintf(v,sizeof v,"%u/10",settingsDraft.brightness);break;case 1:snprintf(v,sizeof v,"%u s",settingsDraft.bootSeconds);break;case 2:snprintf(v,sizeof v,"%u s",settingsDraft.idleSeconds);break;case 3:snprintf(v,sizeof v,"%s",settingsDraft.logMode?"UDP":"OFF");break;case 4:snprintf(v,sizeof v,"%s",settingsDraft.autoConnect?"ON":"OFF");break;default:snprintf(v,sizeof v,"%s",settingsDraft.highContrast?"ON":"OFF");break;}ink(155,y+2,v,sel?AMBER:IVORY,bg);if(i==0)segmentMeter(192,y+3,40,6,10,int(settingsDraft.brightness)*10,sel?AMBER:SIGNAL,bg);}
  line(8,99,settingsMessage,AMBER);footer("ARROWS EDIT / ENTER SAVE","R DEFAULTS / ESC BACK");
@@ -948,7 +950,15 @@ void keyboardTick(){
    for(char c:keys.word){if(c=='r'||c=='R'){settingsDraft=NH::UserSettings{};settingsMessage="DEFAULTS / ENTER SAVE";}else if(c=='w'||c=='W'){if(!fieldBusy()&&!Web::active()){nav.selected=uint8_t(NH::Mode::Network);enterInstrument();Net::beginInput();}else settingsMessage="BUSY / WIFI NOT CHANGED";}break;}return;
   }
 
-  if(keys.del||escape){if(nav.mode()==NH::Mode::Network&&remoteSurvey){C5::cancel();remoteSurvey=remoteSurveyPending=false;return;}if(nav.mode()==NH::Mode::Network&&Survey::visible){Survey::stop();Survey::visible=false;surveyDetails=false;return;}if(nav.mode()==NH::Mode::Nfc){nfcGuard.clear();if(pendingField==FieldOp::NfcRead||pendingField==FieldOp::NfcWrite||pendingField==FieldOp::NfcEmu)pendingField=FieldOp::None;Nfc::leave();}if(nav.mode()==NH::Mode::Web){Web::webStop();if(Web::active())return;}if(nav.mode()==NH::Mode::Ble){if(pendingField==FieldOp::Ble)pendingField=FieldOp::None;BenchBle::cancel();}if(nav.mode()==NH::Mode::Radio){if(pendingField==FieldOp::LoRaRx||pendingField==FieldOp::LoRaInit||pendingField==FieldOp::LoRaTx||pendingField==FieldOp::Gps)pendingField=FieldOp::None;BenchRadio::txGuard.clear();BenchRadio::txLen=0;if(BenchRadio::active()||BenchRadio::switchEnabled)BenchRadio::stop();BenchGps::stop();}nav.home();return;}
+  if(keys.del||escape){if(nav.mode()==NH::Mode::Network&&remoteSurvey){C5::cancel();remoteSurvey=remoteSurveyPending=false;return;}if(nav.mode()==NH::Mode::Network&&Survey::visible){Survey::stop();Survey::visible=false;surveyDetails=false;return;}if(nav.mode()==NH::Mode::Nfc){nfcGuard.clear();if(pendingField==FieldOp::NfcRead||pendingField==FieldOp::NfcWrite||pendingField==FieldOp::NfcEmu)pendingField=FieldOp::None;Nfc::leave();}if(nav.mode()==NH::Mode::Ble){if(pendingField==FieldOp::Ble)pendingField=FieldOp::None;BenchBle::cancel();}if(nav.mode()==NH::Mode::Radio){if(pendingField==FieldOp::LoRaRx||pendingField==FieldOp::LoRaInit||pendingField==FieldOp::LoRaTx||pendingField==FieldOp::Gps)pendingField=FieldOp::None;BenchRadio::txGuard.clear();BenchRadio::txLen=0;if(BenchRadio::active()||BenchRadio::switchEnabled)BenchRadio::stop();BenchGps::stop();}nav.home();return;}
+  // Stage 5: Network's CONSOLE page is the old CONSOLE card, same keys: ENTER starts or stops
+  // the local web session; ESC/DEL stops it and returns to the Wi-Fi page (staying put if the
+  // stop fails). The page can't be left while the session runs, as the card couldn't before.
+  if(nav.mode()==NH::Mode::Network&&consolePage){
+   if(keys.del||escape){Web::webStop();if(!Web::active())consolePage=false;return;}
+   if(enterEdge){if(Web::active())Web::webStop();else if(!fieldBusy()&&!Survey::running&&PowerStats::monitor.allow())Web::webStart();}
+   return;
+  }
   if(nav.mode()==NH::Mode::Network){
    if(dy&&remoteSurvey){if(dy<0){if(modeScroll.offset+5<modeScroll.count)++modeScroll.offset;}else modeScroll.newer();return;}
    if(dy&&Survey::visible&&!Survey::running){Survey::move(dy);return;}
@@ -960,10 +970,10 @@ void keyboardTick(){
     if(c=='s'||c=='S'){if(remoteSurveyPending)C5::cancel();remoteSurvey=remoteSurveyPending=false;Survey::visible=false;break;}
     if(c=='x'||c=='X'){if(remoteSurveyPending)break;if(Survey::visible&&ESP.getFreeHeap()>=32000)Survey::start(now);else Net::stop();break;}
     if(remoteSurveyPending)break;
+    if(c=='l'||c=='L'){Survey::visible=remoteSurvey=false;surveyDetails=false;consolePage=true;break;}
     if(c=='n'||c=='N'){Survey::visible=remoteSurvey=false;Net::beginInput();}else if(c=='w'||c=='W'){Survey::visible=remoteSurvey=false;if(Net::savedOK&&!Net::bootHold)Net::resume();else if(!Net::savedOK&&!Net::bootHold)Net::beginInput();}else if(c=='r'||c=='R')Net::resume();else if(c=='c'||c=='C'){if(!Net::bootHold)Net::resume();}else if(c=='f'||c=='F')Net::forget();break;
    }return;}
 
-  if(nav.mode()==NH::Mode::Web){if(enterEdge){if(Web::active())Web::webStop();else if(!fieldBusy()&&!Survey::running&&PowerStats::monitor.allow())Web::webStart();}return;}
   if(nav.mode()==NH::Mode::System){
    if(systemPage<2){for(char c:keys.word){if(c=='e'||c=='E'){retune(true);return;}if(c=='n'||c=='N'){retune(false);return;}if(c=='c'||c=='C'){enterCharge(now);return;}}}
    if(dx){systemPage=uint8_t((int(systemPage)+dx+5)%5);return;}
@@ -1148,8 +1158,7 @@ void displayTick(uint32_t now){
  else if(!nav.inMode)carouselScreen();
  else if(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)statusScreen();
  else if(nav.mode()==NH::Mode::Settings)settingsScreen();
- else if(nav.mode()==NH::Mode::Network){M5Cardputer.Display.setBrightness(activeBrightness());networkScreen();}
- else if(nav.mode()==NH::Mode::Web){M5Cardputer.Display.setBrightness(activeBrightness());webScreen();}
+ else if(nav.mode()==NH::Mode::Network){M5Cardputer.Display.setBrightness(activeBrightness());if(consolePage)webScreen();else networkScreen();}
  else if(nav.mode()==NH::Mode::System){M5Cardputer.Display.setBrightness(activeBrightness());systemScreen();}
  else instrumentScreen();
  dirty=false;
@@ -1176,6 +1185,6 @@ void loop(){
  if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase&&!Console::healthPush.phase)PowerStats::transmit(Console::settings.logMode,now);
  static const char* prev=nullptr;static const char* netPrev=nullptr;static uint32_t prevStart=0;static const char* prevHealth=nullptr;if(C5::status!=prev||Net::status!=netPrev||prevStart!=C5::started||prevHealth!=C5::health()){prev=C5::status;netPrev=Net::status;prevStart=C5::started;prevHealth=C5::health();dirty=true;}
  static uint32_t lastSystemRefresh=0;
- if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::System||Console::nav.mode()==NH::Mode::Radio||Console::nav.mode()==NH::Mode::Web||(Console::nav.mode()==NH::Mode::Wexp&&Console::wexpStatus))&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||Web::active())){lastSystemRefresh=now;dirty=true;}
+ if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::System||Console::nav.mode()==NH::Mode::Radio||(Console::nav.mode()==NH::Mode::Network&&Console::consolePage)||(Console::nav.mode()==NH::Mode::Wexp&&Console::wexpStatus))&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||Web::active())){lastSystemRefresh=now;dirty=true;}
  Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==1&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=3&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||C5::phase)){lastDeckDraw=now;dirty=true;}}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
 }

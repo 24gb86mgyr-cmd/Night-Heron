@@ -6,7 +6,9 @@ namespace NH {
 // Stage 6: NEXUS was a static "planned" placeholder with no backend behind it (issue #46 P0) --
 // removed rather than left as empty UI. MESHCORE and 4CAST each shift down one extra slot; the
 // absolute carousel position of extras before NEXUS (ZIGBEE/THREAD) is unchanged.
-constexpr uint8_t BASE_CARDS=9, DECK_CARDS=12;
+// Stage 5: Console folded into Network's CONSOLE page, so BASE_CARDS drops to 8 and every extra
+// shifts down one absolute slot again.
+constexpr uint8_t BASE_CARDS=8, DECK_CARDS=11;
 struct LocalDeck {
  uint8_t extra=0; bool open=false;
  uint8_t index(uint8_t legacy)const{return extra?uint8_t(BASE_CARDS+extra-1):legacy;}

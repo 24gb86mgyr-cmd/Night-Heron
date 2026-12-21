@@ -38,10 +38,10 @@ with sync_playwright() as p:
     html=html.replace('src="assets/heron.png"','src="'+images['heron']+'"')
     import json
     html=html.replace('<script src="app.js"></script>','<script>const IMG='+json.dumps(images)+';'+js+'</script>')
-    page.set_content(html);page.locator('.tile').last.wait_for();assert page.locator('.tile').count()==9
+    page.set_content(html);page.locator('.tile').last.wait_for();assert page.locator('.tile').count()==8
     assert page.locator('#overview-metrics').inner_text().find('DISCONNECTED')>=0
     page.screenshot(path=str(Path(os.environ.get('NH_PREVIEW_DIR',tempfile.gettempdir()))/'Night-Heron-Lab-R030-Preview.png'),full_page=True)
-    for mid in ['terminal','wexp','nfc','radio','ble','system','wifi','console','settings','weather','home']:
+    for mid in ['terminal','wexp','nfc','radio','ble','system','wifi','settings','weather','home']:
         page.locator(f'[data-view="{mid}"]').click();assert page.locator('#main').inner_text()
     page.locator('[data-view="terminal"]').click();page.locator('#dict-search').fill('GNSS');assert page.locator('tbody tr').count()>0
     page.locator('#connect').click();page.wait_for_function("document.querySelector('#usb-badge').textContent.includes('VERIFIED')&&!document.querySelector('#usb-badge').textContent.includes('UNVERIFIED')")
@@ -52,7 +52,7 @@ with sync_playwright() as p:
     assert page.evaluate('window.sent.includes(\"LOCAL LAB CONTRACT\\n\")')
     page.locator('[data-view="terminal"]').click();before=page.evaluate('window.sent.length');page.locator('#command').fill('LORA TX ABCD');page.locator('#send').click();assert page.evaluate('window.sent.length')==before
     # Export the actual mock-verified CLI4 session and round-trip through the offline workspace.
-    page.locator('[data-view="console"]').click()
+    page.locator('[data-view="wifi"]').click()  # Stage 5: session export moved from CONSOLE to NETWORK
     with page.expect_download() as download:
         page.get_by_role('button',name='EXPORT SESSION JSON').click()
     exported=json.loads(Path(download.value.path()).read_text())
