@@ -897,8 +897,8 @@ void settingsScreen(){auto& d=M5Cardputer.Display;d.setBrightness(NH::powerBrigh
 // remap (NH::tcaFromLogical). The library keeps the raw event private, so true raw capture would
 // need a replacement reader; not done here. t/a: typing decision and NH::arrowIntent result
 // ('?' if a Fn shortcut returned first). d: command draft length -- grows by one when the
-// character reached the buffer. w: Wi-Fi entry length; characters typed into the Wi-Fi password
-// field are shown as '*'. A position the reader reports outside the 4x14 table is logged as
+// character reached the buffer. w: Wi-Fi SSID entry length. While the Wi-Fi password field is
+// active nothing about the key is shown (no character, position, modifier or length). A position the reader reports outside the 4x14 table is logged as
 // "K DROP", because the edge filter below cannot see it. Scrollback is RAM-only and is not sent
 // over USB, but traced text is visible on screen: use dummy text while tracing.
 static bool keyTrace=false;
@@ -907,10 +907,15 @@ struct KeyTraceScope{
  const Keyboard_Class::KeysState* keys=nullptr;
  ~KeyTraceScope(){
   if(!on||!keys)return;
+  // Wi-Fi password field: record nothing about its keys. Characters, positions, modifiers, the
+  // length counter, even one line per press (the count is the length) could each help
+  // reconstruct the password, so the trace pauses with a single note until the field closes.
+  static bool pausedNoted=false;
+  if(Net::input==2){if(!pausedNoted){scrollback.append("KEYTRACE paused: Wi-Fi password field");pausedNoted=true;}return;}
+  pausedNoted=false;
   char b[200];size_t n=0;auto put=[&](const char* f,auto... v){if(n<sizeof b){int w=snprintf(b+n,sizeof b-n,f,v...);if(w>0)n+=size_t(w);if(n>=sizeof b)n=sizeof b-1;}};
   put("%s","K");
-  const bool secret=Net::input==2;
-  for(char c:keys->word){unsigned char u=(unsigned char)c;if(secret)put("%s"," *");else if(u>=33&&u<=126)put(" %c%02X",c,u);else put(" %02X",u);}
+  for(char c:keys->word){unsigned char u=(unsigned char)c;if(u>=33&&u<=126)put(" %c%02X",c,u);else put(" %02X",u);}
   if(keys->word.empty())put("%s"," -");
   for(const auto& pos:M5Cardputer.Keyboard.keyList()){if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4||!(added&(uint64_t(1)<<(pos.y*14+pos.x))))continue;NH::TcaKey t{};NH::tcaFromLogical(pos.x,pos.y,t);put(" @%d,%d ~T%d/%d e%d",pos.x,pos.y,t.row,t.col,t.code);}
   put(" F%dS%dC%d",keys->fn?1:0,keys->shift?1:0,keys->ctrl?1:0);
@@ -928,7 +933,7 @@ void keyboardTick(){
  static uint64_t previous=0;uint64_t current=0;for(const auto& pos:k.keyList())if(pos.x>=0&&pos.x<14&&pos.y>=0&&pos.y<4)current|=uint64_t(1)<<(pos.y*14+pos.x);
  if(keyTrace){static uint32_t offGridWas=0;uint32_t offGrid=0;char b[64]{};size_t n=0;
   for(const auto& pos:k.keyList())if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4){offGrid=offGrid*131u+uint32_t(pos.x*16+pos.y+1);if(n<sizeof b-12)n+=size_t(snprintf(b+n,sizeof b-n," @%d,%d",pos.x,pos.y));}
-  if(offGrid&&offGrid!=offGridWas){char line[80];snprintf(line,sizeof line,"K DROP%s off 4x14 table",b);scrollback.append(line);dirty=true;}
+  if(offGrid&&offGrid!=offGridWas&&Net::input!=2){char line[80];snprintf(line,sizeof line,"K DROP%s off 4x14 table",b);scrollback.append(line);dirty=true;}
   offGridWas=offGrid;}
  uint64_t added=current&~previous;previous=current;if(!added)return;
  KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;}
