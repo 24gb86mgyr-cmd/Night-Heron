@@ -359,7 +359,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   if(BenchRadio::fault||!BenchRadio::profile.txProfile()){out.add("ERR TX requires 902500-922500 kHz, BW500, SF7-10; 2 dBm bench only\n");return;}
   size_t len=0;if(!strncmp(cmd,"LORA TEXT ",10)){const char* t=!strncasecmp(raw,"LORA TEXT ",10)?raw+10:!strncasecmp(raw,"LMSG ",5)?raw+5:cmd+10;len=strlen(t);if(len>sizeof BenchRadio::txData)len=0;for(size_t i=0;i<len;++i)if((unsigned char)t[i]<32||(unsigned char)t[i]>126){len=0;break;}if(len)memcpy(BenchRadio::txData,t,len);}else len=NH::decodePayload(cmd+8,BenchRadio::txData,sizeof BenchRadio::txData);
   if(!len){out.add("ERR payload 1-56 bytes (ASCII text or hex)\n");return;}
-  if(!BenchRadio::txGuard.consume(millis())){out.add("ERR TX not armed; open RADIO / TEST, Enter to arm (one packet/30s, 10s minimum interval)\n");return;}
+  if(!BenchRadio::txGuard.consume(millis())){out.add("ERR TX not armed; open RADIO / TEXT, Enter to arm (one packet/30s, 10s minimum interval)\n");return;}
   BenchRadio::txLen=len;if(!queueField(out,FieldOp::LoRaTx))BenchRadio::txLen=0;
  }
  else if(is("LORA PACKET")){
@@ -851,6 +851,8 @@ void blePanel(){auto& d=M5Cardputer.Display;char b[48];BenchBle::Entry entries[4
 }
 static bool radioQueued(){return pendingField==FieldOp::LoRaInit||pendingField==FieldOp::LoRaRx||pendingField==FieldOp::LoRaTx||pendingField==FieldOp::Gps;}
 static void radioAction(const char* cmd){loadMode(cmd);snprintf(radioNotice,sizeof radioNotice,"%.36s",panelReply.text);char* nl=strchr(radioNotice,'\n');if(nl)*nl=0;}
+// TEXT tab: a refused Enter/T says why instead of doing nothing. Reports only; never arms or sends.
+static void testNotice(uint32_t now){const char* why=BenchRadio::fault?"RADIO FAULT":!BenchRadio::profile.txProfile()?"PROFILE CANNOT TRANSMIT":fieldBusy()?"BUSY / STOP OTHER INSTRUMENT":BenchRadio::txGuard.available(now)?"":BenchRadio::txGuard.armed&&now-BenchRadio::txGuard.armedAt<30000?"WAIT / 10s BETWEEN PACKETS":"PRESS ENTER TO ARM FIRST";snprintf(radioNotice,sizeof radioNotice,"%s",why);}
 void radioPanel(){auto& d=M5Cardputer.Display;char b[64];auto& f=BenchGps::fix;auto& p=BenchRadio::profile;uint32_t now=millis();
  constexpr uint16_t green=SIGNAL,orange=AMBER;
  const char* tabs[]={"RX","GNSS","PROFILE","TEXT"};const int xs[]={8,49,104,181};
@@ -870,7 +872,10 @@ void radioPanel(){auto& d=M5Cardputer.Display;char b[64];auto& f=BenchGps::fix;a
   for(unsigned i=0;i<6;++i){int y=36+i*11;line(8,y,names[i],i==radioProfileRow?orange:MUTED);line(144,y,vals[i],i==radioProfileRow?orange:green);}line(8,100,fieldBusy()?"STOP SESSION TO EDIT":"FINE FREQUENCY VIA CLI",MUTED);footer("UP/DOWN FIELD / ENTER CHANGE","LEFT / RIGHT SELECT TAB");return;
  }
  if(radioPage==NH::RadioPage::Test){
-  line(8,39,"RAW LORA TEXT / NO MESH",orange);line(8,52,p.txProfile()?"PROFILE ELIGIBLE":"PROFILE NOT TX ELIGIBLE",p.txProfile()?green:MUTED);snprintf(b,sizeof b,"TX %lu / CODE %d",(unsigned long)BenchRadio::txCount,BenchRadio::code);line(8,65,b);line(8,78,BenchRadio::status,MUTED);line(8,91,BenchRadio::txGuard.available(now)?"ARMED / T TO COMPOSE":"LOCKED / ENTER TO ARM",orange);footer("ENTER ARM / T COMPOSE TEXT","LEFT / RIGHT SELECT TAB");return;
+  line(8,39,"RAW LORA TEXT / NO MESH",orange);line(8,52,p.txProfile()?"PROFILE ELIGIBLE":"PROFILE NOT TX ELIGIBLE",p.txProfile()?green:MUTED);snprintf(b,sizeof b,"TX %lu / CODE %d",(unsigned long)BenchRadio::txCount,BenchRadio::code);line(8,65,b);line(8,78,radioNotice[0]?radioNotice:BenchRadio::status,radioNotice[0]?orange:MUTED);
+  const char* block=p.txBlock();const bool armed=BenchRadio::txGuard.available(now);
+  line(8,91,BenchRadio::fault?"RADIO FAULT / REBOOT REQUIRED":block?block:armed?"ARMED / T COMPOSE / SEND WITHIN 30s":"LOCKED / ENTER TO ARM",orange);
+  footer(block?"TX BLOCKED / FIX ON PROFILE TAB":armed?"T COMPOSE TEXT":"ENTER ARM, THEN T COMPOSE","LEFT / RIGHT SELECT TAB");return;
  }
  line(8,38,queued?"QUEUED":BenchRadio::status,BenchRadio::fault?RED:BenchRadio::listening?green:orange);snprintf(b,sizeof b,"%.3f MHz BW%u SF%u CR4/%u",p.khz/1000.0,p.bw,p.sf,p.cr);line(8,50,b,MUTED);
  snprintf(b,sizeof b,"RX %lu ERR %lu CODE %d",(unsigned long)BenchRadio::packets,(unsigned long)BenchRadio::rxErrors,BenchRadio::code);line(8,62,b,green);
@@ -1057,12 +1062,12 @@ void keyboardTick(){
   if(nav.mode()==NH::Mode::Radio){
    if(dx){if(!BenchRadio::active()&&!BenchGps::active&&!radioQueued()){radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;}return;}
    if(dy&&radioPage==NH::RadioPage::Profile){radioProfileRow=uint8_t((int(radioProfileRow)+dy+6)%6);return;}
-   if(radioPage==NH::RadioPage::Test){for(char c:keys.word)if(c=='t'||c=='T'){if(BenchRadio::txGuard.available(now)&&!fieldBusy()){compatMode=24;choosingMode=false;keyboard.load("LORA TEXT ");commandOverlay=true;dictionaryEdit=true;terminalValid=false;}return;}}
+   if(radioPage==NH::RadioPage::Test){for(char c:keys.word)if(c=='t'||c=='T'){if(BenchRadio::txGuard.available(now)&&!fieldBusy()){radioNotice[0]=0;compatMode=24;choosingMode=false;keyboard.load("LORA TEXT ");commandOverlay=true;dictionaryEdit=true;terminalValid=false;}else testNotice(now);return;}}
    if(radioPage==NH::RadioPage::Position){for(char c:keys.word)if(c=='s'||c=='S'){saveWaypoint();return;}}
    if(!enterEdge)return;
    if(radioPage==NH::RadioPage::Receive||radioPage==NH::RadioPage::Position){if(radioQueued()||BenchRadio::active()||BenchGps::active){fieldCancel();radioNotice[0]=0;}else radioAction(radioPage==NH::RadioPage::Position?"GPS START":"LORA RX");return;}
    if(radioPage==NH::RadioPage::Profile){if(fieldBusy()||BenchRadio::fault)return;auto p=BenchRadio::profile;switch(radioProfileRow){case 0:radioAction(p.meshLongFast()?"LORA CONFIG 915000 125 9 7 12":"LORA CONFIG 906875 250 11 5 2B");return;case 1:p.khz=p.khz<902000||p.khz>=923000?902000:((p.khz/1000)+1)*1000;break;case 2:p.bw=p.bw==125?250:p.bw==250?500:125;break;case 3:p.sf=p.sf>=12?7:p.sf+1;break;case 4:p.cr=p.cr>=8?5:p.cr+1;break;default:p.sync=p.sync==0x12?0x34:p.sync==0x34?0x2B:0x12;break;}char cmd[48];snprintf(cmd,sizeof cmd,"LORA CONFIG %u %u %u %u %02X",p.khz,p.bw,p.sf,p.cr,p.sync);radioAction(cmd);return;}
-   if(radioPage==NH::RadioPage::Test){if(BenchRadio::active()||radioQueued()){fieldCancel();return;}if(fieldBusy()||BenchRadio::fault||!BenchRadio::profile.txProfile())return;BenchRadio::txGuard.arm(now);}return;
+   if(radioPage==NH::RadioPage::Test){if(BenchRadio::active()||radioQueued()){fieldCancel();return;}if(fieldBusy()||BenchRadio::fault||!BenchRadio::profile.txProfile()){testNotice(now);return;}BenchRadio::txGuard.arm(now);testNotice(now);}return;
   }
   if(nav.mode()==NH::Mode::Ble){if(dy){portENTER_CRITICAL(&BenchBle::mux);unsigned count=BenchBle::count;portEXIT_CRITICAL(&BenchBle::mux);if(dy<0)bleOffset=bleOffset>=4?bleOffset-4:0;else if(bleOffset+4<count)bleOffset+=4;return;}if(enterEdge){bleOffset=0;loadMode("BLE SCAN");return;}for(char c:keys.word){if(c=='x'||c=='X')loadMode("BLE CANCEL");break;}return;}
   if(nav.mode()==NH::Mode::Nfc){

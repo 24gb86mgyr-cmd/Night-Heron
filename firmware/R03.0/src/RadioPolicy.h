@@ -18,6 +18,8 @@ struct RadioProfile {
  bool meshLongFast()const{return khz==906875&&bw==250&&sf==11&&cr==5&&sync==0x2B;}
  // Restricted US bench profile. This is not a certification of regulatory compliance.
  bool txProfile()const{return sync!=0x2B&&khz>=902500&&khz<=922500&&bw==500&&sf<=10;}
+ // Why txProfile() refuses, naming the PROFILE-tab field to change; nullptr when eligible. 38 columns max.
+ const char* txBlock()const{if(txProfile())return nullptr;if(sync==0x2B)return "SYNC 2B IS RX ONLY / SET SYNC 12";if(bw!=500)return "SET BANDWIDTH TO 500 kHz";if(sf>10)return "SET SPREADING TO SF7-SF10";return "SET FREQUENCY 903-922 MHz";}
 };
 inline int hexDigit(char c){return c>='0'&&c<='9'?c-'0':c>='A'&&c<='F'?c-'A'+10:-1;}
 inline size_t decodePayload(const char* s,uint8_t* dest,size_t cap){size_t n=strlen(s);if(!n||n%2||n/2>cap)return 0;for(size_t i=0;i<n/2;i++){int a=hexDigit(s[i*2]),b=hexDigit(s[i*2+1]);if(a<0||b<0)return 0;dest[i]=uint8_t(a*16+b);}return n/2;}
