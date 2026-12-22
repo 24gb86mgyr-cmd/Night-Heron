@@ -42,6 +42,7 @@ static bool ecoMode=false;
 #include "NetworkSurvey.h"
 #include "BenchBle.h"
 #include "BenchRadio.h"
+#include "RadioDraft.h"
 #include "Archive.h"
 #include "MeshCoreInstrument.h"
 #include <SD.h>
@@ -156,6 +157,8 @@ static bool wexpStatus=false;
 static bool dictOverlay=false;
 static uint8_t radioProfileRow=0;
 static char radioNotice[40]{};
+static NH::RadioDraft rawDraft;
+static_assert(sizeof BenchRadio::txData==NH::RadioDraft::limit,"LoRa payload size");
 static unsigned bleOffset=0;
 static bool surveyDetails=false;
 static bool remoteSurvey=false,remoteSurveyPending=false;static uint32_t remoteSurveyAt=0;
@@ -337,7 +340,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   if(C5::start(weather))out.add("C5 request started; poll C5 RESULT\n");else out.add("ERR %s\n",C5::status);
  }
  else if(!strncmp(cmd,"C5 ",3)){if(Survey::running){out.add("BUSY local scan\n");return;}const char* arg=is("C5 REMOTE INFO")?"INFO":cmd+3;if(!NH::allowedC5(arg))out.add("ERR unsupported C5 diagnostic\n");else if(C5::phase&&!C5::automatic)out.add("BUSY C5; use C5 RESULT\n");else if((!C5::automatic||(C5::yieldHeartbeat(),true))&&C5::start(arg))out.add("C5 request started; poll C5 RESULT\n");else out.add("ERR %s\n",C5::status);}
- else if(is("DISPLAY STATUS"))out.add("Boot art=%u s; idle=%u s; brightness=%u/10; idle=half; startup=launcher; geometry=%s\n",settings.bootSeconds,settings.idleSeconds,settings.brightness,displayOK?"240x135":"unexpected");
+ else if(is("DISPLAY STATUS"))out.add("Boot art=%u s; idle=%u s; brightness=%u/10; idle=off; startup=launcher; geometry=%s\n",settings.bootSeconds,settings.idleSeconds,settings.brightness,displayOK?"240x135":"unexpected");
  else if(is("NFC PROBE")){
   if(competingNfc()||!PowerStats::monitor.allow()){out.add("BUSY; stop other instruments or LAN console first\n");return;}
   for(uint32_t hz: {100000u,400000u}){Wire.end();if(Wire.begin(2,1,hz)){Wire.setTimeOut(25);for(unsigned i=0;i<3;++i){Wire.beginTransmission(0x50);out.add("Grove G2/G1 %lu Hz probe %u: code=%u\n",(unsigned long)hz,i+1,(unsigned)Wire.endTransmission());delay(20);}Wire.end();}else out.add("Grove Wire begin failed\n");}
@@ -972,12 +975,33 @@ void radioPanel(){
   footer(fieldBusy()?L("STOP SESSION TO EDIT"):L("UP/DOWN FIELD / ENTER CHANGE"));return;
  }
  if(radioPage==NH::RadioPage::Test){
-  const char* block=p.txBlock();const bool armed=BenchRadio::txGuard.available(now);
-  tabRow(0,"RAW LORA TEXT / NO MESH",AMBER);tabRow(1,block?L("PROFILE NOT TX ELIGIBLE"):L("PROFILE ELIGIBLE"),block?MUTED:SIGNAL);
-  snprintf(b,sizeof b,"TX %lu / CODE %d",(unsigned long)BenchRadio::txCount,BenchRadio::code);tabRow(2,b);
-  tabRow(3,radioNotice[0]?radioNotice:BenchRadio::status,radioNotice[0]?AMBER:MUTED);
-  tabRow(4,BenchRadio::fault?L("RADIO FAULT / REBOOT"):block?block:armed?L("ARMED / SEND WITHIN 30s"):L("LOCKED / ENTER TO ARM"),BenchRadio::fault?RED:AMBER);
-  footer(block?L("TX BLOCKED / LEFT: PROFILE"):armed?L("T COMPOSE TEXT"):L("ENTER ARM, THEN T COMPOSE"));return;
+  const char* block=p.txBlock();
+  const bool armed=BenchRadio::txGuard.available(now);
+  const bool busy=fieldBusy()||queued;
+  snprintf(b,sizeof b,"%s  %u/56",rawDraft.editing?"EDIT RAW LORA":"RAW LORA / NO MESH",unsigned(rawDraft.length));
+  tabRow(0,b,SIGNAL);
+  for(unsigned i=0;i<2;++i){
+   const size_t at=i*28;
+   if(rawDraft.length<at)break;
+   size_t n=rawDraft.length-at;if(n>28)n=28;
+   memcpy(b,rawDraft.data+at,n);
+   if(rawDraft.editing&&n<28)b[n++]='_';
+   b[n]=0;tabRow(1+i,b);
+  }
+  if(rawDraft.editing){
+   tabRow(4,rawDraft.length==56?L("FULL / DEL TO ERASE"):L("DEL ERASE / ESC KEEP"),MUTED);
+   footer("ENTER REVIEW / TX OFF");return;
+  }
+  tabRow(3,radioNotice[0]?radioNotice:BenchRadio::status,MUTED);
+  if(rawDraft.length)tabRow(5,"DRAFT KEPT / RAM ONLY",MUTED);
+  const bool cooling=BenchRadio::txGuard.sent&&uint32_t(now-BenchRadio::txGuard.last)<10000;
+  const char* why=BenchRadio::fault?"RADIO FAULT / REBOOT":block?block:busy?"BUSY / WAIT":cooling?"WAIT / 10s BETWEEN PACKETS":nullptr;
+  if(why)tabRow(4,why,AMBER);
+  else if(armed){
+   snprintf(b,sizeof b,"ARMED / %u s",NH::remainingSeconds(now,BenchRadio::txGuard.armedAt,30000));
+   tabRow(4,b,AMBER);
+  }else tabRow(4,"LOCKED",MUTED);
+  footer(queued||BenchRadio::active()?L("ENTER STOP / T EDIT"):block?L("T EDIT / LEFT PROFILE"):why?L("T EDIT"):armed?(rawDraft.ready()?L("Y SEND / T EDIT"):L("CLI ARMED / T EDIT")):L("T EDIT / ENTER ARM"));return;
  }
  // The longest init error needs two rows; it matters more than the frequency line it displaces.
  const char* status=queued?"QUEUED":BenchRadio::status;const uint16_t statusColor=BenchRadio::fault?RED:BenchRadio::listening?SIGNAL:AMBER;
@@ -1090,6 +1114,30 @@ void keyboardTick(){
  KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;trace.secretBefore=Net::input==2;}
  const uint32_t now=millis();dirty=true;
  if(!nav.acceptKey(now)){trace.note="WAKE/SPLASH";return;}
+ // Handle the draft before global shortcuts, arrows and Del-to-home.
+ if(!commandOverlay&&!deck.open&&nav.inMode&&nav.mode()==NH::Mode::Radio&&radioPage==NH::RadioPage::Test){
+  if(rawDraft.editing){
+   if(escEdge||enterEdge)rawDraft.review(BenchRadio::txGuard);
+   else if(keys.del)rawDraft.erase();
+   else if(!keys.fn&&!keys.ctrl)for(char c:keys.word)rawDraft.append(c);
+   return;
+  }
+  if(!keys.fn&&!keys.ctrl&&!keys.enter&&!keys.del&&keys.word.size()==1){
+   const char c=keys.word[0];
+   if(c=='t'||c=='T'){radioNotice[0]=0;rawDraft.edit(BenchRadio::txGuard);return;}
+   if((c=='y'||c=='Y')&&current==added&&!(current&(current-1))){
+    auto& out=panelReply;out.len=0;out.text[0]=0;
+    if(!BenchRadio::txGuard.available(now)){testNotice(now);return;}
+    if(!rawDraft.ready()){strcpy(radioNotice,"T TO WRITE A MESSAGE");return;}
+    if(!fieldReady(out)){strcpy(radioNotice,"BUSY / POWER OR HEAP");return;}
+    if(!rawDraft.stage(BenchRadio::txGuard,millis(),BenchRadio::profile,BenchRadio::fault||radioQueued(),
+                       BenchRadio::txData,sizeof BenchRadio::txData)){testNotice(now);return;}
+    BenchRadio::txLen=rawDraft.length;radioNotice[0]=0;
+    if(!queueField(out,FieldOp::LoRaTx)){BenchRadio::txLen=0;strcpy(radioNotice,"QUEUE FAILED / DRAFT KEPT");}
+    return;
+   }
+  }
+ }
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;
    // Stage 4: clear alongside wexpStatus for the same reason, even though every dictOverlay read
    // below is already co-gated on nav.mode()==Standalone (and re-entering Standalone resets it in
@@ -1181,12 +1229,11 @@ void keyboardTick(){
   if(nav.mode()==NH::Mode::Radio){
    if(dx){if(!BenchRadio::active()&&!BenchGps::active&&!radioQueued()){radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;}return;}
    if(dy&&radioPage==NH::RadioPage::Profile){radioProfileRow=uint8_t((int(radioProfileRow)+dy+6)%6);return;}
-   if(radioPage==NH::RadioPage::Test){for(char c:keys.word)if(c=='t'||c=='T'){if(BenchRadio::txGuard.available(now)&&!fieldBusy()){radioNotice[0]=0;compatMode=24;choosingMode=false;keyboard.load("LORA TEXT ");commandOverlay=true;dictionaryEdit=true;terminalValid=false;}else testNotice(now);return;}}
    if(radioPage==NH::RadioPage::Position){for(char c:keys.word)if(c=='s'||c=='S'){saveWaypoint();return;}}
    if(!enterEdge)return;
    if(radioPage==NH::RadioPage::Receive||radioPage==NH::RadioPage::Position){if(radioQueued()||BenchRadio::active()||BenchGps::active){fieldCancel();radioNotice[0]=0;}else radioAction(radioPage==NH::RadioPage::Position?"GPS START":"LORA RX");return;}
    if(radioPage==NH::RadioPage::Profile){if(fieldBusy()||BenchRadio::fault)return;auto p=BenchRadio::profile;switch(radioProfileRow){case 0:radioAction(p.meshLongFast()?"LORA CONFIG 915000 125 9 7 12":"LORA CONFIG 906875 250 11 5 2B");return;case 1:p.khz=p.khz<902000||p.khz>=923000?902000:((p.khz/1000)+1)*1000;break;case 2:p.bw=p.bw==125?250:p.bw==250?500:125;break;case 3:p.sf=p.sf>=12?7:p.sf+1;break;case 4:p.cr=p.cr>=8?5:p.cr+1;break;default:p.sync=p.sync==0x12?0x34:p.sync==0x34?0x2B:0x12;break;}char cmd[48];snprintf(cmd,sizeof cmd,"LORA CONFIG %u %u %u %u %02X",p.khz,p.bw,p.sf,p.cr,p.sync);radioAction(cmd);return;}
-   if(radioPage==NH::RadioPage::Test){if(BenchRadio::active()||radioQueued()){fieldCancel();return;}if(fieldBusy()||BenchRadio::fault||!BenchRadio::profile.txProfile()){testNotice(now);return;}BenchRadio::txGuard.arm(now);testNotice(now);}return;
+   if(radioPage==NH::RadioPage::Test){if(BenchRadio::active()||radioQueued()){fieldCancel();return;}if(fieldBusy()||BenchRadio::fault||!BenchRadio::profile.txProfile()){testNotice(now);return;}BenchRadio::txGuard.arm(now);radioNotice[0]=0;}return;
   }
   if(nav.mode()==NH::Mode::Ble){if(dy){portENTER_CRITICAL(&BenchBle::mux);unsigned count=BenchBle::count;portEXIT_CRITICAL(&BenchBle::mux);if(dy<0)bleOffset=bleOffset>=4?bleOffset-4:0;else if(bleOffset+4<count)bleOffset+=4;return;}if(enterEdge){bleOffset=0;loadMode("BLE SCAN");return;}for(char c:keys.word){if(c=='x'||c=='X')loadMode("BLE CANCEL");break;}return;}
   if(nav.mode()==NH::Mode::Nfc){
@@ -1349,7 +1396,7 @@ void displayTick(uint32_t now){
  lastDraw=now;
  if(!changed && next!=NH::Screen::Status){dirty=false;return;}
  if(!(next==NH::Screen::Status&&(commandOverlay||(nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)))))terminalValid=false;
- if(next==NH::Screen::Idle){M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
+ if(next==NH::Screen::Idle){BenchRadio::txGuard.clear();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
  else if(commandOverlay)statusScreen();
  else if(deck.open)localDeckScreen();
