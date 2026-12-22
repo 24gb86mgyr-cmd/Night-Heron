@@ -1,0 +1,43 @@
+name: BEACON
+on:
+  pull_request:
+    branches: [main]
+    paths: ['firmware/beacon/**', 'firmware/R03.0/src/RadioPolicy.h', 'firmware/R03.0/src/RadioDraft.h', '.github/workflows/beacon.yml']
+  push:
+    branches: [main]
+    paths: ['firmware/beacon/**', 'firmware/R03.0/src/RadioPolicy.h', 'firmware/R03.0/src/RadioDraft.h', '.github/workflows/beacon.yml']
+permissions:
+  contents: read
+jobs:
+  heltec-v3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firmware/beacon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test against a simulated board and radio
+        run: |
+          g++ -std=gnu++17 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I tests/board tests/beacon.cpp -o /tmp/beacon
+          ASAN_OPTIONS=detect_leaks=0 /tmp/beacon
+      - name: Compile for the Heltec V3
+        run: |
+          python -m pip install platformio==6.1.18 esptool==5.1.0
+          pio run
+      - name: Join into one file for address 0x0
+        run: |
+          mkdir -p out
+          boot_app0="$(find ~/.platformio/packages -name boot_app0.bin | head -1)"
+          test -s "$boot_app0"
+          b=.pio/build/heltec-v3
+          esptool --chip esp32s3 merge-bin -o out/beacon-heltec-v3.bin 0x0 "$b/bootloader.bin" 0x8000 "$b/partitions.bin" 0xe000 "$boot_app0" 0x10000 "$b/firmware.bin"
+          cd out && sha256sum beacon-heltec-v3.bin | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beacon-heltec-v3
+          path: firmware/beacon/out/
+          if-no-files-found: error
