@@ -32,7 +32,7 @@ const DICTIONARY=[
   {
     "name": "4CAST",
     "alias": "4C",
-    "detail": "Forecast via C5; default 02129 or five-digit US ZIP"
+    "detail": "NEXUS forecast direct; default 02129 or five-digit US ZIP"
   },
   {
     "name": "ALIAS",
