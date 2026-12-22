@@ -1,0 +1,9 @@
+#pragma once
+#include <Arduino.h>
+namespace m5{namespace nfc{enum class NFC{A};
+namespace ndef{enum class TNF{Wellknown};enum class Tag{Message};struct Record{TNF tnf()const{return TNF::Wellknown;}size_t payloadSize()const{return 0;}const char* type()const{return "T";}std::string payloadAsString()const{return "";}const uint8_t* payload()const{return nullptr;}bool setTextPayload(const char*,const char*){return true;}};struct TLV{TLV(){}TLV(Tag){}std::vector<Record> r;bool isMessageTLV(){return true;}bool isNullTLV(){return false;}std::vector<Record>& records(){return r;}bool push_back(Record){return true;}size_t required(){return 0;}};}
+namespace a{enum class Type{MIFARE_Ultralight,NTAG_213};struct PICC{Type type;unsigned atqa=0,sak=0;bool supportsNDEF(){return true;}unsigned userAreaSize(){return 0;}unsigned totalSize(){return 0;}bool emulate(Type,uint8_t*,size_t){return true;}std::string uidAsString(){return "";}std::string typeAsString(){return "";}};}
+}
+namespace unit{struct UnitST25R3916{};struct SimNfcCfg{bool emulation;nfc::NFC mode;};struct UnitNFC:UnitST25R3916{SimNfcCfg config(){return {};}void config(SimNfcCfg){}bool disableField(){return true;}};template<class T>struct SimAny{};struct UnitUnified{template<class U,class W>bool add(U&,W&){return true;}bool begin(){return true;}void update(){}};}
+namespace nfc{struct EmulationLayerA{enum class State{Idle};EmulationLayerA(unit::UnitST25R3916&){}virtual ~EmulationLayerA(){}virtual State receive_callback(const uint8_t*,const uint32_t){return State::Idle;}bool end(){return true;}bool begin(a::PICC&,uint8_t*,size_t){return true;}void setExpiredTime(int){}void update(){}};
+struct NFCLayerA{NFCLayerA(unit::UnitNFC&){}bool reactivate(a::PICC&){return true;}bool ndefIsValidFormat(bool&){return true;}bool ndefRead(ndef::TLV&){return true;}bool ndefWrite(ndef::TLV&){return true;}void deactivate(){}bool detect(a::PICC&){return false;}bool identify(a::PICC&){return true;}};}}

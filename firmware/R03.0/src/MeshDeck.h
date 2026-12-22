@@ -26,10 +26,6 @@ static Model model;
 static View view = View::Status, returnView = View::Status;
 static bool threadTab = false, tabChosen = false;
 static uint8_t sel = 0;
-// Status view has two pages: primary (state + operational rows, legible at a glance) and
-// detail (job history, firmware/boot id, key fingerprint -- secondary, paginated out of the
-// primary page instead of shrinking everything to fit). UP/DOWN toggles; independent of tab.
-static bool detail = false;
 static bool inflight = false; static uint32_t inflightId = 0, observedId = 0;
 static char want[124]{}, wantSigned[96]{};
 static uint32_t wantSignedAt = 0, confirmAt = 0;
@@ -48,7 +44,7 @@ static NH::Mesh::Display::JobMemory lastJobs;
 static uint8_t key[32]; static bool haveKey = false; static char keyFp[9]{};
 static uint32_t ctr = 0;
 
-static void say(const char* s) { snprintf(notice, sizeof notice, "%s", s); noticeTab = 0; dirty = true; }
+static void say(const char* s) { snprintf(notice, sizeof notice, "%s", s); noticeTab = 0; dirty = true; if (cardOpen) toast(notice); }
 static void sayJob() {  // finished job: one line that fits, tagged with its stack, remembered per stack
   char b[44]; NH::Mesh::Display::jobSummary(model.jobOp, model.jobCode, model.jobRecords, model.jobDetail, b, sizeof b);
   say(b); noticeTab = NH::Mesh::Display::protoOf(model.jobOp);
@@ -229,7 +225,7 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
       confirmFromUsb = false; view = returnView; say("SIGNING..."); return true;
     }
     if (escape || k.del) { view = returnView; confirmFromUsb = false; say("CANCELLED / NOTHING SENT"); return true; }
-    return true;
+    toast("ENTER SENDS / ESC STOPS"); return true;
   }
   if (escape && wantSigned[0]) { wantSigned[0] = 0; signedFromUsb = false; say("CANCELLED / NOTHING SENT"); return true; }
   if (escape || k.del) {
@@ -239,11 +235,11 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
   }
   if (view == View::Status) {
     if (dx) { threadTab = !threadTab; tabChosen = true; dirty = true; return true; }
-    if (dy) { detail = !detail; dirty = true; return true; }
+    if (dy) { cardMove(dy); return true; }
     bool zb = !threadTab;
     // This tab's stack is not in the running C5 image: every action would only be refused.
     if (c && c != 'R' && !model.runs(zb ? "zb" : "th")) {
-      say(!model.capsSeen ? "WAITING FOR CAPS / R REFRESH" : zb ? "ZIGBEE NOT IN THIS C5 IMAGE" : "THREAD NOT IN THIS C5 IMAGE");
+      say(!model.capsSeen ? "WAITING FOR THE C5" : zb ? "ZIGBEE NOT IN THIS C5 IMAGE" : "THREAD NOT IN THIS C5 IMAGE");
       return true;
     }
     switch (c) {
@@ -254,52 +250,53 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
       case 'N': startList(zb ? "MESH ZB NEIGHBORS" : "MESH TH ROUTERS", 1); return true;
       case 'A': startList(zb ? "MESH ZB REPORTS" : "MESH TH ADDRS", 1); return true;
       case 'J': if (jobToken[0] && model.jobPages) { fetchJobPage = true; jobPage = 1; } else say("NO JOB RESULTS"); return true;
-      case 'X': if (jobToken[0] && model.jobRunning() && NH::Mesh::jobCommand("CANCEL", jobToken, 0, want, sizeof want)) say("CANCEL REQUESTED"); return true;
+      case 'X': if (jobToken[0] && model.jobRunning() && NH::Mesh::jobCommand("CANCEL", jobToken, 0, want, sizeof want)) say("CANCEL REQUESTED"); else toast("NO JOB IS RUNNING"); return true;
       case 'F': requestMutation(zb ? "ZB FORM 15" : "TH FORM 15", zb ? "FORM ZIGBEE PAN ON CH 15?" : "FORM THREAD NET ON CH 15?"); return true;
       case 'L': requestMutation(zb ? "ZB LEAVE" : "TH LEAVE", zb ? "ERASE ZIGBEE NETWORK + REBOOT?" : "LEAVE + ERASE THREAD DATASET?"); return true;
-      case 'P': if (zb) requestMutation("ZB PERMIT 60", "OPEN JOINING FOR 60 S?"); return true;
-      case 'C': if (zb) requestMutation("ZB CLOSE", "CLOSE JOINING NOW?"); return true;
-      case 'K': if (!zb) requestMutation("TH JOIN", "ATTACH WITH STORED DATASET?"); return true;
-      default: break;
+      case 'P': if (zb) requestMutation("ZB PERMIT 60", "OPEN JOINING FOR 60 S?"); else unused(); return true;
+      case 'C': if (zb) requestMutation("ZB CLOSE", "CLOSE JOINING NOW?"); else unused(); return true;
+      case 'K': if (!zb) requestMutation("TH JOIN", "ATTACH WITH STORED DATASET?"); else unused(); return true;
+      default: unused(); break;
     }
     return true;
   }
   if (view == View::List) {
-    if (dy && model.rowCount) { sel = uint8_t((int(sel) + dy + model.rowCount) % model.rowCount); dirty = true; return true; }
+    if (dy && model.rowCount > 1) { sel = uint8_t((int(sel) + dy + model.rowCount) % model.rowCount); dirty = true; return true; }
     if (dx && strcmp(listCmd, "JOB")) {
       uint32_t next = dx > 0 ? listPage + 1 : (listPage > 1 ? listPage - 1 : 1);
       if (model.pages && next > model.pages) next = model.pages;
-      if (next != listPage) startList(listCmd, next);
+      if (next != listPage) startList(listCmd, next); else toast("NO MORE PAGES");
       return true;
     }
     if (dx && !strcmp(listCmd, "JOB")) {
       uint32_t next = dx > 0 ? jobPage + 1 : (jobPage > 1 ? jobPage - 1 : 1);
-      if (next >= 1 && next <= model.jobPages && next != jobPage) { jobPage = next; fetchJobPage = true; }
+      if (next >= 1 && next <= model.jobPages && next != jobPage) { jobPage = next; fetchJobPage = true; } else toast("NO MORE PAGES");
       return true;
     }
     if (enter && sel < model.rowCount && !strcmp(model.rows[sel].kind, "zb.dev")) { openDevice(model.rows[sel].key); return true; }
     if (c == 'R' && listCmd[0] && strcmp(listCmd, "JOB")) { startList(listCmd, listPage); return true; }
+    if (dy) toast(model.rowCount ? "ONLY ONE ROW" : "NOTHING TO CHOOSE"); else if (enter) toast("NO DETAIL FOR THIS ROW"); else unused();
     return true;
   }
   if (view == View::Device) {
     unsigned eps = 0; for (uint8_t i = 0; i < model.rowCount; ++i) eps += !strcmp(model.rows[i].kind, "zb.ep");
-    if (dy && eps) { sel = uint8_t((int(sel) + dy + int(eps)) % int(eps)); dirty = true; return true; }
+    if (dy && eps > 1) { sel = uint8_t((int(sel) + dy + int(eps)) % int(eps)); dirty = true; return true; }
     char dev[12]; toUpperShort(device, dev, sizeof dev);
     const char* ep = selectedEp();
     char op[80], text[40];
     switch (c) {
       case 'I': snprintf(want, sizeof want, "MESH START ZB INTERVIEW %s", dev); say("INTERVIEW REQUESTED"); return true;
-      case 'B': if (!ep) { say("NO ENDPOINT / INTERVIEW FIRST"); return true; }
+      case 'B': if (!ep) { say("NO ENDPOINT: I FIRST"); return true; }
         snprintf(want, sizeof want, "MESH START ZB READ %s %s 0X0000 0X0004,0X0005,0X0007", dev, ep); say("BASIC READ REQUESTED"); return true;
       case 'S': if (!ep) { say("NO ENDPOINT"); return true; }
         snprintf(want, sizeof want, "MESH START ZB READ %s %s 0X0006 0X0000", dev, ep); say("ON/OFF READ REQUESTED"); return true;
       case 'O': case 'F': case 'T':
-        if (!ep) { say("NO ENDPOINT / INTERVIEW FIRST"); return true; }
+        if (!ep) { say("NO ENDPOINT: I FIRST"); return true; }
         snprintf(op, sizeof op, "ZB %s %s %s", c == 'O' ? "ON" : c == 'F' ? "OFF" : "TOGGLE", dev, ep);
         snprintf(text, sizeof text, "%s %s EP%s?", c == 'O' ? "ON" : c == 'F' ? "OFF" : "TOGGLE", dev + 2, ep);
         requestMutation(op, text); return true;
       case 'R': openDevice(device); return true;
-      default: return true;
+      default: if (dy) toast(eps ? "ONLY ONE ENDPOINT" : "NO ENDPOINT: I ASKS"); else unused(); return true;
     }
   }
   return true;
@@ -310,119 +307,88 @@ static const char* peerText(NH::Mesh::Peer p) {
   return p == NH::Mesh::Peer::Online ? "ONLINE" : p == NH::Mesh::Peer::Stale ? "STALE" : p == NH::Mesh::Peer::Offline ? "OFFLINE" : "WAITING";
 }
 
+// The job row of the second card: what this stack's radio has actually done since the C5 booted.
+static void jobRow(unsigned i, const char* label, const NH::Mesh::Display::LastJob& j) {
+  char b[28]; NH::Mesh::Display::JobMemory::brief(j, b, sizeof b);
+  paint(i, label, MUTED, b, !j.seen ? MUTED : !strcmp(j.code, "OK") ? SIGNAL : AMBER);
+}
 void draw() {
-  auto& d = M5Cardputer.Display; d.setBrightness(settings.active()); d.fillScreen(BG);
-  const uint32_t now = millis(); const auto peer = model.peer(now);
-  char b[64];
-  const char* right = !model.capsSeen ? "PROFILE ?" : model.runs("zb") ? "ZIGBEE IMAGE" : model.runs("th") ? "THREAD IMAGE" : "WEXP IMAGE";
-  plateHeader("ZIGBEE/THREAD", right, peer == NH::Mesh::Peer::Offline && !model.foreign);
-  // tabs + peer
-  static const char* const tabs[] = {"ZIGBEE", "THREAD"}; static constexpr uint8_t xs[] = {4, 68};
-  tabBar(tabs, xs, 2, threadTab ? 1 : 0, NEON);
-  const auto st = model.state(now, threadTab ? "th" : "zb");
-  using S = NH::Mesh::Model::State;
-  const uint16_t stc = st == S::Attached || st == S::Ready ? SIGNAL : st == S::Offline || st == S::Fault ? RED : st == S::Waiting ? MUTED : AMBER;
-  // READY is the stack's own report; it is not evidence the radio has done anything.
-  // The word itself is drawn large below (critical value); the dot stays here as a quick-glance cue.
-  d.fillCircle(230, 24, 4, stc);
-  const bool live = model.runs(threadTab ? "th" : "zb");
-  using NH::Type::tabY; using NH::Type::COLS; using NH::Type::PITCH;
+  using S = NH::Mesh::Model::State; using P = NH::Mesh::Peer; using NH::Type::ROWS; using NH::Type::COLS;
+  const uint32_t now = millis(); const auto peer = model.peer(now); const bool zb = !threadTab, live = model.runs(zb ? "zb" : "th");
+  char b[96], c[24];
   if (view == View::Confirm) {
-    // Everything that will be signed is shown: both texts wrap instead of being cut.
-    unsigned r = 0; tabRow(r++, "CONFIRM AUTHORIZED CHANGE", AMBER);
-    r += paragraph(tabY(r), confirmText, 2, IVORY);
-    snprintf(b, sizeof b, "OP %s", confirmOp); r += paragraph(tabY(r), b, 5 - r, VIOLET);
-    snprintf(b, sizeof b, "KEY %s / SIGNED MESH X", keyFp[0] ? keyFp : "NONE"); tabRow(5, b, MUTED);
-    footer("ENTER SEND / ESC CANCEL");
-    return;
+    // Everything that will be signed is on screen: both texts wrap, and a tight fit breaks mid-word
+    // rather than dropping characters.
+    screen(PG_ZT + 0x10); snprintf(c, sizeof c, "KEY %s", keyFp[0] ? keyFp : "NONE"); header("CONFIRM", c, BG, AMBER, BG);
+    const unsigned n = paragraph(0, confirmText, 2, IVORY); paragraph(n, confirmOp, ROWS - n, VIOLET);
+    footer("ENTER", "SIGN+SEND", "ESC", "NO"); done(); return;
   }
   if (view == View::List || view == View::Device) {
-    if (view == View::Device) snprintf(b, sizeof b, "DEVICE %s / ENDPOINTS", device);
-    else if (!strcmp(listCmd, "JOB")) snprintf(b, sizeof b, "%s %lu/%lu (%lu)", model.jobOp, (unsigned long)jobPage, (unsigned long)model.jobPages, (unsigned long)model.jobRecords);
-    else snprintf(b, sizeof b, "%s %lu/%lu (%lu)", listCmd + 5, (unsigned long)listPage, (unsigned long)(model.pages ? model.pages : 1), (unsigned long)model.total);
-    tabRow(0, b, VIOLET);
-    if (inflight) textRight(tabY(0), "...", AMBER);
-    // Rows 1-4. The selected record gets a second row when it is wider than the panel, and the list
-    // starts late enough to keep it on screen (a page can hold ten records).
-    constexpr unsigned LINES = 4;
-    auto selectedRow = [&](uint8_t i) { if (view == View::List) return i == sel; unsigned ep = 0; for (uint8_t k = 0; k < i; ++k) ep += !strcmp(model.rows[k].kind, "zb.ep"); return !strcmp(model.rows[i].kind, "zb.ep") && ep == sel; };
-    uint8_t at = 0; for (uint8_t i = 0; i < model.rowCount; ++i) if (selectedRow(i)) at = i;
+    const bool device_ = view == View::Device; screen(PG_ZT + 0x20 + device_);
+    const char* title = device_ ? device : !strcmp(listCmd, "JOB") ? model.jobOp : listCmd + 5;
+    if (inflight) snprintf(c, sizeof c, "LOADING"); else if (device_) snprintf(c, sizeof c, "DEVICE");
+    else if (!strcmp(listCmd, "JOB")) snprintf(c, sizeof c, "%lu/%lu", (unsigned long)jobPage, (unsigned long)model.jobPages);
+    else snprintf(c, sizeof c, "%lu/%lu", (unsigned long)listPage, (unsigned long)(model.pages ? model.pages : 1));
+    header(title, c);
+    // The selected record gets a second row when it is wider than the panel; the list then starts late
+    // enough to keep it on screen (a page can hold ten records).
+    auto chosen = [&](uint8_t i) { if (!device_) return i == sel; unsigned ep = 0; for (uint8_t k = 0; k < i; ++k) ep += !strcmp(model.rows[k].kind, "zb.ep"); return !strcmp(model.rows[i].kind, "zb.ep") && ep == sel; };
+    uint8_t at = 0; for (uint8_t i = 0; i < model.rowCount; ++i) if (chosen(i)) at = i;
     const unsigned need = model.rowCount && strlen(model.rows[at].text) > COLS ? 2 : 1;
-    unsigned start = at + need > LINES ? at + need - LINES : 0, used = 0;
-    for (unsigned i = start; i < model.rowCount && used < LINES; ++i) {
-      const auto& r = model.rows[i]; const bool on = selectedRow(uint8_t(i)); const int y = tabY(1 + used);
-      const unsigned lines = on && used + need <= LINES ? need : 1;
-      if (on) for (unsigned k = 0; k < lines; ++k) selectBar(y + int(k) * PITCH);
-      const uint16_t c = on ? IVORY : r.kind[0] == 'e' ? RED : i % 2 ? IVORY : SIGNAL;
-      if (lines > 1) used += paragraph(y, r.text, 2, c); else { text(LEFT, y, r.text, c); ++used; }
+    unsigned i = NH::Type::pageOf(at), used = 0; if (at - i + need > ROWS) i = at + need - ROWS;
+    for (; i < model.rowCount && used < ROWS; ++i) {
+      const auto& r = model.rows[i];
+      if (chosen(uint8_t(i))) used += paragraph(used, r.text, need, BG, AMBER);
+      else {
+        // Too wide for one row: show whole fields and a +, and the full record once it is selected.
+        const uint16_t color = r.kind[0] == 'e' ? RED : i % 2 ? IVORY : SIGNAL; const size_t n = strlen(r.text); char part[COLS + 1];
+        if (n <= COLS) { paint(used++, r.text, color); continue; }
+        const char* eps = strstr(r.text, " EP "); size_t cut = eps && size_t(eps - r.text) < COLS - 1 ? size_t(eps - r.text) : NH::Type::breakAt(r.text, n, COLS - 2);
+        while (cut && r.text[cut - 1] == ' ') --cut; memcpy(part, r.text, cut); part[cut] = 0; paint(used++, part, color, "+", AMBER);
+      }
     }
-    if (!model.rowCount) tabRow(1, inflight ? L("WAITING FOR C5...") : L("NO RECORDS RETURNED"), MUTED);
-    if (view == View::Device) { tabRow(5, "O ON  F OFF  T TOGGLE  ESC", SIGNAL); footer("I INTERVIEW B BASIC S STATE"); }
-    else { tabRow(5, notice, MUTED); footer("UP/DOWN / L-R PAGE / ENTER"); }
-    return;
+    if (!model.rowCount) text(0, inflight ? L("WAITING FOR THE C5") : L("NOTHING RETURNED"), MUTED);
+    else pages((model.rowCount + ROWS - 1) / ROWS, at / ROWS);
+    if (device_) footer("T", "TOGGLE", "H", "KEYS"); else if (model.rowCount && !strcmp(model.rows[at].kind, "zb.dev")) footer("ENTER", "OPEN", "H", "KEYS"); else footer("\1\2", "PAGE", "H", "KEYS");
+    done(); return;
   }
-  // Notices about the other stack stay on that stack's tab; actions are listed only where they can run.
-  const char* shown = noticeTab && noticeTab != (threadTab ? 't' : 'z') ? "R REFRESH / ARROWS SWITCH TAB" : notice;
-  using NH::Mesh::Display::HEADLINE_Y; using NH::Mesh::Display::CROW;
-  if (detail) {
-    // Detail page: job history, firmware/boot id, key fingerprint, and the actions the primary
-    // page's single footer line has no room for.
-    if (model.capsSeen) {
-      const bool ownJob = jobToken[0] && NH::Mesh::Display::protoOf(model.jobOp) == (threadTab ? 't' : 'z');
-      uint16_t c4 = MUTED;
-      if (live && ownJob && model.jobRunning()) { snprintf(b, sizeof b, "JOB %s RUNNING", model.jobOp); c4 = AMBER; }
-      else if (!(live && lastJobs.summary(threadTab, b, sizeof b))) snprintf(b, sizeof b, "GOV %s  HEAP %luK", model.gov[0] ? model.gov : "--", (unsigned long)model.heap / 1024);
-      paragraph(tabY(0), b, 2, c4);
-      tabRow(2, model.fw, MUTED); snprintf(b, sizeof b, "BOOT %s", model.boot); tabRow(3, b, MUTED);
+  const auto st = model.state(now, zb ? "zb" : "th");
+  const uint16_t sc = st == S::Attached || st == S::Ready ? SIGNAL : st == S::Offline || st == S::Fault ? RED : st == S::Waiting ? MUTED : AMBER;
+  screen(PG_ZT + threadTab); tabs("ZIGBEE", "THREAD", threadTab, sc);
+  // READY is the stack's own report; it is not evidence the radio has done anything. Jobs are next door.
+  if (card()) {
+    hero(NH::Mesh::Model::stateName(st), sc);
+    if (!model.capsSeen && model.foreign) { text(0, "C5 HAS NO MESH IMAGE", AMBER); text(1, "It answers, but needs", MUTED); text(2, "a v8 mesh image.", MUTED); }
+    else if (!model.capsSeen && peer == P::Offline) { text(0, "C5 NOT REACHABLE", RED); paragraph(1, model.failText, 2, MUTED); }
+    else if (!model.capsSeen) { text(0, "WAITING FOR THE C5", AMBER); text(1, "TCP 2323 / NH-MESH v1", MUTED); text(2, "Needs a v8 mesh image", MUTED); }
+    else if (!live) { snprintf(b, sizeof b, "C5 RUNS %.12s", model.profile); text(0, b, AMBER); text(1, zb ? L("NO ZIGBEE IN THIS IMAGE") : L("NO THREAD IN THIS IMAGE")); text(2, "Switching: USB reflash", MUTED); }
+    else if (zb) {
+      if (!strcmp(model.zbNet, "formed")) { snprintf(b, sizeof b, "CH %lu", (unsigned long)model.zbCh); snprintf(c, sizeof c, "PAN %s", model.zbPan); paint(0, b, IVORY, c, IVORY); }
+      else if (lastJobs.formStalled(model.zbNet, model.boot)) text(0, "FORM TIMED OUT, WAITING", AMBER);
+      else if (!strcmp(model.zbNet, "forming")) text(0, "FORMING A NETWORK", AMBER);
+      else text(0, "NO NETWORK YET", MUTED);
+      snprintf(b, sizeof b, "%lu DEVICES", (unsigned long)model.zbDevices); char n[12]; snprintf(c, sizeof c, "%s REPORTS", compact(model.zbReports, n, sizeof n)); paint(1, b, IVORY, c, IVORY);
+      if (model.zbPermit) { snprintf(c, sizeof c, "%lus", (unsigned long)model.zbPermit); bar(2, L("JOINING IS OPEN"), c); } else text(2, strcmp(model.zbNet, "formed") ? L("F FORMS ONE ON CH 15") : L("P OPENS JOINING"), MUTED);
     } else {
-      tabRow(0, "NO JOB DATA YET", MUTED);
-      tabRow(2, "NO FW/BOOT YET", MUTED);
+      const bool attached = st == S::Attached; fact(0, "Role", model.thRole[0] ? model.thRole : "--", attached ? SIGNAL : AMBER);
+      if (model.thDataset) { snprintf(b, sizeof b, "CH %lu", (unsigned long)model.thCh); snprintf(c, sizeof c, "PAN %s", model.thPan); paint(1, b, IVORY, c, IVORY); text(2, model.thName, VIOLET); }
+      else { text(1, "NO NETWORK DATASET", MUTED); text(2, "F FORMS / K JOINS", MUTED); }
     }
-    snprintf(b, sizeof b, "KEY %s / C5 KEY %s", haveKey ? keyFp : "NONE", !model.capsSeen ? "?" : model.c5Key ? "SET" : "NONE");
-    tabRow(4, b, haveKey && model.c5Key ? SIGNAL : MUTED);
-    if (live) tabRow(5, threadTab ? L("N ROUTERS / A ADDRESSES") : L("N NEIGHBORS / A REPORTS"), SIGNAL);
-    footer(live ? L("S SCAN / E ENERGY / UP BACK") : model.capsSeen ? L("STACK NOT IN IMAGE / UP BACK") : L("R REFRESH / UP BACK"));
-    return;
   }
-  // Primary page: the one enlarged critical value (stack/peer state), then up to four rows.
-  headline(LEFT, HEADLINE_Y, st == S::Ready ? "READY" : NH::Mesh::Model::stateName(st), stc);
-  auto content = [&](unsigned i, const char* s, uint16_t c) { text(LEFT, CROW[i], s, c); };
-  if (!model.capsSeen && model.foreign) {
-    content(0, L("C5 REACHABLE / NO NH-MESH"), AMBER);
-    content(1, model.foreignText, MUTED);
-    content(2, L("This C5 image has no mesh:"), MUTED); content(3, L("flash a v8 mesh profile on C5"), MUTED);
-  } else if (!model.capsSeen) {
-    const bool offline = peer == NH::Mesh::Peer::Offline;
-    content(0, offline ? L("C5 NOT REACHABLE") : L("WAITING FOR MESH CAPS"), offline ? RED : AMBER);
-    content(1, offline ? model.failText : L("C5 / TCP 2323 / NH-MESH v1"), MUTED);
-    content(2, L("v7 images answer UNSUPPORTED:"), MUTED); content(3, L("flash a v8 mesh profile on C5"), MUTED);
-  } else if (!live) {
-    snprintf(b, sizeof b, "C5 RUNS %s", model.profile); content(0, b, AMBER);
-    content(1, threadTab ? L("THREAD NOT IN THIS IMAGE") : L("ZIGBEE NOT IN THIS IMAGE"), IVORY);
-    content(2, L("SEPARATE IMAGE: USB REFLASH"), MUTED); content(3, L("DOWN: JOB / FW / KEY"), MUTED);
-  } else {
-    if (!threadTab) {
-      uint16_t c1 = model.zbPermit ? AMBER : IVORY;
-      const bool stalled = lastJobs.formStalled(model.zbNet, model.boot);
-      if (!strcmp(model.zbNet, "formed")) snprintf(b, sizeof b, "CH %lu / PAN %s", (unsigned long)model.zbCh, model.zbPan);
-      else if (stalled) { snprintf(b, sizeof b, "FORM TIMEOUT / STILL FORMING"); c1 = AMBER; }
-      else if (!strcmp(model.zbNet, "forming")) { snprintf(b, sizeof b, "FORMING / WAITING FOR STACK"); c1 = AMBER; }
-      else snprintf(b, sizeof b, "NO NETWORK / F FORMS CH 15");
-      content(0, b, c1);
-      if (model.zbPermit) snprintf(b, sizeof b, "DEV %lu / RPT %lu / JOIN %lus", (unsigned long)model.zbDevices, (unsigned long)model.zbReports, (unsigned long)model.zbPermit);
-      else snprintf(b, sizeof b, "DEVICES %lu / REPORTS %lu", (unsigned long)model.zbDevices, (unsigned long)model.zbReports);
-      content(1, b, c1 == AMBER && model.zbPermit ? AMBER : VIOLET);
-    } else {
-      const bool attached = !strcmp(model.thRole, "leader") || !strcmp(model.thRole, "router") || !strcmp(model.thRole, "child");
-      snprintf(b, sizeof b, "ROLE %s", model.thRole); content(0, b, attached ? SIGNAL : AMBER);
-      if (model.thDataset) snprintf(b, sizeof b, "CH %lu PAN %s %s", (unsigned long)model.thCh, model.thPan, model.thName);
-      else snprintf(b, sizeof b, "NO DATASET / F FORM / K JOIN");
-      content(1, b, IVORY);
-    }
-    if (paragraph(CROW[2], shown, 2, IVORY) < 2) content(3, L("DOWN: JOB / FW / KEY / MORE"), MUTED);
+  if (model.capsSeen && card()) {
+    const bool own = jobToken[0] && NH::Mesh::Display::protoOf(model.jobOp) == (zb ? 'z' : 't');
+    if (live && own && model.jobRunning()) { char op[16]; NH::Mesh::Display::opLabel(model.jobOp, op, sizeof op); bar(0, L("RUNNING"), op); jobRow(1, "Last energy", zb ? lastJobs.zbEnergy : lastJobs.thEnergy); }
+    else { jobRow(0, "Last scan", zb ? lastJobs.zbScan : lastJobs.thScan); jobRow(1, "Last energy", zb ? lastJobs.zbEnergy : lastJobs.thEnergy); }
+    fact(2, "Governor", model.gov[0] ? model.gov : "--"); snprintf(b, sizeof b, "%luK", (unsigned long)model.heap / 1024); fact(3, "C5 heap", b);
   }
-  if (!live) footer(L("R REFRESH / ARROWS SWITCH TAB"));
-  else footer(threadTab ? L("S SCAN / E ENERGY / D NBRS") : L("S SCAN / E ENERGY / D DEVICES"));
+  if (model.capsSeen && card()) { text(0, "C5 FIRMWARE", MUTED); paragraph(1, model.fw, 2, VIOLET); fact(3, "Boot id", model.boot); }
+  if (model.foreign && card()) { text(0, "THE C5 ANSWERED:", MUTED); paragraph(1, model.foreignText, 2, VIOLET); }
+  if (card()) {
+    fact(0, "Link", peerText(peer), peer == P::Online ? SIGNAL : AMBER); fact(1, "Local key", haveKey ? keyFp : "NONE", haveKey ? SIGNAL : MUTED);
+    fact(2, "C5 key", !model.capsSeen ? "?" : model.c5Key ? "SET" : "NONE", model.c5Key ? SIGNAL : MUTED); if (!haveKey) text(3, "USB: ZT KEY SET <hex>", MUTED);
+  }
+  if (!live) footer("R", "REFRESH", "\1\2", "TAB"); else if (zb) footer("S", "SCAN", "D", "DEVICES"); else footer("S", "SCAN", "D", "NEIGHBORS");
+  done();
 }
 
 // ---- CLI4 ------------------------------------------------------------------------
@@ -458,7 +424,7 @@ void command(const char* cmd, Reply& out) {
     const char* op = cmd + 6;
     if (!haveKey) { out.add("ERR no key: USB ZT KEY SET <64 hex>\n"); return; }
     if (!NH::Mesh::mutationAllowed(op)) { out.add("ERR not an allowed mutation (ZT HELP)\n"); return; }
-    if (!cardOpen) { out.add("ERR open the ZIGBEE/THREAD card on the Cardputer (M, ENTER), then retry\n"); return; }
+    if (!cardOpen) { out.add("ERR open the ZIGBEE/THREAD card on the Cardputer (key 9), then retry\n"); return; }
     if (view == View::Confirm || wantSigned[0]) { out.add("BUSY another operation awaits confirmation\n"); return; }
     snprintf(confirmOp, sizeof confirmOp, "%s", op);
     snprintf(confirmText, sizeof confirmText, "USB: %.30s?", op);
