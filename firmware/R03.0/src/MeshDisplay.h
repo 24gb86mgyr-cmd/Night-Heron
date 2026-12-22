@@ -4,46 +4,21 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "PanelText.h"
 namespace NH { namespace Mesh { namespace Display {
 
-// main.cpp ink(): 6x8 font, painted with a background box; from x=8 a line holds
-// (240-8)/6 = 38 characters. Text closer than one glyph height overwrites its neighbour.
-constexpr int GLYPH_H = 8, LINE_CHARS = 38;
-
-// Status view rows. Every branch uses this one table, so no branch can place text between
-// two rows again (the Thread tab once drew at y=66/78 beside rows at 73/85: unreadable).
-constexpr int ROW[6] = {37, 49, 61, 73, 85, 97};
-constexpr int FOOTER_TOP = 110;  // footer() rule
-constexpr bool rowsClear() {
-  for (int i = 1; i < 6; ++i) if (ROW[i] - ROW[i - 1] < GLYPH_H + 2) return false;
-  return ROW[5] + GLYPH_H < FOOTER_TOP;
-}
-static_assert(rowsClear(), "MESH status rows overlap each other or the footer");
-
-// 21 Dec legibility pass: status view became two pages instead of shrinking everything to fit.
-// HEADLINE_Y is the one enlarged (size-2) critical value -- the stack/peer state word, which used
-// to be a size-1 label squeezed into the tab row. CROW are the primary page's normal-size content
-// rows: the same information the old R[0..3] held, shifted one slot down to leave room for the
-// headline above them. HINT_Y points at the detail page, shown only when a branch leaves room
-// (3 of the 4 content rows used). DROW are the detail page's rows -- job history, firmware/boot id,
-// key fingerprint. Text there stays size-1 (same LINE_CHARS=38 budget jobSummary() was tuned for --
-// doubling it would re-cut the exact strings the Dec 21 fix stopped cutting); the gain is a page
-// of their own, spaced wide instead of three of six rows sharing the status view with everything
-// else.
-constexpr int HEADLINE_Y = 36;
-constexpr int CROW[4] = {56, 68, 80, 92};
-constexpr int HINT_Y = 100;
-constexpr int DROW[3] = {38, 62, 86};
+// The card draws on the shared grid in PanelText.h: a tab bar, then six 14 px rows of 29 columns.
+// The primary page spends the first row and a bit on one enlarged state word (HEADLINE_Y) and has
+// four content rows (CROW) under it. The detail page and the lists use all six rows (NH::Type::tabY).
+using NH::Type::COLS;
+constexpr size_t SUMMARY_CHARS = 2 * COLS;  // job text may wrap once
+constexpr int HEADLINE_Y = 35, HEADLINE_H = 16;
+constexpr int CROW[4] = {51, 65, 79, 93};
 constexpr bool primaryClear() {
-  for (int i = 1; i < 4; ++i) if (CROW[i] - CROW[i - 1] < GLYPH_H + 2) return false;
-  return HEADLINE_Y + 2 * GLYPH_H <= CROW[0] && CROW[3] + GLYPH_H < FOOTER_TOP && HINT_Y + GLYPH_H < FOOTER_TOP;
+  for (int i = 1; i < 4; ++i) if (CROW[i] - CROW[i - 1] < NH::Type::PITCH) return false;
+  return HEADLINE_Y > NH::Type::TAB_RULE && HEADLINE_Y + HEADLINE_H <= CROW[0] + NH::Type::CAP_TOP && CROW[3] + NH::Type::INK_BOTTOM < NH::Type::FOOT_RULE;
 }
 static_assert(primaryClear(), "MESH primary-page rows overlap the headline or the footer");
-constexpr bool detailClear() {
-  for (int i = 1; i < 3; ++i) if (DROW[i] - DROW[i - 1] < GLYPH_H + 2) return false;
-  return DROW[2] + 2 * GLYPH_H < FOOTER_TOP;
-}
-static_assert(detailClear(), "MESH detail-page rows overlap each other or the footer");
 
 // Which stack a C5 job op belongs to (op names from firmware/c5 nh_job_begin): 'z' for zb.*,
 // 't' for th.*, 0 for anything else.
@@ -63,12 +38,13 @@ inline void opLabel(const char* op, char* out, size_t cap) {
   out[n] = 0;
 }
 
-// One job result that always fits one card line: "ENERGY TIMEOUT 0 REC / deadline reached; no..."
-// The detail is cut to the room left; the whole detail stays in ZT STATUS and the C5 result.
-inline void jobSummary(const char* op, const char* code, uint32_t records, const char* detail, char* out, size_t cap) {
+// One job result in at most limit characters: "ENERGY TIMEOUT 0 REC / deadline reached; no...".
+// The outcome comes first, so a one-row notice keeps it and only loses the detail; the whole detail
+// stays in ZT STATUS and the C5 result.
+inline void jobSummary(const char* op, const char* code, uint32_t records, const char* detail, char* out, size_t cap, size_t width = COLS) {
   if (!cap) return;
   char label[16]; opLabel(op, label, sizeof label);
-  const size_t limit = cap - 1 < size_t(LINE_CHARS) ? cap - 1 : size_t(LINE_CHARS);
+  const size_t limit = cap - 1 < width ? cap - 1 : width;
   int n = snprintf(out, cap, "%s %s %lu REC", label, code && *code ? code : "?", (unsigned long)records);
   size_t used = n < 0 ? 0 : size_t(n) < limit ? size_t(n) : limit;
   out[used] = 0;
@@ -107,7 +83,7 @@ struct JobMemory {
            boot && *boot && !strcmp(zbForm.boot, boot);
   }
   void clear() { *this = JobMemory{}; }
-  // "SCAN OK 3 / ENERGY TIMEOUT 0" for one tab; false (out empty) until either has run.
+  // "SCAN OK 3 / ENERGY TIMEOUT 0" for one tab, up to two rows; false (out empty) until either has run.
   bool summary(bool thread, char* out, size_t cap) const {
     if (!cap) return false;
     const LastJob& scan = thread ? thScan : zbScan;
@@ -118,7 +94,7 @@ struct JobMemory {
     if (scan.seen) snprintf(a, sizeof a, "SCAN %s %lu", scan.code, (unsigned long)scan.records); else snprintf(a, sizeof a, "SCAN --");
     if (energy.seen) snprintf(b, sizeof b, "ENERGY %s %lu", energy.code, (unsigned long)energy.records); else snprintf(b, sizeof b, "ENERGY --");
     snprintf(out, cap, "%s / %s", a, b);
-    if (cap > size_t(LINE_CHARS)) out[LINE_CHARS] = 0;
+    if (cap > SUMMARY_CHARS) out[SUMMARY_CHARS] = 0;
     return true;
   }
 };
