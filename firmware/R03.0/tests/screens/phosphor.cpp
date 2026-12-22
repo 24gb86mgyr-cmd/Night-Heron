@@ -190,6 +190,8 @@ static void otherRules(){
  where="Terminal";quiet();open(NH::Mode::Standalone);type("MESH");tap(ENTER);CHECK(deck.open&&deck.extra==2,"MESH opens MESHCORE");
  quiet();open(NH::Mode::Standalone);type("HELP");tap(ENTER);CHECK(shows("HELP")&&scrollback.offset&&shows("ENTER MORE"),"a long answer starts at its first row");unsigned pages=0;while(scrollback.offset&&++pages<60)tap(ENTER);CHECK(!scrollback.offset,"ENTER reads to the end");
  tap(ESC);CHECK(shows("ESC AGAIN: HOME")&&nav.inMode,"the first ESC says what the second does");tap(ESC);CHECK(!nav.inMode,"the second goes home");
+ where="mesh clock";quiet();openCard(NH::MESHCORE_CARD);cardSel=1;dirty=true;run(2);cardSel=1;dirty=true;run(2);CHECK(shows("NOT SET"),"no time yet");
+ NHMesh::clockSource.setCurrentTime(1798000000u);clockFrom="NEXUS";dirty=true;run(2);CHECK(shows("UTC clock")&&shows("NEXUS"),"says where the time came from");CHECK(!NHMesh::policy.allowed(simNow),"and having the time does not arm anything");clockFrom="";NHMesh::epoch=0;
  where="web console";quiet();open(NH::Mode::Network);consolePage=true;Web::consoleAP=Web::isolatedAP=true;Web::opened=simNow;dirty=true;run(2);tap(ESC);CHECK(!Web::active()&&!consolePage&&nav.inMode,"ESC stops it and returns to the Wi-Fi page");
  where="live screen";quiet();radio(NH::RadioPage::Receive);BenchRadio::ready=BenchRadio::listening=true;BenchRadio::status="RECEIVING";BenchRadio::startAt=simNow;BenchRadio::signalSamples=3;dirty=true;run(3);const unsigned clears=panel.clears;for(int i=0;i<100;++i){BenchRadio::liveRssi=-90-(i%5);run(1,100);}CHECK(panel.clears==clears,"live values repaint in place, without blanking the panel");
 }

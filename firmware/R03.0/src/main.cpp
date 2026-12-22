@@ -38,6 +38,7 @@ static bool ecoMode=false;
 #include "NHNetwork.h"
 #include "FourCastClient.h"
 #include "FourCastSettings.h"
+#include "LanTime.h"
 #include "HealthPush.h"
 #include "NetworkSurvey.h"
 #include "BenchBle.h"
@@ -102,6 +103,7 @@ static uint32_t healthRadioFaults=0;
 static uint8_t activeBrightness(){return NH::powerBrightness(settings.active(),ecoMode);}
 static NH::UserAliases userAliases;
 static bool terminalValid=false;
+static NHTime::Client lanTime;static const char* clockFrom=""; // who set the mesh clock: NEXUS, or USB (MESH TIME), which always wins
 static uint32_t escAt=0;static bool escPending=false;constexpr uint32_t ESC_AGAIN_MS=3000; // ESC clears the line; a second one, while the prompt says so, goes home
 static bool enterWas=false;
 static bool escWas=false;
@@ -238,7 +240,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  }
  auto is=[&](const char* s){return strcmp(cmd,s)==0;};
  if(is("MESH STATUS")){out.add("MESHCORE=%s\nPROFILE=%s\nTX=%s\nRX=%lu TX_COUNT=%lu FAIL=%lu BLOCKED=%lu\nCONTACTS=%u INBOX=%u\nUTC=%lu\n",NHMesh::active()?"ACTIVE":"IDLE",NHMesh::lab?"LAB 915 / BW500":"BOSTON 910.525 / BW62.5",NHMesh::policy.allowed(millis())?"ARMED":"LOCKED",(unsigned long)NHMesh::rxCount,(unsigned long)NHMesh::txCount,(unsigned long)NHMesh::failCount,(unsigned long)NHMesh::blocked,NHMesh::contacts(),NHMesh::count,(unsigned long)NHMesh::clockSource.getCurrentTime());return;}
- if(!strncmp(cmd,"MESH TIME ",10)){char* end=nullptr;unsigned long t=strtoul(cmd+10,&end,10);if(fieldBusy()||!end||*end||t<1704067200ul||t>2147483647ul){out.add("ERR idle required; MESH TIME <UTC epoch seconds>\n");return;}NHMesh::clockSource.setCurrentTime(uint32_t(t));out.add("Mesh clock set / volatile until reboot\n");return;}
+ if(!strncmp(cmd,"MESH TIME ",10)){char* end=nullptr;unsigned long t=strtoul(cmd+10,&end,10);if(fieldBusy()||!end||*end||t<1704067200ul||t>2147483647ul){out.add("ERR idle required; MESH TIME <UTC epoch seconds>\n");return;}NHMesh::clockSource.setCurrentTime(uint32_t(t));clockFrom="USB";out.add("Mesh clock set / volatile until reboot\n");return;}
  if(is("LORA STOP")&&NHMesh::active()){out.add("ERR MeshCore owns radio; exit module or FIELD CANCEL\n");return;}
  // Do not show arbitrary input (e.g. accidentally pasted credentials) on the LCD.
  const char* label="COMMAND";
@@ -589,7 +591,7 @@ static void meshCoreScreen(){
   if(card()){
    const unsigned n=paragraph(0,notice,2,AMBER);
    if(rxCount){snprintf(b,sizeof b,"%.0f dBm",rssi);snprintf(c,sizeof c,"SNR %.1f",snr);paint(n,b,IVORY,c,IVORY);}else text(n,"NOTHING RECEIVED YET",MUTED);
-   fact(n+1,"UTC clock",clockOK()?"READY":"NOT SET",clockOK()?SIGNAL:AMBER);
+   fact(n+1,"UTC clock",!clockOK()?"NOT SET":*clockFrom?clockFrom:"READY",clockOK()?SIGNAL:AMBER);
   }
   if(active()||pendingField==FieldOp::Mesh)footer("ENTER","STOP","H","KEYS");else footer("ENTER","LISTEN","L","PROFILE");
  }else if(page==1){
@@ -1209,6 +1211,12 @@ static const char* healthReset(){
  default:return "OTHER";
  }
 }
+// MeshCore needs UTC before it can arm; this only sets the clock. Runs on Wi-Fi that is already up, never
+// during a field session, and leaves a time given over USB alone.
+static void timeTick(uint32_t now){
+ const bool permit=Net::station&&Net::wasConnected&&WiFi.status()==WL_CONNECTED&&!fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!Net::input&&!Net::pending&&PowerStats::monitor.allow()&&strcmp(clockFrom,"USB");
+ uint32_t utc=0;if(lanTime.tick(now,permit,FourCastUi::cfg.host,[]{return esp_random();},utc)){NHMesh::clockSource.setCurrentTime(utc);clockFrom="NEXUS";dirty=true;}
+}
 static void healthTick(uint32_t now){
  // No radio start, DNS, SNTP or extra task. ECO uses the same already-up
  // Wi-Fi gate as NORMAL; CHARGE ONLY bypasses the scheduler completely.
@@ -1319,7 +1327,7 @@ void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
  Console::localC5Tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
  Console::serialTick();uint32_t now=millis();
- if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now);Console::healthTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
+ if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now);Console::healthTick(now);Console::timeTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
  static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
  if(Console::nav.bootDone&&Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status&&!Console::fieldBusy()&&!Survey::running)PowerStats::readings(now);
  if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase&&!Console::healthPush.phase)PowerStats::transmit(Console::settings.logMode,now);
