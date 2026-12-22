@@ -15,6 +15,7 @@ int main(){
  d.back();d.move(1,legacy);assert(d.index(legacy)==9);             // steps on to MESHCORE
  d.select(7,legacy);assert(!d.extra&&legacy==7);                   // selecting a base card clears extra
  d.select(9,legacy);assert(d.extra==2);                            // MESHCORE is extra==2
+ d.select(NH::ZIGBEE_CARD,legacy);assert(d.extra==1);d.select(NH::MESHCORE_CARD,legacy);assert(d.extra==2); // the names the shortcuts use
  d.reset();assert(d.index(legacy)==7);                             // reset keeps the last legacy slot
  puts("PASS 10-card wrap, local extensions, legacy index isolation");
 }

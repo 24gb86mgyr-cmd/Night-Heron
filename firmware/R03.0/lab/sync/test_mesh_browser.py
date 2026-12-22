@@ -76,7 +76,7 @@ MOCK = r'''(() => {
   if (cmd === 'ZT KEY STATUS') return M.keyPresent ? 'ZT_KEY=PRESENT FINGERPRINT=3A9C55E1\n' : 'ZT_KEY=ABSENT\n';
   if (cmd.startsWith('ZT DO ')) {  // firmware: shown on the open card; ENTER there signs and sends
    if (!M.keyPresent) return 'ERR no key: USB ZT KEY SET <64 hex>\n';
-   if (!M.cardOpen) return 'ERR open the ZIGBEE/THREAD card on the Cardputer (M, ENTER), then retry\n';
+   if (!M.cardOpen) return 'ERR open the ZIGBEE/THREAD card on the Cardputer (key 9), then retry\n';
    M.pendingOp = cmd.slice(6); M.pendingPolls = 0;
    return 'ZT DO PENDING: press ENTER on the Cardputer within 30 s (ESC cancels)\n';
   }

@@ -1,5 +1,5 @@
 #pragma once
-// ZIGBEE/THREAD card: row layout and text helpers, free of Arduino so tests/mesh_display.cpp
+// ZIGBEE/THREAD card: text helpers, free of Arduino so tests/mesh_display.cpp
 // can pin them. MeshDeck.h draws with these.
 #include <stdint.h>
 #include <stdio.h>
@@ -7,18 +7,8 @@
 #include "PanelText.h"
 namespace NH { namespace Mesh { namespace Display {
 
-// The card draws on the shared grid in PanelText.h: a tab bar, then six 14 px rows of 29 columns.
-// The primary page spends the first row and a bit on one enlarged state word (HEADLINE_Y) and has
-// four content rows (CROW) under it. The detail page and the lists use all six rows (NH::Type::tabY).
+// Rows, columns and type sizes are the shared ones in PanelText.h.
 using NH::Type::COLS;
-constexpr size_t SUMMARY_CHARS = 2 * COLS;  // job text may wrap once
-constexpr int HEADLINE_Y = 35, HEADLINE_H = 16;
-constexpr int CROW[4] = {51, 65, 79, 93};
-constexpr bool primaryClear() {
-  for (int i = 1; i < 4; ++i) if (CROW[i] - CROW[i - 1] < NH::Type::PITCH) return false;
-  return HEADLINE_Y > NH::Type::TAB_RULE && HEADLINE_Y + HEADLINE_H <= CROW[0] + NH::Type::CAP_TOP && CROW[3] + NH::Type::INK_BOTTOM < NH::Type::FOOT_RULE;
-}
-static_assert(primaryClear(), "MESH primary-page rows overlap the headline or the footer");
 
 // Which stack a C5 job op belongs to (op names from firmware/c5 nh_job_begin): 'z' for zb.*,
 // 't' for th.*, 0 for anything else.
@@ -83,19 +73,9 @@ struct JobMemory {
            boot && *boot && !strcmp(zbForm.boot, boot);
   }
   void clear() { *this = JobMemory{}; }
-  // "SCAN OK 3 / ENERGY TIMEOUT 0" for one tab, up to two rows; false (out empty) until either has run.
-  bool summary(bool thread, char* out, size_t cap) const {
-    if (!cap) return false;
-    const LastJob& scan = thread ? thScan : zbScan;
-    const LastJob& energy = thread ? thEnergy : zbEnergy;
-    out[0] = 0;
-    if (!scan.seen && !energy.seen) return false;
-    char a[32], b[32];  // "ENERGY " + 13-char code + 10-digit count fits
-    if (scan.seen) snprintf(a, sizeof a, "SCAN %s %lu", scan.code, (unsigned long)scan.records); else snprintf(a, sizeof a, "SCAN --");
-    if (energy.seen) snprintf(b, sizeof b, "ENERGY %s %lu", energy.code, (unsigned long)energy.records); else snprintf(b, sizeof b, "ENERGY --");
-    snprintf(out, cap, "%s / %s", a, b);
-    if (cap > SUMMARY_CHARS) out[SUMMARY_CHARS] = 0;
-    return true;
+  // "OK 3" or "NOT RUN": the last outcome of one job, for its own labelled row.
+  static void brief(const LastJob& j, char* out, size_t cap) {
+    if (j.seen) snprintf(out, cap, "%s %lu", j.code, (unsigned long)j.records); else snprintf(out, cap, "NOT RUN");
   }
 };
 

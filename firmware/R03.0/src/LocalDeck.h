@@ -12,6 +12,8 @@ namespace NH {
 // HOST/ZIP/UNITS/REFRESH/STATUS commands moved to the Terminal (main.cpp's "4CAST ..." dispatch,
 // FourCastUi::command/tick), which never needed a card slot. DECK_CARDS drops to 10.
 constexpr uint8_t BASE_CARDS=8, DECK_CARDS=10;
+// Name the extra cards: two shortcuts kept pointing at old slot numbers when cards were removed.
+constexpr uint8_t ZIGBEE_CARD=BASE_CARDS, MESHCORE_CARD=BASE_CARDS+1;
 struct LocalDeck {
  uint8_t extra=0; bool open=false;
  uint8_t index(uint8_t legacy)const{return extra?uint8_t(BASE_CARDS+extra-1):legacy;}

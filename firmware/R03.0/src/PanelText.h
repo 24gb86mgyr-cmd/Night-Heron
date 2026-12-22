@@ -1,61 +1,78 @@
 #pragma once
 #include <stddef.h>
 #include <string.h>
-// PHOSPHOR type scale: one body face on one grid, so no screen can fall back to 6x8 text or crowd its
-// rows. Free of Arduino and M5GFX so tests/panel_text.cpp can pin it; main.cpp draws with it.
+#include "PanelFont.h"
+// PHOSPHOR display standard. Every screen is drawn on this grid; tests/panel_text.cpp pins it and
+// tests/screens renders every screen and fails on cut, overlapping or undersized text.
 //
-// The 1.14" 240x135 panel is about 0.105 mm per pixel. The old 5x7 face gave 0.74 mm capitals with
-// 1 px strokes. AsciiFont8x16 (already in the pinned M5GFX) gives 10 px / 1.05 mm capitals with 2 px
-// strokes. The cost is 29 columns instead of 38, so text is written for 29 columns, not shrunk.
+// The 1.14" panel is 14.864 x 24.912 mm, 0.110 mm per pixel vertically. Comfortable text needs about
+// 16-20 minutes of arc. The body face has 15 px capitals: 1.65 mm, 16' at 35 cm and 19' at 30 cm.
+// (The original 5x7 font was 7.6' at 35 cm; an 8x16 or 8x12 cell gives about 11'.)
+// That buys 23 columns and four rows, so a screen shows less at once and has more pages. Do not add
+// a smaller size to fit more in: shorten the text or add a page.
 namespace NH { namespace Type {
 constexpr int W=240,H=135;
-constexpr int CELL_W=8,CELL_H=16;      // AsciiFont8x16 cell; every glyph's ink is inside rows 0-14
-constexpr int CAP_TOP=2,CAP_H=10;      // capitals occupy rows 2-11
-constexpr int INK_BOTTOM=14;           // lowest descender row (g j p q y)
 constexpr int LEFT=4;
-constexpr size_t COLS=29;
-constexpr int PITCH=14;
-constexpr int BODY_TOP=17;constexpr unsigned BODY_ROWS=7;  // under the header
-constexpr int TAB_Y=17,TAB_RULE=32;
-constexpr int TAB_TOP=33;constexpr unsigned TAB_ROWS=6;    // under the header and a tab bar
-constexpr int FOOT_RULE=118,FOOT_TOP=119;
-// Terminal: a denser 13 px pitch keeps 9 rows. The capitals still have 3 px between them.
-constexpr int TERM_PITCH=13;constexpr unsigned TERM_ROWS=9;constexpr int TERM_RULE=119,TERM_PROMPT=120;
+constexpr size_t COLS=23,HERO_COLS=15;
+constexpr int BODY_W=236;                                  // the last 4 px hold the page marks
+constexpr int HEAD_H=21,HEAD_Y=2;                          // bar height, text cell top
+constexpr int ROW_TOP=22,ROW_H=23,ROW_TEXT=2;constexpr unsigned ROWS=4;
+constexpr int HERO_TOP=22,HERO_H=27,HERO_TEXT=1;           // one large value, then three rows
+constexpr int UNDER_TOP=49,UNDER_H=22,UNDER_TEXT=1;constexpr unsigned UNDER_ROWS=3;
+constexpr int FOOT_TOP=115,FOOT_Y=116;
+constexpr int TERM_H=22;constexpr unsigned TERM_ROWS=5;constexpr int TERM_RULE=111,TERM_PROMPT=113;
+constexpr char LEFT_KEY='\1',RIGHT_KEY='\2',UP_KEY='\3',DOWN_KEY='\4',DEGREE='\x7f';
 
-constexpr int bodyY(unsigned i){return BODY_TOP+int(i)*PITCH;}
-constexpr int tabY(unsigned i){return TAB_TOP+int(i)*PITCH;}
-constexpr size_t columns(int x){return x<0||x>=W?0:size_t((W-x)/CELL_W);}
-static_assert(LEFT+int(COLS)*CELL_W<=W,"29 columns must fit the panel");
-static_assert(PITCH>=CAP_H+4&&TERM_PITCH>=CAP_H+3,"rows need air between capitals");
-static_assert(bodyY(BODY_ROWS-1)+INK_BOTTOM<FOOT_RULE,"last body row touches the footer rule");
-static_assert(tabY(TAB_ROWS-1)+INK_BOTTOM<FOOT_RULE,"last tab-page row touches the footer rule");
-static_assert(TAB_RULE<TAB_TOP+CAP_TOP,"tab rule touches the first row");
-static_assert(FOOT_TOP+CELL_H<=H,"footer runs off the panel");
-static_assert(int(TERM_ROWS-1)*TERM_PITCH+INK_BOTTOM<TERM_RULE&&TERM_PROMPT+INK_BOTTOM<H,"terminal rows collide");
+constexpr int capTop(const Face& f){return f.base-f.cap;}
+static_assert(Body.cap>=15,"body capitals below 15 px are not readable at 35 cm on this panel");
+static_assert(Hero.cap*2>=Body.cap*2+12,"the large face must be clearly larger than the body face");
+static_assert(LEFT+int(COLS)*Body.w<=BODY_W&&LEFT+int(HERO_COLS)*Hero.w<=BODY_W,"columns must fit beside the page marks");
+static_assert(ROW_TEXT+Body.h<=ROW_H&&UNDER_TEXT+Body.h<=UNDER_H&&Body.h<=TERM_H,"a row must hold its descenders");
+static_assert(ROW_H-Body.cap>=8&&UNDER_H-Body.cap>=7,"rows need air between capitals");
+static_assert(HEAD_Y+Body.base<=HEAD_H&&ROW_TOP>=HEAD_H,"header text must sit inside its bar");
+static_assert(ROW_TOP+int(ROWS)*ROW_H<=FOOT_TOP&&UNDER_TOP+int(UNDER_ROWS)*UNDER_H<=FOOT_TOP,"rows run into the footer");
+static_assert(HERO_TOP+HERO_TEXT+Hero.base<=UNDER_TOP&&HERO_TOP+HERO_H<=UNDER_TOP,"the large value runs into the rows");
+static_assert(FOOT_Y+Body.base+3<=H,"the footer needs room for tails such as Q and a comma");
+static_assert(int(TERM_ROWS)*TERM_H<=TERM_RULE&&TERM_PROMPT+Body.base+5<=H,"terminal rows collide");
 
 // A literal that is too wide fails the build instead of being cut on the device.
-template<size_t N> constexpr const char* L(const char (&s)[N]){static_assert(N-1<=COLS,"text is wider than 29 columns");return s;}
+template<size_t N> constexpr const char* L(const char (&s)[N]){static_assert(N-1<=COLS,"text is wider than 23 columns");return s;}
+template<size_t N> constexpr const char* HL(const char (&s)[N]){static_assert(N-1<=HERO_COLS,"large text is wider than 15 columns");return s;}
+
+// Glyph index of a character; anything unknown shows as '?'.
+constexpr unsigned glyph(char c){unsigned u=(unsigned char)c;return u>=32&&u<=127?u-32:u>=1&&u<=4?95+u:unsigned('?'-32);}
 
 // Copy one row. Text that does not fit ends in '~', so a cut is visible, never silent.
 inline size_t fit(const char* s,char* out,size_t cols){
  size_t n=0;if(!s)s="";while(s[n]&&n<cols){out[n]=s[n];++n;}if(s[n]&&n)out[n-1]='~';out[n]=0;return n;
 }
-// Split text over at most max rows of cols characters, breaking at spaces. If word breaks would need
-// more rows than there are, break mid-word instead, so nothing is lost while it can still fit.
-// rows is a char[max][COLS+1]. Returns the rows used; the last one ends in '~' if text remains.
+// Length of the first row of s when broken for cols columns: at a space, else after - / , ; or :, else
+// mid-word. The caller skips spaces at the start of the next row.
+inline size_t breakAt(const char* s,size_t left,size_t cols){
+ if(left<=cols)return left;
+ if(s[cols]==' ')return cols;
+ for(size_t k=cols;k>cols/3;--k)if(s[k-1]==' ')return k;
+ for(size_t k=cols;k>cols/3;--k)if(strchr("-/,;:",s[k-1]))return k;
+ return cols;
+}
+// Split text over at most max rows. If tidy breaks would need more rows than there are, break
+// mid-word instead, so nothing is lost while it can still fit. Returns the rows used; the last one
+// ends in '~' if text remains.
 inline unsigned wrap(const char* s,char (*rows)[COLS+1],unsigned max,size_t cols=COLS){
- if(!s||!*s||!max||!cols)return 0;if(cols>COLS)cols=COLS;
- for(int words=1;words>=0;--words){
+ if(!s||!*s||!max||!cols)return 0;
+ if(cols>COLS)cols=COLS;
+ for(int tidy=1;tidy>=0;--tidy){
   const char* p=s;unsigned used=0;
   while(*p&&used<max){
-   size_t left=strlen(p),n=left<cols?left:cols;
-   if(words&&left>cols&&p[n]!=' '){size_t k=n;while(k&&p[k-1]!=' ')--k;if(k)n=k;}
+   size_t left=strlen(p),n=tidy?breakAt(p,left,cols):left<cols?left:cols;
    memcpy(rows[used],p,n);size_t e=n;while(e&&rows[used][e-1]==' ')--e;rows[used][e]=0;++used;
-   p+=n;while(words&&*p==' ')++p;
+   p+=n;while(tidy&&*p==' ')++p;
   }
   if(!*p)return used;
-  if(!words){size_t e=strlen(rows[max-1]);if(e<cols)rows[max-1][e++]='~';else rows[max-1][e-1]='~';rows[max-1][e]=0;return max;}
+  if(!tidy){size_t e=strlen(rows[max-1]);if(e<cols)rows[max-1][e++]='~';else rows[max-1][e-1]='~';rows[max-1][e]=0;return max;}
  }
  return 0;
 }
+// First item of the page that holds sel, so rows stay put while the selection moves within a page.
+constexpr unsigned pageOf(unsigned sel,unsigned rows=ROWS){return sel/rows*rows;}
 }}

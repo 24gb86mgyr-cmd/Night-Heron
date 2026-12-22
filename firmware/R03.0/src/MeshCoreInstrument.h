@@ -13,10 +13,6 @@ namespace NHMesh {
 static NH::MeshSessionPolicy policy;
 static const char* notice="ENTER TO START RX";
 static bool lab=false,identityReady=false,compose=false,dm=false,ackPending=false;
-// 21 Dec usability patch: a help/side screen (H toggles it, any page) explaining RX, profiles,
-// contacts, inbox and chat to an operator who hasn't used MeshCore before. Read-only -- it changes
-// no radio or TX state, so the existing guards (policy.arm/canSend/lab-profile TX lock) are untouched.
-static bool help=false;
 static unsigned page=0,selected=0,inboxIndex=0,draftLen=0,first=0,count=0;
 static uint32_t rxCount=0,txCount=0,failCount=0,blocked=0,ackHash=0,epoch=0,epochAt=0;
 static float rssi=0,snr=0;
@@ -126,6 +122,7 @@ alignas(Chat) static unsigned char storage[sizeof(Chat)];
 static Chat* chat=nullptr;
 static unsigned contacts(){return chat?unsigned(chat->getNumContacts()):0;}
 static bool selectedContact(ContactInfo& c){return chat&&selected<contacts()&&chat->getContactByIdx(MAX_ANON_CONTACTS+selected,c)&&!c.isEmptySlot();}
+static bool contactAt(unsigned i,ContactInfo& c){return chat&&i<contacts()&&chat->getContactByIdx(MAX_ANON_CONTACTS+i,c)&&!c.isEmptySlot();}
 static bool active(){return chat!=nullptr;}
 static void stop(){policy.stop();if(chat){chat->~Chat();chat=nullptr;}pool.reset();cap.reset();ackPending=compose=false;BenchRadio::stop();BenchRadio::ready=false;notice=BenchRadio::fault?"RADIO STOP FAULT / REBOOT":"SESSION STOPPED";dirty=true;}
 static void start(){
