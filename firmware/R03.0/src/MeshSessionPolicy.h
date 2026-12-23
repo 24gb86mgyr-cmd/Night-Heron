@@ -1,6 +1,9 @@
 #pragma once
 #include <stdint.h>
 namespace NH {
+// MeshCore packets carry the private LoRa sync word. The receiver drops everything else before the
+// firmware sees it, so with Meshtastic's 0x2B here no MeshCore node could ever be heard.
+constexpr uint8_t MESHCORE_SYNC=0x12;
 struct MeshSessionPolicy {
  bool lab=false,running=false,armed=false;
  uint32_t started=0,armedAt=0,airMs=0;

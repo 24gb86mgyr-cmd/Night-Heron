@@ -27,6 +27,7 @@ int main(){
 
  // One press arms and says so. It lapses after 30 s.
  press();assert(shows("TX ARMED")&&shows("PRESS TO SEND")&&air.sent.empty());run(30100);assert(!shows("ARMED")&&air.sent.empty());
+ press();assert(node.guard.armed);run(30100);assert(!node.guard.armed);simNow+=0u-30000u;assert(!node.guard.available(simNow));press(10);assert(!node.guard.armed);   // over for good, also after the clock wraps
  // Two presses send one packet. Holding the button sends no more.
  press();simDown=true;run(400);assert(air.sent.size()==1&&shows("SENDING"));assert(air.sent[0]=="BEACON 1 / HEARD 4 / LAST -42 dBm"&&air.sent[0].size()<=56);sentOK();run(9000);assert(air.sent.size()==1&&node.sent==1&&air.receiving);simDown=false;run(200);
  // 10 s between packets, then it can be armed again.
