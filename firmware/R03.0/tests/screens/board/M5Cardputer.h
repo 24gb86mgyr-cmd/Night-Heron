@@ -37,6 +37,9 @@ struct Panel{
 struct Point2D_t{int x,y;};
 struct Keyboard_Class{
  struct KeysState{bool tab=false,fn=false,shift=false,ctrl=false,opt=false,alt=false,del=false,enter=false,space=false;std::vector<char> word;};
+ struct KeyValue_t{char value_first,value_second;};
+ KeyValue_t getKeyValue(const Point2D_t& p)const{static const char* a[]={"`1234567890-=\x2a","\x2bqwertyuiop[]\\","\xff\x81""asdfghjkl;'\x28","\x80\x01\x82zxcvbnm,./ "};static const char* b[]={"~!@#$%^&*()_+\x2a","\x2bQWERTYUIOP{}|","\xff\x81""ASDFGHJKL:\"\x28","\x80\x01\x82ZXCVBNM<>? "};return {a[p.y][p.x],b[p.y][p.x]};}
+ bool capslocked()const{return false;}
  KeysState state;std::vector<Point2D_t> down;KeysState& keysState(){return state;}std::vector<Point2D_t>& keyList(){return down;}
 };
 struct SimPower{int getBatteryLevel(){return 76;}int getBatteryVoltage(){return 3921;}};

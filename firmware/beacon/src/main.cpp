@@ -40,6 +40,7 @@ void setup(){
 }
 void loop(){
  const uint32_t now=millis();
+ node.guard.expire(now); // an arm nobody used is over, also after the clock wraps
  if(button.pressed(digitalRead(BUTTON)==LOW,now)&&node.press(now)==NH::Beacon::Node::Do::Send){
   char text[NH::Beacon::TEXT+1];const size_t n=node.reply(text,sizeof text);irq=false;sendingSince=now;draw(now);
   if(ok("SEND",radio.startTransmit(reinterpret_cast<uint8_t*>(text),n)))Serial.printf("TX n=%lu text=\"%s\"\n",(unsigned long)node.sent+1,text);

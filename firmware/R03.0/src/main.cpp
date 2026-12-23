@@ -11,6 +11,7 @@
 #include <ctype.h>
 #include <strings.h>
 #include <math.h>
+#include <algorithm>
 #include <type_traits>
 #include "PowerMode.h"
 #include "LineInput.h"
@@ -1047,6 +1048,13 @@ void keyboardTick(){
   if(offGrid&&offGrid!=offGridWas&&Net::input!=2){char line[80];snprintf(line,sizeof line,"K DROP%s off 4x14 table",b);scrollback.append(line);dirty=true;}
   offGridWas=offGrid;}
  uint64_t added=current&~previous;previous=current;if(!added)return;
+ // The library reports every key that is down. When the next key goes down before the last one is up,
+ // only the new one counts: otherwise quick typing repeats letters, and a held DEL erases again.
+ {auto& state=k.keysState();const bool second=state.shift||state.ctrl||k.capslocked();
+  for(const auto& pos:k.keyList()){if(pos.x<0||pos.x>=14||pos.y<0||pos.y>=4)continue;const auto value=k.getKeyValue(pos);
+   if(added>>(pos.y*14+pos.x)&1)continue;
+   if(pos.x==13&&pos.y==0){state.del=false;continue;}
+   const auto held=std::find(state.word.begin(),state.word.end(),second?value.value_second:value.value_first);if(held!=state.word.end())state.word.erase(held);}}
  KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;trace.secretBefore=Net::input==2;}
  const uint32_t now=millis();dirty=true;
  // The key that wakes the display does nothing else, and TX armed before the sleep does not stay armed.
@@ -1344,7 +1352,7 @@ void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
  Console::localC5Tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
  Console::serialTick();uint32_t now=millis();
- if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now);Console::healthTick(now);Console::timeTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
+ if(Console::nfcGuard.expire(now)||BenchRadio::txGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now);Console::healthTick(now);Console::timeTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
  static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
  if(Console::nav.bootDone&&Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status&&!Console::fieldBusy()&&!Survey::running)PowerStats::readings(now);
  if(Console::nav.bootDone)PowerStats::tick(now,Console::nav.inMode&&Console::nav.mode()==NH::Mode::System&&Console::nav.state(now)==NH::Screen::Status,Console::fieldBusy()||Survey::running||Web::active()||Net::joining||C5::phase);if(Survey::running&&!PowerStats::monitor.allow())Survey::stop();else Survey::tick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!C5::phase&&!Console::healthPush.phase)PowerStats::transmit(Console::settings.logMode,now);

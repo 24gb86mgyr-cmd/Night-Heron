@@ -184,6 +184,20 @@ static void draftRules(){
  {static Reply r;r.len=0;r.text[0]=0;BenchRadio::txGuard.arm(simNow);dispatch("LORA TEXT cli",r,false);CHECK(BenchRadio::txLen==3,"the USB command still works once armed: %s",r.text);}
  quiet();radio(NH::RadioPage::Test);dirty=true;run(2);tap({"Fn+T","t",false,false,true});CHECK(commandOverlay&&!rawDraft.editing,"Fn+T still opens the Terminal");type("c5 ping 10.0.0.92;,/");CHECK(!strcmp(keyboard.draft,"c5 ping 10.0.0.92;,/"),"Terminal punctuation, got [%s]",keyboard.draft);
 }
+// What the library reports for the keys that are down, at their real places on the board.
+static void hold(std::initializer_list<Point2D_t> keys){auto& b=M5Cardputer.Keyboard;b.state={};b.down=keys;for(const auto& p:keys){const char c=b.getKeyValue(p).value_first;if(p.x==13&&p.y==0)b.state.del=true;else b.state.word.push_back(c);}run(1,20);}
+static void overlapRules(){
+ where="overlapping keys";quiet();open(NH::Mode::Standalone);dirty=true;run(2);const Point2D_t a{2,2},b{7,3},c{5,3},del{13,0};
+ hold({a});hold({a,b});hold({b});hold({b,c});hold({c});release();CHECK(!strcmp(keyboard.draft,"abc"),"rolling a-b-c types abc, got [%s]",keyboard.draft);
+ hold({b});hold({a,b});release();CHECK(!strcmp(keyboard.draft,"abcba"),"whatever order the keys are listed in, got [%s]",keyboard.draft);
+ hold({del});hold({del,a});release();CHECK(!strcmp(keyboard.draft,"abcba"),"a held DEL erases once: one off, one on, got [%s]",keyboard.draft);
+ quiet();radio(NH::RadioPage::Test);dirty=true;run(2);type("t");hold({a});hold({a,b});release();CHECK(!strcmp(rawDraft.data,"ab"),"the TEXT page too, got [%s]",rawDraft.data);
+}
+static void expiryRules(){
+ where="unused arm";quiet();canSend();radio(NH::RadioPage::Test);draft(12);nav.idleMs=0;dirty=true;run(2);tap(ENTER);CHECK(BenchRadio::txGuard.armed,"armed");
+ run(1,30100);run(1);CHECK(!BenchRadio::txGuard.armed,"over after 30 s, not just unavailable");
+ simNow+=0u-30000u;CHECK(!BenchRadio::txGuard.available(simNow),"and not back when the clock has gone all the way round");
+}
 static void otherRules(){
  {
   where="public draft"; quiet(); openCard(NH::MESHCORE_CARD); NHMesh::page=2; meshPublicDraft[0]=0;
@@ -223,7 +237,7 @@ static void otherRules(){
 int main(int argc,char** argv){
  if(argc>1)pictures=argv[1];
  setup();run(1,60000);const auto all=states();
- everyScreen(all);printf("  %u pictures checked\n",drawn);wakeRules();draftRules();otherRules();everyKey(all);monkey();
+ everyScreen(all);printf("  %u pictures checked\n",drawn);wakeRules();draftRules();overlapRules();expiryRules();otherRules();everyKey(all);monkey();
  if(failures){printf("FAIL screens: %u of %u checks\n",failures,checks);return 1;}
  printf("PASS screens: readable type on every screen, no silent keys, draft / idle / wake rules, %u checks\n",checks);
 }

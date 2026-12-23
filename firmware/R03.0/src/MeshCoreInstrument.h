@@ -10,6 +10,7 @@
 #include <new>
 #include "MeshSessionPolicy.h"
 namespace NHMesh {
+static_assert(NH::MESHCORE_SYNC==RADIOLIB_SX126X_SYNC_WORD_PRIVATE,"MeshCore uses the private sync word");
 static NH::MeshSessionPolicy policy;
 static const char* notice="ENTER TO START RX";
 static bool lab=false,identityReady=false,compose=false,dm=false,ackPending=false;
@@ -129,7 +130,7 @@ static void start(){
  if(active()||!identityReady||BenchRadio::fault)return;
  if(!BenchRadio::ready)BenchRadio::init();if(!BenchRadio::ready){notice="CAP INIT FAILED";return;}
  if(!BenchRadio::rfOn()){stop();notice="CAP SWITCH ERROR";return;}
- BenchRadio::code=BenchRadio::radio.begin(lab?915.f:910.525f,lab?500.f:62.5f,7,5,0x2B,2,32,3.f,true);
+ BenchRadio::code=BenchRadio::radio.begin(lab?915.f:910.525f,lab?500.f:62.5f,7,5,NH::MESHCORE_SYNC,2,32,3.f,true);
  if(BenchRadio::code!=RADIOLIB_ERR_NONE||BenchRadio::radio.setDio2AsRfSwitch(true)!=RADIOLIB_ERR_NONE){BenchRadio::fault=true;stop();notice="MESH INIT ERROR";return;}
  pool.reset();tables=SimpleMeshTables();rxCount=txCount=failCount=blocked=0;selected=0;ackPending=false;
  policy.begin(lab,millis());chat=new(storage) Chat();chat->begin();if(!cap.isInRecvMode()){stop();notice="MESH RX ERROR";return;}notice=lab?"LAB RX / TX LOCKED":"BOSTON RX ONLY";dirty=true;
