@@ -384,7 +384,7 @@ void draw() {
     }
     if (!model.rowCount) text(0, inflight ? L("WAITING FOR THE C5") : L("NOTHING RETURNED"), MUTED);
     else pages((model.rowCount + ROWS - 1) / ROWS, at / ROWS);
-    if (device_) footer("T", "TOGGLE", "H", "KEYS"); else if (model.rowCount && !strcmp(model.rows[at].kind, "zb.dev")) footer("ENTER", "OPEN", "H", "KEYS"); else footer("\1\2", "PAGE", "H", "KEYS");
+    if (device_) footer("T", "TOGGLE", "ESC", "BACK"); else if (model.rowCount && !strcmp(model.rows[at].kind, "zb.dev")) footer("ENTER", "OPEN", "ESC", "BACK"); else footer("\1\2", "PAGE", "ESC", "BACK");
     done(); return;
   }
   const auto st = model.state(now, zb ? "zb" : "th");
@@ -441,7 +441,7 @@ void draw() {
     fact(2, "C5 key", !model.capsSeen ? "?" : model.c5Key ? "SET" : "NONE", model.c5Key ? SIGNAL : MUTED); if (!haveKey) text(3, "USB: ZT KEY SET <hex>", MUTED);
   }
   if (!live || !current) footer("R", "REFRESH", "\1\2", "TAB");
-  else footer("ENTER", "ACTIONS", "H", "HELP");
+  else footer("ENTER", "ACTIONS", "\1\2", "TAB");
   done();
 }
 

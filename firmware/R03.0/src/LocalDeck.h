@@ -2,17 +2,9 @@
 #include <stdint.h>
 #include <string.h>
 namespace NH {
-// Stage 4: Dictionary folded into Standalone (Fn+D overlay), so BASE_CARDS drops to 9; the four
-// extras shift down by one absolute slot again, same as Stage 3's CENTINEL removal.
-// Stage 6: NEXUS was a static "planned" placeholder with no backend behind it (issue #46 P0) --
-// removed rather than left as empty UI. MESHCORE and 4CAST each shift down one extra slot; the
-// absolute carousel position of extras before NEXUS (ZIGBEE/THREAD) is unchanged.
-// Stage 5: Console folded into Network's CONSOLE page, so BASE_CARDS drops to 8 and every extra
-// shifts down one absolute slot again.
-// Stage 7 (21 Dec usability patch): 4CAST's carousel card is gone -- the gateway client and its
-// HOST/ZIP/UNITS/REFRESH/STATUS commands moved to the Terminal (main.cpp's "4CAST ..." dispatch,
-// FourCastUi::command/tick), which never needed a card slot. DECK_CARDS drops to 10.
-// 23 Dec: DICTIONARY is a card again, last in the deck so that no other card moves.
+// The carousel: the eight cards of the shared Lab contract, then three of PHOSPHOR's own. New cards go last, so
+// that no other card moves. 4CAST, CONSOLE and the live C5 screen have no card: they are in the Terminal,
+// NETWORK and WEXP.
 constexpr uint8_t BASE_CARDS=8, DECK_CARDS=11;
 // Name the extra cards: two shortcuts kept pointing at old slot numbers when cards were removed.
 constexpr uint8_t ZIGBEE_CARD=BASE_CARDS, MESHCORE_CARD=BASE_CARDS+1, DICTIONARY_CARD=BASE_CARDS+2;

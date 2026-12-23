@@ -30,6 +30,7 @@
 #include "ScopedList.h"
 #include "LabContract.h"
 #include "BootArt.h"
+#include "Release.h"
 #include "NeonIcons.h"
 #include "Universal.h"
 #include "LabSurvey.h"
@@ -89,7 +90,7 @@ static NH::LargeScrollback scrollback;
 static NH::KeyboardLine keyboard;
 static bool localError=false;
 static bool commandOverlay=false;
-// Stage 5: Network card is showing its CONSOLE page (the former CONSOLE card, isolated local web).
+// NETWORK is showing its CONSOLE page (isolated local web).
 static bool consolePage=false;
 static unsigned compatMode=1;
 static bool choosingMode=false;
@@ -152,10 +153,7 @@ static bool beginNfc(Reply& out,Nfc::Operation op=Nfc::READ_TAG){
 }
 static NH::PanelScrollback modeScroll;
 static NH::RadioPage radioPage=NH::RadioPage::Receive;
-// Stage 3: CENTINEL's old live health/peer dashboard, folded into WEXP as a toggled overlay
-// (Fn+C) rather than a separate carousel card -- WEXP is a terminal mode (statusScreen()),
-// not a tabbed instrument panel, so there was no hidden page to reveal the way Radio's
-// Position tab was in Stage 2.
+// Fn+C in WEXP: the live C5 health and peer screen over the terminal.
 static bool wexpStatus=false;
 static uint8_t radioProfileRow=0;
 static char radioNotice[40]{};
@@ -215,7 +213,7 @@ void nfcResult(Reply& out,bool includeNdef){
   out.add("%s\n",Nfc::message);if(Nfc::state==Nfc::RESULT){out.add("UID=%s\nType=%s ATQA=%04X SAK=%02X\nCapacity=%u/%u B\n%s\n",Nfc::uid,Nfc::type,Nfc::atqa,Nfc::sak,Nfc::userBytes,Nfc::totalBytes,Nfc::ndefStatus);if(includeNdef)for(unsigned i=0;i<Nfc::shownCount;i++){const auto& r=Nfc::records[i];out.add("%u TNF=%u type=%s bytes=%u %s%s\n",i+1,r.tnf,r.type,r.bytes,r.preview,r.clipped?" [truncated]":"");}}out.add("RF shutdown warning=%s\nI2C last code=%d attempts=%u\n",Nfc::rfWarning?"YES":"NO",Nfc::lastAck,Nfc::attempts);
 }
 static bool healthCommand(const char* raw){while(*raw==' ')++raw;return !strncasecmp(raw,"HP",2)&&(raw[2]==0||raw[2]==' ');}
-// 21 Dec: the 4CAST card is gone; command()/ageText()/currentNotice() are the Terminal path now.
+// 4CAST has no card; the Terminal's 4CAST commands use these.
 namespace FourCastUi { const NHWeather::Settings& config(); bool configSaved(); void command(const char* c,uint32_t now); void ageText(char* out,size_t n,uint32_t s); const char* currentNotice(); }
 void dispatch(const char* raw,Reply& out,bool scoped=true){
  if(healthCommand(raw)){out.add("ERR health provisioning is USB only\n");return;}
@@ -307,7 +305,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("SURVEY START")){if(startSharedSurvey(millis()))out.add("SURVEY STARTED\n");else out.add("ERR survey not started / power, link or busy guard\n");surveySnapshot(out);}
  else if(is("SURVEY CANCEL")){Survey::stop();surveySnapshot(out);}
  else if(!strncmp(cmd,"SURVEY PAGE ",12)){unsigned page=0;if(!NHLab::pageNumber(cmd+12,page))out.add("ERR page 1-4\n");else surveySnapshot(out,page);}
- else if(is("BUILD"))out.add("Unified %s; CLI4 USB protocol; PHOSPHOR NH-CORE-03 power candidate; NH-MESH v1 client\n",NH::EDGE_VERSION);
+ else if(is("BUILD"))out.add("PHOSPHOR %s\nUnified %s; CLI4 USB protocol; NH-MESH v1 client\n",NH::RELEASE,NH::EDGE_VERSION);
  else if(is("VERSION"))out.add("Night Heron ADV %s / CLI4\n",NH::EDGE_VERSION);
  else if(is("PING"))out.add("PONG\n");
  else if(is("CHRONOS"))out.add("MONOTONIC_US=%llu\nC5_LAST_MS=%lu\nC5_FRAME=%s\nClock is boot-relative; not UTC or exchange latency.\n",(unsigned long long)esp_timer_get_time(),(unsigned long)C5::elapsed,C5::frame.done?"COMPLETE":"UNVERIFIED");
@@ -334,8 +332,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("C5 RESULT")||is("C5 RESULT 1")||is("C5 RESULT 2")||is("C5 RESULT 3")){unsigned page=is("C5 RESULT 2")?1:is("C5 RESULT 3")?2:0;out.add("%s: %s (%lu ms)\n",C5::last,C5::status,(unsigned long)C5::elapsed);if(C5::why[0])out.add("WHY: %s\n",C5::why);if(C5::frame.stray[0]&&!C5::frame.done)out.add("STRAY: %s\n",C5::frame.stray);if(C5::frame.done){unsigned offset=page*1400;out.add("Page %u/3; %u retained bytes%s\n",page+1,C5::frame.used,C5::frame.truncated?" / TRUNCATED":"");if(offset<C5::frame.used){unsigned limit=offset+1400;if(limit>C5::frame.used)limit=C5::frame.used;out.add("| ");for(unsigned i=offset;i<limit;++i){char c=C5::frame.text[i];out.add("%c",c);if(c=='\n'&&i+4<limit&&!strncmp(C5::frame.text+i+1,"NH> ",4))out.add("| ");}out.add("\n");}}}
  else if(is("C5 CANCEL")){if(Survey::running){Survey::stop();out.add("%s\n",Survey::message);}else{C5::cancel();out.add("%s\n",C5::status);}}
  else if(NH::weatherRequest(cmd)){
-  // 21 Dec: no more 4CAST card: HOST/ZIP/UNITS/REFRESH/STATUS run here, same gateway client and
-  // config as before (FourCastUi::command/config), one foreground request per explicit REFRESH.
+  // HOST, ZIP, UNITS, REFRESH and STATUS. One foreground request for each explicit REFRESH.
   if(cmd[5])FourCastUi::command(cmd+6,millis());
   const auto& c=FourCastUi::config();const auto& v=wx.view;uint32_t now=millis();
   out.add("NEXUS %s / ZIP %s / %c / config %s\n",c.host[0]?c.host:"NOT SET",c.zip,c.units,FourCastUi::configSaved()?"SAVED":"NOT SAVED");
@@ -467,10 +464,14 @@ static bool radioQueued(){return pendingField==FieldOp::LoRaInit||pendingField==
 #include "PanelScreens.h"
 #include "DictionaryDeck.h"
 namespace Console {
+// The menu (built in PanelDraw.h) runs an action through the same handler its hotkey would.
+static HelpList helpFor();
+static void openMenu();
+static void scrollOrMenu(int dy);   // scroll the card stack, or open the menu once past its edge
 // Show an answer from its first row; Enter on an empty line pages through the rest.
 static void showFrom(uint32_t before){const size_t rows=scrollback.appended-before;scrollback.offset=rows>NH::LargeScrollback::VIEW?rows-NH::LargeScrollback::VIEW:0;if(scrollback.offset>scrollback.maxOffset())scrollback.offset=scrollback.maxOffset();}
 // ---- key feedback: a key that cannot act says why ----
-static void unused(){toast("NOT USED HERE. H: KEYS");}
+static void unused(){toast("NOT USED HERE. \3\4 MENU");}
 // Why a new session cannot start now; nullptr when it can.
 static const char* busyWhy(uint32_t heap=24000){
  if(Nfc::busy())return "NFC SESSION IS ON";
@@ -545,7 +546,7 @@ void carouselScreen(){
   for(int w=0;w<2;++w){d.drawLine(15+w,46,8+w,54,AMBER);d.drawLine(8+w,54,15+w,62,AMBER);d.drawLine(224+w,46,231+w,54,AMBER);d.drawLine(231+w,54,224+w,62,AMBER);}
   constexpr int step=224/int(NH::DECK_CARDS);for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==i?accent:RULE);
  }
- footer("ENTER","OPEN","A","ADVian H ?");done();footPlate=PAPER;
+ footer("ENTER","OPEN","\3\4","MENU");done();footPlate=PAPER;
 }
 }
 #include "MeshDeck.h"
@@ -587,7 +588,7 @@ static void meshCoreScreen(){
   if(!total){text(0,"NO CONTACTS HEARD YET",MUTED);text(1,"They appear when they",MUTED);text(2,"advertise on the air.",MUTED);}
   const unsigned first=NH::Type::pageOf(selected);
   for(unsigned i=first;i<total&&i<first+rows;++i){ContactInfo k;if(!contactAt(i,k))continue;snprintf(b,sizeof b,"%s",k.name);snprintf(c,sizeof c,"%02X%02X",k.id.pub_key[0],k.id.pub_key[1]);if(i==selected)bar(i-first,b,c);else paint(i-first,b,SIGNAL,c,MUTED);}
-  pages((total+rows-1)/rows,first/rows);footer("D","MESSAGE","H","KEYS");
+  pages((total+rows-1)/rows,first/rows);footer("D","MESSAGE","\3\4","MENU");
  }else{
   Msg* m=message();if(m)m->unread=false;screen(PG_MESH+0x10+inboxIndex);header("MESHCORE","INBOX 3/3");
   if(!m){text(0,"NO MESSAGES RECEIVED",MUTED);text(1,meshPublicDraft[0]?"P  Resume public draft":"P  Write public draft",IVORY);text(2,"Left/right changes tab",MUTED);}
@@ -599,7 +600,7 @@ static void meshCoreScreen(){
  }
  done();
 }
-static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
+static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy,char forced=0){
  using namespace NHMesh;const auto& keys=M5Cardputer.Keyboard.keysState();const uint32_t now=millis();
  auto say=[](const char* s){notice=s;toast(s);};
  if(compose){
@@ -613,16 +614,17 @@ static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
   if(!dm)memcpy(meshPublicDraft,draft,draftLen+1);
   return;
  }
- if(escape||del){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back();return;}
+ if(escape){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back();return;}
+ if(del){toast("ESC TWICE TO LEAVE");return;}
  if(dx){page=unsigned((int(page)+dx+3)%3);return;}
  if(dy){
-  if(page==0)cardMove(dy);
+  if(page==0)scrollOrMenu(dy);
   else if(page==1){if(contacts()>1)selected=unsigned((int(selected)+dy+int(contacts()))%int(contacts()));else toast(contacts()?"ONLY ONE CONTACT":"NO CONTACTS YET");}
   else if(!count)toast("NO MESSAGES YET");
   else if(!cardStep(dy)){if(count>1)inboxIndex=unsigned((int(inboxIndex)+dy+int(count))%int(count));else toast("NO OTHER MESSAGES");} // read to the end, then the next one
   return;
  }
- const bool pagerKey=page==0&&!keys.fn&&!keys.ctrl&&keys.word.size()==1&&(keys.word[0]=='g'||keys.word[0]=='G');
+ const bool pagerKey=page==0&&(forced?forced=='G':(!keys.fn&&!keys.ctrl&&keys.word.size()==1&&(keys.word[0]=='g'||keys.word[0]=='G')));
  if(enter||pagerKey){
   if(page!=0){page=0;return;}
   if(pagerKey&&(lab||active()||pendingField==FieldOp::Mesh)){say(lab?"L FOR RX PROFILE":"ENTER STOPS RX");return;}
@@ -632,17 +634,17 @@ static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
   pagerRequested=pagerKey;
   Reply out;if(!queueField(out,FieldOp::Mesh)){say("RADIO QUEUE FAILED");return;}say("STARTING / WIFI QUIET");return;
  }
- for(char ch:keys.word){
-  const char c=char(toupper((unsigned char)ch));
+ auto act=[&](char c){
   if(c=='I'){if(page==2&&!unreadCount()){toast("NO UNREAD MESSAGES");return;}page=2;oldestUnread();cardSel=0;dirty=true;}
   else if(c=='L'){if(const char* why=active()?"STOP LISTENING FIRST":fieldBusy()?busyWhy():nullptr)toast(why);else{lab=!lab;say(lab?"LAB PROFILE / TX LOCKED":"BOSTON RX ONLY");}}
   else if(c=='A')say(policy.arm(now,true,clockOK())?"TX ARMED / LAB ONLY":"ARM REFUSED / CHECK LAB UTC");
   else if(c=='V')say(canSend()&&chat->advert()?"ADVERT QUEUED":"ADVERT BLOCKED");
   else if(c=='P'){meshDraftOnly=!canSend();dm=false;compose=true;draftLen=strlen(meshPublicDraft);memcpy(draft,meshPublicDraft,draftLen+1);}
-  else if(c=='D'){if(!canSend()){say("TX LOCKED / BUSY");break;}ContactInfo contact;if(!selectedContact(contact)){say("SELECT CONTACT FIRST");break;}dm=true;compose=true;draftLen=0;draft[0]=0;}
+  else if(c=='D'){if(!canSend()){say("TX LOCKED / BUSY");return;}ContactInfo contact;if(!selectedContact(contact)){say("SELECT CONTACT FIRST");return;}dm=true;compose=true;draftLen=0;draft[0]=0;}
   else unused();
-  break;
- }
+ };
+ if(forced){if(forced!='G')act(forced);}
+ else for(char ch:keys.word){act(char(toupper((unsigned char)ch)));break;}
 }
 }
 namespace Console {
@@ -870,7 +872,8 @@ static void openCard(uint8_t card){deck.select(card,nav.selected);if(deck.extra)
 #include "Advian.h"
 static void carouselKeys(char c,bool enter,int dx,int dy){
  if(c=='A'){ADVian::home();return;}
- if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
+ if(dx){deck.move(dx,nav.selected);return;}      // left/right walk the signs
+ if(dy){openMenu();return;}                      // up/down drop the full card list
  if(enter){openCard(uint8_t(deck.index(nav.selected)));return;}
  if(c=='G'){openCard(uint8_t(NH::Mode::Radio));radioPage=NH::RadioPage::Position;return;}
  if(c=='M'){if(deck.index(nav.selected)==NH::MESHCORE_CARD)toast("ENTER OPENS MESHCORE");deck.select(NH::MESHCORE_CARD,nav.selected);return;}
@@ -881,7 +884,7 @@ static void carouselKeys(char c,bool enter,int dx,int dy){
 }
 static void settingsKeys(char c,bool back,bool enter,int dx,int dy){
  if(back){const bool changed=memcmp(&settingsDraft,&settings,sizeof settings)!=0;settingsDraft=settings;nav.home();if(changed)toast("CHANGES NOT SAVED");return;}
- if(dy){settingsRow=uint8_t((int(settingsRow)+dy+NH::UserSettings::ROWS)%NH::UserSettings::ROWS);return;}
+ if(dy){if((dy<0&&settingsRow==0)||(dy>0&&settingsRow+1>=NH::UserSettings::ROWS)){openMenu();return;}settingsRow=uint8_t(int(settingsRow)+dy);return;}
  if(dx){const auto before=settingsDraft;settingsDraft.change(settingsRow,dx);if(!memcmp(&before,&settingsDraft,sizeof before))toast("ALREADY AT ITS LIMIT");return;}
  if(enter){toast(saveSettings()?"SAVED":"SAVE FAILED / NOT APPLIED");return;}
  if(c=='R'){settingsDraft=NH::UserSettings{};toast("DEFAULTS. ENTER SAVES");}
@@ -892,7 +895,7 @@ static void webKeys(bool back,bool enter,int dx,int dy){
  // ESC/DEL stops the session and returns to the Wi-Fi page, staying put if the stop fails.
  if(back){if(Web::active())Web::webStop();if(Web::active())toast(Web::webMessage);else consolePage=false;return;}
  if(dx){if(Web::active())toast("STOP WEB CONSOLE FIRST");else consolePage=false;return;}
- if(dy){cardMove(dy);return;}
+ if(dy){scrollOrMenu(dy);return;}
  if(!enter){unused();return;}
  if(Web::active()){Web::webStop();return;}
  if(fieldBusy()||Survey::running||!PowerStats::monitor.allow()){toast(busyWhy());return;}
@@ -914,7 +917,7 @@ static void networkKeys(char c,bool back,bool enter,int dx,int dy,uint32_t now){
   return;
  }
  if(dy&&Survey::visible){if(!Survey::count)toast("NO NETWORKS LISTED");else if(!surveyDetails||!cardStep(dy)){if(Survey::count>1)Survey::move(dy);else toast("ONLY ONE NETWORK");}return;}
- if(dy){cardMove(dy);return;}
+ if(dy){scrollOrMenu(dy);return;}
  if(dx&&Survey::visible){const bool detail=dx>0&&Survey::count;if(dx>0&&!Survey::count)toast("NO NETWORKS LISTED");else if(detail==surveyDetails)toast(detail?"\3\4 SHOW MORE, \1 GOES BACK":"ESC CLOSES THIS LIST");surveyDetails=detail;return;}
  if(dx&&!remoteSurvey)c='L';else if(dx){toast("ESC CLOSES THIS LIST");return;}
  if(enter){if(!startSharedSurvey(now))toast(surveyWhy());return;}
@@ -949,7 +952,7 @@ static void networkKeys(char c,bool back,bool enter,int dx,int dy,uint32_t now){
 static void systemKeys(char c,bool enter,int dx,int dy,uint32_t now){
  if(systemPage<2){if(c=='E'||c=='N'){retune(c=='E');toast(powerNotice);return;}if(c=='C'){enterCharge(now);return;}}
  if(dx){systemPage=uint8_t((int(systemPage)+dx+5)%5);return;}
- if(dy){cardMove(dy);return;}
+ if(dy){scrollOrMenu(dy);return;}
  if(enter){
   if(systemPage<2){commandOverlay=true;compatMode=1;auto& r=panelReply;r.len=0;r.text[0]=0;dispatch("FAULTS",r);const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);}
   else if(systemPage==4){if(fieldBusy()||!PowerStats::monitor.allow()){archive.last=NH::ArchiveState::Busy;toast(busyWhy());return;}archive.save(evidence);const auto s=archive.last;toast(s==NH::ArchiveState::Verified?"SAVED AND VERIFIED":s==NH::ArchiveState::Error||s==NH::ArchiveState::NoCard?archive.lastError:NH::archiveStateName(s));}
@@ -965,7 +968,7 @@ static void radioKeys(char c,bool enter,int dx,int dy,uint32_t now){
   radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;return;
  }
  if(dy&&radioPage==NH::RadioPage::Profile){radioProfileRow=uint8_t((int(radioProfileRow)+dy+6)%6);return;}
- if(dy){cardMove(dy);return;}
+ if(dy){scrollOrMenu(dy);return;}
  if(radioPage==NH::RadioPage::Position&&c=='S'){saveWaypoint();toast(waypointNotice);return;}
  if(!enter){if(!terminalShortcut(c))unused();return;}
  if(radioPage==NH::RadioPage::Receive||radioPage==NH::RadioPage::Position){
@@ -995,7 +998,7 @@ static void radioKeys(char c,bool enter,int dx,int dy,uint32_t now){
 static void bleKeys(char c,bool enter,int dx,int dy){
  if(dy){
   portENTER_CRITICAL(&BenchBle::mux);const unsigned count=BenchBle::count;portEXIT_CRITICAL(&BenchBle::mux);constexpr unsigned rows=NH::Type::ROWS;
-  if(count<=rows)toast(count?"NO MORE DEVICES":"NOTHING TO SHOW YET");else if(dy<0)bleOffset=bleOffset>=rows?bleOffset-rows:(count-1)/rows*rows;else bleOffset=bleOffset+rows<count?bleOffset+rows:0;
+  if(count<=rows)openMenu();else if(dy<0)bleOffset=bleOffset>=rows?bleOffset-rows:(count-1)/rows*rows;else bleOffset=bleOffset+rows<count?bleOffset+rows:0;
   return;
  }
  if(dx){toast("NO OTHER PAGES");return;}
@@ -1004,15 +1007,17 @@ static void bleKeys(char c,bool enter,int dx,int dy){
  if(!terminalShortcut(c))unused();
 }
 static void nfcKeys(char c,bool enter,int dx,int dy,uint32_t now){
- if(dy){cardMove(dy);return;}
+ if(dy){scrollOrMenu(dy);return;}
  if(dx){toast("NO OTHER PAGES");return;}
  if(enter){if(fieldBusy()){toast(busyWhy());return;}if(!nfcGuard.available(now))nfcGuard.acknowledge(now);else run("NFC SCAN");return;}
  if(c=='X'){nfcGuard.clear();fieldCancel();toast("CANCELLED");return;}
  if(c=='W'){if(nfcGuard.available(now))run("NFC WRITE TEST");else toast("NOT ARMED: ENTER ARMS");return;}
- if(c=='S'||!terminalShortcut(c))unused();
+ if(c=='E'){if(nfcGuard.available(now))run("NFC EMU TEST");else toast("NOT ARMED: ENTER ARMS");return;}
+ if(c=='S'){archiveNfc();toast(archiveNotice&&*archiveNotice?archiveNotice:"NOTHING TO SAVE");return;}
+ if(!terminalShortcut(c))unused();
 }
-static void instrumentKeys(const Keys& keys,bool escape,bool enter,int dx,int dy,uint32_t now){
- const char c=letter(keys);const bool back=keys.del||escape;const auto mode=nav.mode();
+static void instrumentDispatch(char c,bool back,bool enter,int dx,int dy,uint32_t now){
+ const auto mode=nav.mode();
  if(mode==NH::Mode::Settings){settingsKeys(c,back,enter,dx,dy);return;}
  if(mode==NH::Mode::Network){if(consolePage)webKeys(back,enter,dx,dy);else networkKeys(c,back,enter,dx,dy,now);return;}
  if(back){
@@ -1024,6 +1029,30 @@ static void instrumentKeys(const Keys& keys,bool escape,bool enter,int dx,int dy
  switch(mode){
   case NH::Mode::System:systemKeys(c,enter,dx,dy,now);return;case NH::Mode::Radio:radioKeys(c,enter,dx,dy,now);return;
   case NH::Mode::Ble:bleKeys(c,enter,dx,dy);return;case NH::Mode::Nfc:nfcKeys(c,enter,dx,dy,now);return;default:unused();return;
+ }
+}
+static void instrumentKeys(const Keys& keys,bool escape,bool enter,int dx,int dy,uint32_t now){instrumentDispatch(letter(keys),escape,enter,dx,dy,now);}
+// Runs a menu entry through the same handler its hotkey reaches, so there is one path, not two.
+static void menuAct(char c,bool enter){
+ const uint32_t now=millis();
+ if(!nav.inMode&&!deck.open){carouselKeys(c,enter,0,0);return;}
+ if(deck.open&&deck.extra==2){meshCoreKey(false,false,enter,0,0,c);return;}
+ if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp)instrumentDispatch(c,false,enter,0,0,now);
+}
+// A module's top level: the point at which an ESC would leave it for the home screen, rather than
+// step back inside it. Used to make leaving a module take two presses, like the Terminal already does.
+static bool atModuleTop(){
+ if(deck.open){
+  if(deck.extra==2)return !NHMesh::compose;                                   // MeshCore: compose steps back; any page exits
+  if(deck.extra==1)return MeshUi::view==MeshUi::View::Status&&!MeshUi::actionsOpen; // Zigbee/Thread: Status is the top
+  if(deck.extra==3)return false;                                             // Dictionary is a reference: keep its page/list/home step-back on single ESC
+  return true;
+ }
+ if(!nav.inMode)return false;                                                 // the carousel is home, not a module
+ switch(nav.mode()){
+  case NH::Mode::Network:return !consolePage&&!Survey::visible&&!remoteSurvey&&!Net::input;
+  case NH::Mode::Standalone:case NH::Mode::Wexp:return false;                 // the Terminal keeps its own ESC-again timer
+  default:return true;                                                        // Radio/System/NFC/BLE/Settings exit on ESC
  }
 }
 void keyboardTick(){
@@ -1050,10 +1079,15 @@ void keyboardTick(){
  if(ADVian::active){toastEnd();ADVian::key(keys,enterEdge,escDown);return;}
  toastEnd(); // the answer to the previous key
  if(helpOpen){
-  // Help covers the screen, so no key may act on what is hidden behind it.
-  int step=0;for(char c:keys.word){const auto a=NH::arrowFor(c);step+=a.dx+a.dy;}
-  if(step)cardMove(step>0?1:-1);else if(!keys.word.empty()||enterEdge||keys.del){helpOpen=false;toastOn=false;invalidate();}
-  return;
+  // The dropdown menu covers the screen: up/down move, ENTER or RIGHT run the chosen action, anything else closes.
+  int mdx=0,mdy=0;for(char c:keys.word){const auto a=NH::arrowFor(c);mdx+=a.dx;mdy+=a.dy;}
+  if(mdy){if(menuCount)menuSel=uint8_t((int(menuSel)+int(menuCount)+(mdy>0?1:-1))%int(menuCount));return;}
+  if((enterEdge||mdx>0)&&menuCount&&menuSel<menuCount){
+   const MenuItem m=menuItems[menuSel];helpOpen=false;toastOn=false;invalidate();
+   if(m.send)toast("PRESS Y TO SEND");else menuAct(m.c,m.enter);
+   return;
+  }
+  helpOpen=false;toastOn=false;invalidate();return;  // ESC, LEFT, or any other key closes it
  }
  // Handle the draft before global shortcuts, arrows and Del-to-home.
  if(!commandOverlay&&!deck.open&&nav.inMode&&nav.mode()==NH::Mode::Radio&&radioPage==NH::RadioPage::Test){
@@ -1081,41 +1115,29 @@ void keyboardTick(){
  }
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;
   }else commandOverlay=!commandOverlay;return;}}
- // Stage 3: CENTINEL's live health/peer view, now reached from inside WEXP instead of its own
- // carousel card. Fn+C toggles it as a full-screen overlay; scoped to WEXP so it can't collide
- // with Fn+T's terminal-overlay toggle used from every other mode.
+ // Fn+C toggles the live C5 screen, in WEXP only, so it cannot collide with Fn+T in other modes.
  if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Wexp){for(char c:keys.word)if(c=='c'||c=='C'){wexpStatus=!wexpStatus;terminalValid=false;dirty=true;return;}}
  // Fn+D opens the DICTIONARY card from the Terminal and comes back to it.
  if(!deck.extra&&keys.fn&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){DictUi::fromTerminal=true;openCard(NH::DICTIONARY_CARD);return;}}
  // M5Cardputer 1.1.1 exposes Fn plus ordinary key characters, not arrow flags.
  int dx=0,dy=0;bool escape=false;
- // Cardputer ADV prints arrows on ',' '.' ';' '/' (see Navigation.h::arrowFor). That overload
- // only makes sense outside free-text entry: while a command is being typed (Standalone/Wexp
- // terminal, or any commandOverlay editor such as a dictionary alias), those keys must type
- // their literal character instead, or a dotted address (e.g. "C5 PING 10.0.0.92") can never
- // be entered. Fn still forces arrow behavior everywhere, so Fn+period/semicolon keeps working
- // as command-history navigation inside the terminal -- see the dy branch below. MeshCore and
- // the mode carousel are untouched: neither can have `typing` true (MeshCore runs only with
- // deck.open, which forces typing=false unless commandOverlay is also set, and the carousel/mode
- // screens require nav.mode() outside Standalone/Wexp). 4CAST has no card anymore (21 Dec) -- its
- // Terminal commands go through Standalone/Wexp typing like any other command. Stage 4: the Dictionary
- // overlay is a browsable list, not free text, while it's just showing (commandOverlay false) --
- // same as the old dedicated Dictionary mode (neither Standalone nor Wexp) used bare punctuation
- // to move its selection; once Enter/+/e hand off into an alias edit, commandOverlay flips true
- // and the OR up front already makes typing true for that part, matching the old behavior exactly.
+ // The ADV prints its arrows on , . ; and / (Navigation.h, arrowFor). While a command is being typed they must be
+ // the characters themselves, or an address like 10.0.0.92 cannot be entered. Fn makes them arrows everywhere.
  bool typing=commandOverlay||((!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp))&&!(wexpStatus&&nav.mode()==NH::Mode::Wexp));
  for(char c:keys.word){if(escEdge)escape=true;auto a=NH::arrowIntent(c,keys.fn,keys.shift,keys.ctrl,typing);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}
  trace.decided=true;trace.typing=typing;trace.dx=dx;trace.dy=dy;
- // H lists every key of the current screen, except where letters are being typed.
- const bool entry=typing||(!deck.open&&nav.inMode&&nav.mode()==NH::Mode::Network&&Net::input)||(deck.open&&deck.extra==2&&NHMesh::compose)||(deck.open&&deck.extra==1&&MeshUi::view==MeshUi::View::Confirm);
- if(!entry&&!keys.fn&&!keys.ctrl&&letter(keys)=='H'){helpOpen=true;toastOn=false;return;}
  const bool pressed=!keys.word.empty()||enterEdge||keys.del; // Shift, Fn or Ctrl alone is not a request
+ // Leaving a module takes two ESCs: the first only warns. DEL no longer leaves a module at all.
+ if(escape&&!commandOverlay&&atModuleTop()){
+  if(escPending&&now-escAt<=ESC_AGAIN_MS)escPending=false; // the second press falls through and exits
+  else{escPending=true;escAt=now;toast("ESC AGAIN: HOME");return;}
+ }else if(!escape)escPending=false;
  if(deck.open&&!commandOverlay){
   if(!pressed)return;
   if(deck.extra==2){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
   if(deck.extra==1&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
   if(deck.extra==3){DictUi::keys(keys,dx,dy,enterEdge,escape);return;}
-  if(escape||keys.del)deck.back();else unused();
+  if(escape)deck.back();else if(keys.del)toast("ESC TWICE TO LEAVE");else unused();
   return;
  }
  if(!commandOverlay&&!nav.inMode){if(pressed)carouselKeys(letter(keys),enterEdge,dx,dy);return;}
@@ -1132,12 +1154,8 @@ void keyboardTick(){
  }
  // Standalone preserves draft and history when returning to the carousel.
  if(!escape)escPending=false;
- // CENTINEL overlay (Fn+C, Stage 3): swallow every key here so nothing leaks into the typed
- // draft underneath while it's shown; ESC closes it back to the terminal instead of the usual
- // double-ESC-to-exit-mode behavior below. Stage 3 corrective (ARGUS review of #38): explicitly
- // scoped to Wexp, not just gated on the flag -- Fn+T above can leave Wexp while the overlay is
- // still open (now also cleared there), but scoping the guard itself means a missed clear on some
- // future exit path can never again swallow input in Standalone or anywhere else.
+ // The live C5 screen takes every key, so nothing reaches the draft under it; ESC closes it. Checked against
+ // the mode as well as the flag: a flag left set on some other exit must never swallow keys elsewhere.
  if(wexpStatus&&nav.mode()==NH::Mode::Wexp){if(escape||keys.del){wexpStatus=false;terminalValid=false;dirty=true;}else if(dx||dy)cardMove(dx?dx:dy);else if(pressed)unused();return;}
  if(escape&&dictionaryEdit){keyboard.reset();commandOverlay=false;dictionaryEdit=false;terminalValid=false;return;}
  if(escape){if(keys.fn||(escPending&&now-escAt<=ESC_AGAIN_MS)){choosingMode=false;keyboard.reset();commandOverlay=false;nav.home();terminalValid=false;escPending=false;}else{keyboard.reset();choosingMode=false;escPending=true;escAt=now;}return;}
@@ -1308,6 +1326,22 @@ static HelpList helpFor(){
  }
 #undef NH_HELP
 }
+// Opens the dropdown menu for the current screen. The carousel lists its cards; an instrument or the pager
+// lists its own actions. The Terminal, the live C5 screen, the Zigbee/Thread card (its ENTER action list)
+// and the Dictionary (a browsable manual) have their own navigation and get no generic menu.
+static void openMenu(){
+ if(helpOpen||wexpStatus)return;
+ if(!nav.inMode&&!deck.open)menuCarousel();
+ else if(deck.open&&deck.extra==2)menuFromList(helpFor());
+ else if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp)menuFromList(helpFor());
+ else return;
+ if(!menuCount)return;
+ menuSel=0;helpOpen=true;toastOn=false;invalidate();dirty=true;
+}
+static void scrollOrMenu(int dy){
+ if(cardCount<2||(dy<0&&cardSel==0)||(dy>0&&int(cardSel)+1>=int(cardCount)))openMenu();
+ else cardMove(dy);
+}
 void displayTick(uint32_t now){
  nav.tick(now);if(!displayOK)return;auto next=nav.state(now);
  const bool changed=next!=shown;
@@ -1323,7 +1357,7 @@ void displayTick(uint32_t now){
  if(next==NH::Screen::Idle){NHMesh::policy.armed=false;BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
  else if(ADVian::active)ADVian::draw();
- else if(helpOpen)helpScreen(helpFor());
+ else if(helpOpen)menuScreen();
  else if(commandOverlay)statusScreen();
  else if(deck.open)localDeckScreen();
  else if(!nav.inMode)carouselScreen();
@@ -1337,13 +1371,11 @@ void setup(){
  Console::displayOK=d.width()==240&&d.height()==135;
  // Physical opt-in after any reboot: brownouts may appear as a subsequent software reset.
  Console::nfcGuard.begin(true);
- // 21 Dec: dropped the stale "K: MESHCORE" claim -- K's shortcut pointed at 4CAST's now-removed
- // carousel slot and never actually jumped to MESHCORE (M did). See LocalDeck.h / neonExtra().
  Console::evidence.boot=esp_random();
  if(!setCpuFrequencyMhz(NH::powerClock(false))||ESP.getCpuFreqMHz()!=NH::powerClock(false))Console::powerNotice="CPU CHANGE FAILED";
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();Console::loadWaypoint();Console::FourCastUi::load();Console::MeshUi::loadKey();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::activeBrightness());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
- Console::usbReply.begin("Night Heron R03.2-EDGE-WEXP / CLI4 / NH-CORE-03 + 4CAST CANDIDATE / HELP\n");
+ static char hello[80];snprintf(hello,sizeof hello,"Night Heron %s / %s / CLI4 / HELP\n",NH::EDGE_VERSION,NH::RELEASE);Console::usbReply.begin(hello);
 }
 void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}

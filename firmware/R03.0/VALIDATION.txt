@@ -28,3 +28,13 @@ and cursor kept, TCA8418 inverse exact for all 56 keys.
 Follow-up commits: KEYTRACE pauses (one note, nothing per key) while the Wi-Fi password field is active,
 checked both before and after each press is handled (Enter/Backspace can close the field mid-press).
 NOT RUN on hardware for the follow-up commit: KEYTRACE redaction (dummy text only).
+
+NH-1.2-RC1 / 2026-12-23
+PASS (native): every tests/*.cpp; tests/screens on the real main.cpp under ASan and UBSan: 708 pictures, 91251 checks,
+glow on and off, 30000 random keys, no transmission without a deliberate Y.
+PASS (Lab): four browser suites, including the Lab connected to the real main.cpp and the FLASH page against a simulated
+ESP32-S3 that Espressif's esptool also accepts.
+REVIEWED: all compiler warnings, clang-tidy bugprone and analyzer checks. No defect found; dead code removed.
+PASS (target): the ESP32-S3 build in CI. Size and checksums are in releases/NH-1.2-RC1.
+NOT RUN on hardware: any of it. The new look, the console, DICTIONARY, SSH from the Cardputer (including its 24 KB task
+stack and memory next to Wi-Fi), the pager in PHOSPHOR, and the Lab's FLASH page.

@@ -2,456 +2,456 @@ const DICTIONARY=[
   {
     "name": "LAB CONTRACT",
     "alias": "LBC",
-    "detail": "Shared UI and CLI contract"
+    "detail": "The agreed list of screens and commands this firmware and the desktop Lab share. Use it to check the Lab is speaking the same version."
   },
   {
     "name": "LAB STATUS",
     "alias": "LBS",
-    "detail": "Current instrument / busy state"
+    "detail": "What the device is doing for the Lab right now: which instrument is busy, what is idle."
   },
   {
     "name": "SURVEY STATUS",
     "alias": "SVS",
-    "detail": "Merged S3/C5 snapshot status"
+    "detail": "A merged view of the last Wi-Fi survey from this board and the C5: how many networks, and whether a scan is still running."
   },
   {
     "name": "SURVEY START",
     "alias": "SVR",
-    "detail": "Guarded passive S3/C5 survey"
+    "detail": "Starts a passive Wi-Fi survey across this board and the C5. It listens only and never connects. Watch SURVEY STATUS for the count."
   },
   {
     "name": "SURVEY CANCEL",
     "alias": "SVC",
-    "detail": "Cancel merged survey"
+    "detail": "Stops a survey that is running."
   },
   {
     "name": "SURVEY PAGE",
     "alias": "SVP",
-    "detail": "Read completed snapshot page 1-4"
+    "detail": "Reads one page (1-4) of the finished survey, once it has stopped."
   },
   {
     "name": "4CAST",
     "alias": "4C",
-    "detail": "NEXUS forecast direct; default 02129 or five-digit US ZIP"
+    "detail": "Weather from NEXUS. Bare 4CAST uses ZIP 02129; add a five-digit US ZIP for anywhere else."
   },
   {
     "name": "SCAN",
     "alias": "SC",
-    "detail": "Look around: Wi-Fi, or what the mode you are in hears"
+    "detail": "Looks around with whatever the mode you are in hears: Wi-Fi here, or add BLE, NFC, 24 or 5 to aim it."
   },
   {
     "name": "STOP",
     "alias": "X",
-    "detail": "Stop whatever is running"
+    "detail": "Stops whatever instrument is running right now."
   },
   {
     "name": "ALIAS",
     "alias": "ALS",
-    "detail": "Your own shortcuts: NAME=COMMAND, UNALIAS name, ALIAS lists"
+    "detail": "Your own shortcuts. Type NAME=COMMAND to make one, UNALIAS name to remove it, ALIAS on its own to list them."
   },
   {
     "name": "FAULTS",
     "alias": "FLT",
-    "detail": "Recent system faults"
+    "detail": "The faults the device has logged recently: brownouts, driver errors, resets."
   },
   {
     "name": "SELFTEST",
     "alias": "ST",
-    "detail": "Passive subsystem state"
+    "detail": "Checks each subsystem without starting it, and reports what is ready."
   },
   {
     "name": "MODE",
     "alias": "M",
-    "detail": "List active modes; stable numeric IDs"
+    "detail": "Lists the compatibility modes and their numbers. M 26 is the C5 bridge."
   },
   {
     "name": "MODE STATUS",
     "alias": "MS",
-    "detail": "Selected compatibility mode"
+    "detail": "Which mode is selected now."
   },
   {
     "name": "EXIT",
     "alias": "QUIT",
-    "detail": "Return to logical idle"
+    "detail": "Leaves the current mode, back to the plain Terminal."
   },
   {
     "name": "FIELD STATUS",
     "alias": "FS",
-    "detail": "Bounded field session and link recovery"
+    "detail": "Whether a bounded field session (radio, NFC, GNSS, BLE) is active, and how Wi-Fi recovers once it ends."
   },
   {
     "name": "FIELD CANCEL",
     "alias": "FC",
-    "detail": "Stop active or queued field session"
+    "detail": "Stops an active or queued field session and frees the radios."
   },
   {
     "name": "BUILD",
     "alias": "B",
-    "detail": "Candidate identity"
+    "detail": "The exact build this firmware was made from."
   },
   {
     "name": "HEALTH",
     "alias": "HL",
-    "detail": "Instrument state and reset"
+    "detail": "Each instrument's state, with a way to reset the health counters."
   },
   {
     "name": "CHRONOS",
     "alias": "CH",
-    "detail": "Monotonic clock and last C5 RTT"
+    "detail": "The device clock since boot, and the last round-trip time to the C5."
   },
   {
     "name": "NFC PROBE",
     "alias": "NP",
-    "detail": "Grove and cap ACK probe"
+    "detail": "Checks the NFC reader answers on the Grove and cap buses without starting a session. Use it first when a tag read keeps failing."
   },
   {
     "name": "NFC WRITE TEST",
     "alias": "NWT",
-    "detail": "Write fixed text to empty formatted NTAG213"
+    "detail": "Writes the fixed text 'Night Heron lab' to a blank, formatted NTAG213. It refuses any tag that already holds data. Present one blank tag."
   },
   {
     "name": "NFC EMU TEST",
     "alias": "NE",
-    "detail": "Original NDEF text profile 20s"
+    "detail": "Makes this board act as a small read-only NDEF text tag for 20 seconds, so you can test a reader. It answers reads only."
   },
   {
     "name": "BLE SCAN",
     "alias": "BS",
-    "detail": "Passive 5 second scan"
+    "detail": "Listens for nearby Bluetooth LE devices for about five seconds, then lists them strongest first. Passive; it never connects."
   },
   {
     "name": "BLE STATUS",
     "alias": "BT",
-    "detail": "Volatile BLE summary"
+    "detail": "The devices from the last BLE scan, strongest first."
   },
   {
     "name": "BLE CANCEL",
     "alias": "BC",
-    "detail": "Stop scan"
+    "detail": "Stops a BLE scan early."
   },
   {
     "name": "LORA INIT",
     "alias": "LI",
-    "detail": "Initialize cap"
+    "detail": "Brings the LoRa radio up on the current profile. Do this before RX if the radio is cold."
   },
   {
     "name": "LORA RX",
     "alias": "LR",
-    "detail": "120s receive window"
+    "detail": "Opens a receive window and shows each packet with its signal. On the RADIO card, left/right picks RX, GNSS, PROFILE or TEXT."
   },
   {
     "name": "LORA STATUS",
     "alias": "LT",
-    "detail": "Radio status"
+    "detail": "The radio's state: profile, packet counts, last error, and whether TX is armed."
   },
   {
     "name": "LORA STOP",
     "alias": "LX",
-    "detail": "Stop radio"
+    "detail": "Stops the radio and disarms TX."
   },
   {
     "name": "LORA CONFIG",
     "alias": "LC",
-    "detail": "kHz BW SF CR sync hex"
+    "detail": "Sets the radio profile: kHz BW SF CR sync-hex. It takes effect on the next INIT or RX."
   },
   {
     "name": "LORA PACKET",
     "alias": "LP",
-    "detail": "Last received packet hex"
+    "detail": "The last packet received this session, in hex and text."
   },
   {
     "name": "LORA TX",
     "alias": "LTX",
-    "detail": "One armed bench hex packet"
+    "detail": "Sends one hex packet, bench only. Needs a valid TX profile and a physical arm (ENTER on the TEXT card), then the Y key. Dummy load only."
   },
   {
     "name": "LORA TEXT",
     "alias": "LMSG",
-    "detail": "Send printable text, 1-56 bytes; raw radio"
+    "detail": "Sends up to 56 printable characters over the raw radio. Write it on the TEXT card, ENTER to review and arm, then press Y. Bench, dummy load only."
   },
   {
     "name": "GPS START",
     "alias": "GS",
-    "detail": "10min GNSS acquisition"
+    "detail": "Starts GNSS and tries for a fix for up to ten minutes. It needs a view of the sky. Watch the GNSS card for satellites and position."
   },
   {
     "name": "GPS STATUS",
     "alias": "GT",
-    "detail": "GGA/RMC/GSV fix / motion / age"
+    "detail": "The current fix: satellites, position, age and motion."
   },
   {
     "name": "GPS STOP",
     "alias": "GX",
-    "detail": "Stop probe"
+    "detail": "Stops the GNSS receiver."
   },
   {
     "name": "CONNECT",
     "alias": "C",
-    "detail": "Resume saved S3 Wi-Fi; physical R after brownout"
+    "detail": "Joins the Wi-Fi network you saved. After a brownout, press the physical R to resume."
   },
   {
     "name": "STATUS",
     "alias": "S",
-    "detail": "Local terminal status"
+    "detail": "How things stand in the mode you are in."
   },
   {
     "name": "VERSION",
     "alias": "V",
-    "detail": "Firmware identity"
+    "detail": "Which firmware is running."
   },
   {
     "name": "UPTIME",
     "alias": "UP",
-    "detail": "Seconds since boot"
+    "detail": "Seconds since the last boot."
   },
   {
     "name": "MEMORY",
     "alias": "MEM",
-    "detail": "Internal heap and stack"
+    "detail": "Free heap and stack headroom."
   },
   {
     "name": "PING",
     "alias": "P",
-    "detail": "Local responsiveness"
+    "detail": "A quick check that the Terminal is answering."
   },
   {
     "name": "SYSTEM",
     "alias": "SYS",
-    "detail": "Chip and partition details"
+    "detail": "Chip, flash and partition details."
   },
   {
     "name": "INFO",
     "alias": "I",
-    "detail": "Same as SYSTEM"
+    "detail": "Same as SYSTEM: chip, memory and storage."
   },
   {
     "name": "POWER",
     "alias": "PWR",
-    "detail": "Battery estimate / uptime / CPU / charge / ADC guard"
+    "detail": "Battery estimate, uptime, CPU, charge state and the voltage guard."
   },
   {
     "name": "NETINFO",
     "alias": "NET",
-    "detail": "Network availability"
+    "detail": "Whether Wi-Fi is up, and the address it has."
   },
   {
     "name": "CAPS",
     "alias": "CAP",
-    "detail": "Supported instruments"
+    "detail": "Which instruments this build supports."
   },
   {
     "name": "NFC INFO",
     "alias": "N",
-    "detail": "Reader information"
+    "detail": "About the NFC reader: the chip, and what READ, WRITE TEST and EMU TEST each do."
   },
   {
     "name": "NFC SCAN",
     "alias": "NS",
-    "detail": "Start read-only tag scan"
+    "detail": "Reads one tag, read-only. Present a single tag within five seconds; it shows the UID, type, capacity and any NDEF."
   },
   {
     "name": "NFC STATUS",
     "alias": "NR",
-    "detail": "Tag scan result"
+    "detail": "The result of the last tag read."
   },
   {
     "name": "NFC NDEF",
     "alias": "ND",
-    "detail": "Read decoded NDEF result"
+    "detail": "The decoded NDEF records from the last read."
   },
   {
     "name": "NFC CANCEL",
     "alias": "NC",
-    "detail": "Close reader session"
+    "detail": "Closes the reader session and clears any RF warning."
   },
   {
     "name": "BUS INFO",
     "alias": "BUS",
-    "detail": "Grove pin mapping"
+    "detail": "Which Grove pins carry the I2C bus."
   },
   {
     "name": "DISPLAY STATUS",
     "alias": "DS",
-    "detail": "Artwork and display timing"
+    "detail": "Boot-art and idle timing, brightness, and the panel geometry."
   },
   {
     "name": "HEX",
     "alias": "HX",
-    "detail": "Decimal to hexadecimal"
+    "detail": "Converts a decimal number to hexadecimal."
   },
   {
     "name": "DEC",
     "alias": "DC",
-    "detail": "Hexadecimal to decimal"
+    "detail": "Converts a hex number to decimal."
   },
   {
     "name": "HELP",
     "alias": "H",
-    "detail": "Quick command guide"
+    "detail": "The plain-English basics. H and a word (H GPS) finds the commands about it."
   },
   {
     "name": "DICT",
     "alias": "D",
-    "detail": "Dictionary page or search; e.g. D NFC 2"
+    "detail": "Searches the dictionary. D and a word lists every command about it; add a page number for more."
   },
   {
     "name": "ALIASES",
     "alias": "A",
-    "detail": "List command shortcuts"
+    "detail": "Your shortcuts first, then every built-in short form."
   },
   {
     "name": "CLEAR",
     "alias": "CLS",
-    "detail": "Clear local terminal screen/history"
+    "detail": "Empties the Terminal screen and its history."
   },
   {
     "name": "WEB STATUS",
     "alias": "WEB",
-    "detail": "HTTP availability"
+    "detail": "Whether the on-device web console is reachable."
   },
   {
     "name": "C5 INFO",
     "alias": "C5",
-    "detail": "Direct C5 connection state"
+    "detail": "The direct connection state to the C5 bridge."
   },
   {
     "name": "C5 RESULT",
     "alias": "WR",
-    "detail": "Last framed diagnostic"
+    "detail": "The last framed answer the C5 returned."
   },
   {
     "name": "C5 CANCEL",
     "alias": "WC",
-    "detail": "Cancel pending request"
+    "detail": "Cancels a C5 request that is still pending."
   },
   {
     "name": "C5 PING",
     "alias": "WP",
-    "detail": "Start direct diagnostic"
+    "detail": "Starts a direct round-trip check to the C5."
   },
   {
     "name": "C5 STATUS",
     "alias": "WS",
-    "detail": "Start C5 status request"
+    "detail": "Asks the C5 for its status."
   },
   {
     "name": "C5 MEMORY",
     "alias": "WM",
-    "detail": "Start C5 heap request"
+    "detail": "Asks the C5 for its free heap."
   },
   {
     "name": "C5 REMOTE INFO",
     "alias": "WI",
-    "detail": "Remote chip info"
+    "detail": "The C5's own chip details."
   },
   {
     "name": "C5 VERSION",
     "alias": "WV",
-    "detail": "Remote firmware"
+    "detail": "The firmware the C5 is running."
   },
   {
     "name": "C5 NETINFO",
     "alias": "WN",
-    "detail": "Remote network"
+    "detail": "The C5's network state."
   },
   {
     "name": "C5 CHANNEL",
     "alias": "WCH",
-    "detail": "Remote channel"
+    "detail": "The radio channel the C5 is on."
   },
   {
     "name": "C5 UPTIME",
     "alias": "WU",
-    "detail": "Remote uptime"
+    "detail": "How long the C5 has been up."
   },
   {
     "name": "C5 COMMANDS",
     "alias": "WLS",
-    "detail": "Remote command inventory (v6.7)"
+    "detail": "The commands the connected C5 image offers (v6.7)."
   },
   {
     "name": "C5 WIFI HELP",
     "alias": "WWH",
-    "detail": "Remote Wi-Fi help"
+    "detail": "The C5's own Wi-Fi help."
   },
   {
     "name": "C5 WIFI SCAN24",
     "alias": "W24",
-    "detail": "2.4 GHz AP discovery"
+    "detail": "Asks the C5 to find 2.4 GHz access points."
   },
   {
     "name": "C5 WIFI SCAN5",
     "alias": "W5",
-    "detail": "5 GHz AP discovery"
+    "detail": "Asks the C5 to find 5 GHz access points, which this board cannot hear on its own."
   },
   {
     "name": "C5 CAPS",
     "alias": "WCP",
-    "detail": "Remote capability list"
+    "detail": "What the connected C5 image can do."
   },
   {
     "name": "C5 TIME",
     "alias": "WT",
-    "detail": "Remote time"
+    "detail": "The C5's clock."
   },
   {
     "name": "C5 BRIDGE STATUS",
     "alias": "WB",
-    "detail": "Remote bridge status"
+    "detail": "The health of the C5 bridge link."
   },
   {
     "name": "MARKET STATUS",
     "alias": "MKT",
-    "detail": "Desktop market guidance"
+    "detail": "Market data lives in the desktop Lab; the S3 has no provider."
   },
   {
     "name": "TAPE",
     "alias": "TP",
-    "detail": "Desktop ticker guidance"
+    "detail": "The ticker lives in the desktop Lab."
   },
   {
     "name": "LAB EVIDENCE STATUS",
     "alias": "LES",
-    "detail": "Read volatile edge journal status"
+    "detail": "The live edge journal: how many samples it holds, how many pages, and any drops."
   },
   {
     "name": "LAB EVIDENCE SNAPSHOT",
     "alias": "LEF",
-    "detail": "Freeze metadata-only journal copy"
+    "detail": "Freezes a metadata-only copy of the journal so it can be read out."
   },
   {
     "name": "LAB EVIDENCE PAGE",
     "alias": "LEP",
-    "detail": "Read frozen journal page 1-8"
+    "detail": "Reads one frozen journal page (1-8)."
   },
   {
     "name": "C5 PEER",
     "alias": "CPR",
-    "detail": "Observed bridge identity and freshness"
+    "detail": "The bridge identity the device has observed, and how fresh it is."
   },
   {
     "name": "ZT",
     "alias": "",
-    "detail": "Zigbee/Thread card summary + help"
+    "detail": "A summary of the Zigbee/Thread card, with its own help."
   },
   {
     "name": "ZT STATUS",
     "alias": "ZTS",
-    "detail": "NH-MESH view; queues C5 refresh"
+    "detail": "The local NH-MESH view; queues a refresh from the C5."
   },
   {
     "name": "ZT KEY STATUS",
     "alias": "",
-    "detail": "Zigbee/Thread key fingerprint only"
+    "detail": "The Zigbee/Thread key fingerprint only, never the key itself."
   },
   {
     "name": "ZT KEY CLEAR",
     "alias": "",
-    "detail": "Erase Cardputer Zigbee/Thread key"
+    "detail": "Erases the Cardputer's Zigbee/Thread key."
   },
   {
     "name": "ZT DO",
     "alias": "",
-    "detail": "Signed op, e.g. ZT DO ZB PERMIT 60"
+    "detail": "Signs and sends one mesh operation, e.g. ZT DO ZB PERMIT 60."
   }
 ];

@@ -1,10 +1,7 @@
 #pragma once
 #include "LineInput.h"
 namespace NH {
-// Stage 4: Dictionary folded into the Terminal (Fn+D overlay) -- no longer a distinct mode. It
-// was the last entry here, so removing it doesn't renumber any other mode.
-// Stage 5: Console (isolated local web) folded into Network as its CONSOLE page. Web was not the
-// last mode, so Settings moves from index 8 to 7; Lab module ids, not indices, identify modules.
+// In the order of the shared Lab contract. The Lab knows a module by its id, never by its position here.
 enum class Mode : uint8_t { Standalone, Wexp, Nfc, Radio, Ble, System, Network, Settings, Count };
 struct ModeCard { const char* title; const char* detail; const char* availability; };
 constexpr ModeCard cards[] = {
