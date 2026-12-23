@@ -567,6 +567,9 @@ void carouselScreen(){
 }
 #include "MeshDeck.h"
 namespace Console {
+// Public drafts survive navigation in RAM. A private draft never enters this buffer.
+static char meshPublicDraft[121]{};
+static bool meshDraftOnly=true;
 static void meshCoreScreen(){
  using namespace NHMesh;using NH::Type::COLS;constexpr unsigned rows=NH::Type::ROWS;char b[80],c[24];
  // News about the session shows at once; the last notice also stays on the second status card.
@@ -576,9 +579,11 @@ static void meshCoreScreen(){
   screen(PG_MESH+8);snprintf(b,sizeof b,"%s %u/120",dm?"DIRECT":"PUBLIC",draftLen);header("MESHCORE",b,dm?SIGNAL:AMBER);
   const unsigned line=draftLen/COLS,first=line>2?line-2:0; // fixed breaks; the view follows the cursor
   for(unsigned i=0;i<3;++i){const unsigned at=(first+i)*COLS;if(at>draftLen){text(i,"");continue;}unsigned n=draftLen-at;if(n>COLS)n=COLS;memcpy(b,draft+at,n);if(n<COLS&&draftLen<120)b[n++]='_';b[n]=0;text(i,b);}
-  if(armed)bar(3,L("TX ARMED"),dm?L("DIRECT"):L("NOT PRIVATE"),RED);else text(3,"NOT ARMED: ESC, THEN A",AMBER);
+  if(armed&&(dm||!meshDraftOnly))bar(3,L("TX ARMED"),dm?L("DIRECT"):L("NOT PRIVATE"),RED);else text(3,"TX LOCKED",AMBER);
   entryBox(0,3);
-  footer("ENTER","SEND","ESC","CANCEL");done();return;
+  if(!dm&&(meshDraftOnly||!canSend()))footer("ENTER","SAVE","ESC","BACK");
+  else footer("ENTER","SEND","ESC","BACK");
+  done();return;
  }
  if(page==0){
   screen(PG_MESH);header("MESHCORE","STATUS 1/3");
@@ -602,7 +607,7 @@ static void meshCoreScreen(){
   pages((total+rows-1)/rows,first/rows);footer("D","MESSAGE","H","KEYS");
  }else{
   const Msg* m=message();screen(PG_MESH+0x10+inboxIndex);header("MESHCORE","INBOX 3/3");
-  if(!m)text(0,"NO MESSAGES RECEIVED",MUTED);
+  if(!m){text(0,"NO MESSAGES RECEIVED",MUTED);text(1,meshPublicDraft[0]?"P  Resume public draft":"P  Write public draft",IVORY);text(2,"Left/right changes tab",MUTED);}
   else{
    static char lines[12][COLS+1];const unsigned used=NH::Type::wrap(m->text,lines,12);snprintf(c,sizeof c,"%u/%u",inboxIndex+1,count);
    for(unsigned at=0;at<used||!at;at+=3)if(card()){paint(0,m->from,SIGNAL,c,MUTED);for(unsigned k=0;k<3&&at+k<used;++k)text(1+k,lines[at+k]);}
@@ -615,8 +620,14 @@ static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
  using namespace NHMesh;const auto& keys=M5Cardputer.Keyboard.keysState();const uint32_t now=millis();
  auto say=[](const char* s){notice=s;toast(s);};
  if(compose){
-  if(escape){compose=false;return;}if(del&&draftLen)draft[--draftLen]=0;if(enter){sendDraft();toast(notice);return;}
+  if(escape){compose=false;return;}
+  if(del&&draftLen)draft[--draftLen]=0;
+  if(enter){
+   if(!dm&&(meshDraftOnly||!canSend())){compose=false;say(draftLen?"DRAFT HELD / NOT SENT":"EMPTY / NOT SENT");return;}
+   sendDraft();if(!dm&&!draftLen)meshPublicDraft[0]=0;toast(notice);return;
+  }
   if(!keys.fn&&!keys.ctrl)for(char c:keys.word)if(c>=32&&c<=126){if(draftLen<120){draft[draftLen++]=c;draft[draftLen]=0;}else toast("FULL AT 120 CHARACTERS");}
+  if(!dm)memcpy(meshPublicDraft,draft,draftLen+1);
   return;
  }
  if(escape||del){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back();return;}
@@ -640,7 +651,8 @@ static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
   if(c=='L'){if(const char* why=active()?"STOP LISTENING FIRST":fieldBusy()?busyWhy():nullptr)toast(why);else{lab=!lab;say(lab?"LAB PROFILE / TX LOCKED":"BOSTON RX ONLY");}}
   else if(c=='A')say(policy.arm(now,true,clockOK())?"TX ARMED / LAB ONLY":"ARM REFUSED / CHECK LAB UTC");
   else if(c=='V')say(canSend()&&chat->advert()?"ADVERT QUEUED":"ADVERT BLOCKED");
-  else if(c=='P'||c=='D'){if(!canSend()){say("TX LOCKED / BUSY");break;}ContactInfo contact;if(c=='D'&&!selectedContact(contact)){say("SELECT CONTACT FIRST");break;}dm=c=='D';compose=true;draftLen=0;draft[0]=0;}
+  else if(c=='P'){meshDraftOnly=!canSend();dm=false;compose=true;draftLen=strlen(meshPublicDraft);memcpy(draft,meshPublicDraft,draftLen+1);}
+  else if(c=='D'){if(!canSend()){say("TX LOCKED / BUSY");break;}ContactInfo contact;if(!selectedContact(contact)){say("SELECT CONTACT FIRST");break;}dm=true;compose=true;draftLen=0;draft[0]=0;}
   else unused();
   break;
  }
@@ -1304,7 +1316,7 @@ void displayTick(uint32_t now){
  if(!changed && next!=NH::Screen::Status){dirty=false;return;}
  if(!(next==NH::Screen::Status&&(commandOverlay||(nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)))))terminalValid=false;
  if(next==NH::Screen::Status&&radioNotice[0]){toast(radioNotice);radioNotice[0]=0;} // TEXT: why nothing was armed or sent
- if(next==NH::Screen::Idle){BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
+ if(next==NH::Screen::Idle){NHMesh::policy.armed=false;BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
  else if(helpOpen)helpScreen(helpFor());
  else if(commandOverlay)statusScreen();
