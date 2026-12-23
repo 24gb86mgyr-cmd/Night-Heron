@@ -30,6 +30,8 @@ with sync_playwright() as p:
     html=html.replace('<link rel="stylesheet" href="contract.css">','<style>'+ (root/'contract.css').read_text()+'</style>')
     html=html.replace('<script src="contract.js"></script>','<script>'+ (root/'contract.js').read_text()+'</script>')
     html=html.replace('<script src="dictionary.js"></script>','<script>'+ (root/'dictionary.js').read_text()+'</script>')
+    for name in ('flash-core.js','flasher.js'):
+        html=html.replace(f'<script src="{name}"></script>','<script>'+(root/name).read_text()+'</script>')
     js=(root/'app.js').read_text()
     # Prevent navigation/history policy restrictions in test; all view transitions still run.
     js=js.replace("window.history.replaceState(null,'','#'+id)","void id")
@@ -41,7 +43,7 @@ with sync_playwright() as p:
     page.set_content(html);page.locator('.tile').last.wait_for();assert page.locator('.tile').count()==8
     assert page.locator('#overview-metrics').inner_text().find('DISCONNECTED')>=0
     page.screenshot(path=str(Path(os.environ.get('NH_PREVIEW_DIR',tempfile.gettempdir()))/'Night-Heron-Lab-R030-Preview.png'),full_page=True)
-    for mid in ['terminal','wexp','nfc','radio','ble','system','wifi','settings','weather','home']:
+    for mid in ['terminal','wexp','nfc','radio','ble','system','wifi','settings','weather','flash','home']:
         page.locator(f'[data-view="{mid}"]').click();assert page.locator('#main').inner_text()
     page.locator('[data-view="terminal"]').click();page.locator('#dict-search').fill('GNSS');assert page.locator('tbody tr').count()>0
     page.locator('#connect').click();page.wait_for_function("document.querySelector('#usb-badge').textContent.includes('VERIFIED')&&!document.querySelector('#usb-badge').textContent.includes('UNVERIFIED')")
@@ -81,4 +83,4 @@ with sync_playwright() as p:
     page.evaluate("window.contractID='legacy'");page.evaluate(mock);page.locator('#connect').click();page.wait_for_function("document.querySelector('#link-status').textContent.includes('contract mismatch')");page.locator('[data-view="wifi"]').click();assert page.locator('[data-collect="merged"]').is_disabled() and page.locator('[data-send="SURVEY START"]').is_disabled();page.locator('#disconnect').click();page.wait_for_function("document.querySelector('#usb-badge').textContent.includes('DISCONNECTED')")
     assert not errors, errors
     browser.close()
-srv.shutdown();print('PASS: 9-module deck, all routes, dictionary filter (terminal), fragmented USB mock handshake, POWER parsing, repeated snapshots, C5 result polling, merged survey, contract, prohibited command rejection, stale data after disconnect, mobile layout; no JavaScript errors.')
+srv.shutdown();print('PASS: 8-module deck, all routes, dictionary filter (terminal), fragmented USB mock handshake, POWER parsing, repeated snapshots, C5 result polling, merged survey, contract, prohibited command rejection, stale data after disconnect, mobile layout; no JavaScript errors.')
