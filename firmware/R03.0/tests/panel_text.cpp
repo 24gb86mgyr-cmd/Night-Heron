@@ -15,7 +15,7 @@ static int differ(const Face& f,char a,char b){int n=0;for(int y=0;y<f.h;++y)for
 int main(){
  // Release requirement: capitals of at least 15 px (1.65 mm) everywhere, twice that apart from the large face.
  assert(Body.cap>=15&&Term.cap>=15&&Hero.cap>=21);
- for(const Face& f:{Body,Title,Hero,Term}){
+ for(const Face& f:{Body,Wide,Title,Hero,Term}){
   int top,bottom;
   for(char c:{'H','E','T','8','5'}){rows(f,c,top,bottom);assert(top>=capTop(f)-1&&top<=capTop(f)+1&&bottom>=f.base-2&&bottom<=f.base);} // cap and base describe the drawn shapes
   for(int c=33;c<127;++c){rows(f,char(c),top,bottom);assert(bottom>=0);}                    // every printable character draws something

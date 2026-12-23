@@ -29,7 +29,7 @@ constexpr uint16_t mix(uint16_t f,uint16_t b,unsigned a){ // a of 256
 }
 // One run of text in a strip, and the color it glows in.
 struct Ink{const char* s;size_t n;int x;uint16_t c,halo;};
-constexpr int HALO=3;constexpr unsigned HALO_MOST=40; // how far it reaches, and how bright it gets, of 256
+constexpr int HALO=3;constexpr unsigned HALO_MOST=58; // how far it reaches, and how bright it gets, of 256
 // Paints one opaque strip: background, halo and letters in a single pass, so nothing flickers.
 // ty is the top of the glyph boxes; a strip shorter than the box trims it.
 static void strip(const NH::Type::Face& f,int x0,int y,int w,int h,int ty,const Ink* ink,unsigned inks,uint16_t bg=BG){
@@ -54,7 +54,9 @@ static void strip(const NH::Type::Face& f,int x0,int y,int w,int h,int ty,const 
    if(k){
     const unsigned a=s[x];
     if(a<15){unsigned v=0;for(int r=-HALO;r<=HALO;++r)v+=bell[r+HALO]*soft[unsigned(g+r+SPAN)%SPAN][x];v>>=6;if(v)c=mix(ink[k-1].halo,bg,v>HALO_MOST?HALO_MOST:v);}
-    if(a)c=a==15?ink[k-1].c:blend(ink[k-1].c,c,a);
+    if(a==15){const uint8_t* up=sharp[unsigned(g-1+SPAN)%SPAN];const uint8_t* dn=sharp[unsigned(g+1+SPAN)%SPAN]; // the core of a tube 3 px thick burns white
+     c=f.h>21&&x>0&&x+1<W&&s[x-1]>11&&s[x+1]>11&&up[x]>11&&dn[x]>11?mix(IVORY,ink[k-1].c,140):ink[k-1].c;}
+    else if(a)c=blend(ink[k-1].c,c,a);
    }
    line[x]=c;
   }
@@ -170,27 +172,28 @@ static void hero2(const char* s,uint16_t c){
  strip(Hero,0,UNDER_TOP+4,BODY_W,Hero.h+4,UNDER_TOP+6,&k,1);
 }
 // The plate: a green name with a pink stroke under it, and what is on the right in amber.
-static void plate(const Ink* k,unsigned n,int from,int to,uint16_t bg=PLATE,uint16_t stroke=NEON){
- using namespace NH::Type;strip(Body,0,0,W,HEAD_H-1,HEAD_Y,k,n,bg);auto& d=M5Cardputer.Display;
+static void plate(const NH::Type::Face& f,const Ink* k,unsigned n,int from,int to,uint16_t bg=PLATE,uint16_t stroke=NEON){
+ using namespace NH::Type;strip(f,0,0,W,HEAD_H-1,HEAD_Y,k,n,bg);auto& d=M5Cardputer.Display;
  for(int y=HEAD_H-1;y<=HEAD_H;++y){const uint16_t c=y==HEAD_H?RULE:bg;if(from)d.drawFastHLine(0,y,from,c);d.drawFastHLine(from,y,to-from,stroke);d.drawFastHLine(to,y,W-to,c);}
 }
 static void header(const char* title,const char* right,uint16_t rc=AMBER,uint16_t bg=PLATE,uint16_t tc=SIGNAL){
  using namespace NH::Type;char a[COLS+1],b[COLS+1];const size_t nb=fit(right,b,COLS),na=fit(title,a,nb?COLS-nb-1:COLS);if(bg==AMBER){bg=PLATE;tc=AMBER;rc=IVORY;} // AMBER: an action that waits for a yes
- const int wa=wide(Body,a,na);const Ink k[2]={{a,na,LEFT,tc,tc},{b,nb,RIGHT_EDGE-wide(Body,b,nb),rc,rc}};plate(k,2,0,LEFT+wa+2,bg,tc==AMBER?AMBER:NEON);
+ const Face& f=int(na+nb+1)*Wide.w<=RIGHT_EDGE-LEFT?Wide:Body;
+ const int wa=wide(f,a,na);const Ink k[2]={{a,na,LEFT,tc,tc},{b,nb,RIGHT_EDGE-wide(f,b,nb),rc,rc}};plate(f,k,2,0,LEFT+wa+2,bg,tc==AMBER?AMBER:NEON);
 }
 // A plate with two tabs; the pink stroke is under the open one. The dot repeats the state color.
 static void tabs(const char* a,const char* b,bool second,uint16_t dot){
  using namespace NH::Type;Ink k[2];int x=LEFT,from=0,to=0;
- for(int i=0;i<2;++i){const char* s=i?b:a;const bool on=(i==1)==second;const size_t n=strlen(s);const int w=wide(Body,s,n);k[i]={s,n,x,on?SIGNAL:MUTED,on?SIGNAL:PLATE};if(on){from=x==LEFT?0:x-2;to=x+w+2;}x+=w+16;}
- plate(k,2,from,to);M5Cardputer.Display.fillCircle(W-12,HEAD_H/2-1,5,dot);
+ for(int i=0;i<2;++i){const char* s=i?b:a;const bool on=(i==1)==second;const size_t n=strlen(s);const int w=wide(Wide,s,n);k[i]={s,n,x,on?SIGNAL:MUTED,on?SIGNAL:PLATE};if(on){from=x==LEFT?0:x-2;to=x+w+2;}x+=w+16;}
+ plate(Wide,k,2,from,to);M5Cardputer.Display.fillCircle(W-12,HEAD_H/2-1,5,dot);
 }
 // At most two hints: the main action on the left, one more on the right. Everything else is under H.
 constexpr int HINT_GAP=6;static uint16_t footPlate=PAPER; // the home screen has none
 static void hints(const char* k1,const char* a1,const char* k2,const char* a2,uint16_t c2=IVORY){
  using namespace NH::Type;if(toastOn)return;const size_t n1=strlen(k1),n2=strlen(a1),n3=strlen(k2),n4=strlen(a2);
- const int at4=RIGHT_EDGE-wide(Body,a2,n4),at3=at4-(n3?wide(Body,k2,n3)+HINT_GAP:0);const uint16_t bg=footPlate;
- const Ink k[4]={{k1,n1,LEFT,SIGNAL,SIGNAL},{a1,n2,LEFT+wide(Body,k1,n1)+HINT_GAP,IVORY,bg},{k2,n3,at3,SIGNAL,SIGNAL},{a2,n4,at4,c2,bg}};
- M5Cardputer.Display.drawFastHLine(0,FOOT_TOP,W,bg==BG?BG:RULE);strip(Body,0,FOOT_Y,W,H-FOOT_Y,FOOT_Y,k,4,bg);
+ const Face& f=int(n1+n2+n3+n4+1)*Wide.w+2*HINT_GAP<=RIGHT_EDGE-LEFT?Wide:Body;const int at4=RIGHT_EDGE-wide(f,a2,n4),at3=at4-(n3?wide(f,k2,n3)+HINT_GAP:0);const uint16_t bg=footPlate;
+ const Ink k[4]={{k1,n1,LEFT,SIGNAL,SIGNAL},{a1,n2,LEFT+wide(f,k1,n1)+HINT_GAP,IVORY,IVORY},{k2,n3,at3,SIGNAL,SIGNAL},{a2,n4,at4,c2,c2}};
+ M5Cardputer.Display.drawFastHLine(0,FOOT_TOP,W,bg==BG?BG:RULE);strip(f,0,FOOT_Y,W,H-FOOT_Y,FOOT_Y,k,4,bg);
 }
 template<size_t A,size_t B,size_t C,size_t D> static void footer(const char (&k1)[A],const char (&a1)[B],const char (&k2)[C],const char (&a2)[D]){static_assert(A+B+C+D-4<=20,"footer hints are too long");hints(k1,a1,k2,a2);}
 template<size_t A,size_t B> static void footer(const char (&k)[A],const char (&a)[B]){static_assert(A+B-2<=21,"footer hint is too long");hints(k,a,"","");}
