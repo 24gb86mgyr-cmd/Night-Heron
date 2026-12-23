@@ -24,5 +24,8 @@ with tempfile.TemporaryDirectory() as t:
         if f.suffix in (".c",".h") and f.name!="seed.c": shutil.copy2(f,dest/"src"/f.name)
     shutil.copy2(repo/"license.txt",dest/"MESHCORE-LICENSE.txt")
     shutil.copy2(repo/"lib"/"ed25519"/"license.txt",dest/"ED25519-LICENSE.txt")
-    (dest/"library.json").write_text(json.dumps({"name":"NHMeshCore","version":"1.0.0","frameworks":["arduino"],"platforms":["espressif32"],"dependencies":{"rweather/Crypto":"0.4.0"}}))
+    # Keep the bundled Ed25519 helper symbols private to this PlatformIO library.
+    # LibSSH exports identically named functions with different signatures.
+    flags=["-D"+s+"=nh_mesh_"+s for s in ("sha512","sha512_init","sha512_update","sha512_final")]
+    (dest/"library.json").write_text(json.dumps({"name":"NHMeshCore","version":"1.0.0","frameworks":["arduino"],"platforms":["espressif32"],"build":{"flags":flags},"dependencies":{"rweather/Crypto":"0.4.0"}}))
 print("Prepared pinned MeshCore",rev)

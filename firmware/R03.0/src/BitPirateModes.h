@@ -32,7 +32,10 @@ inline unsigned compatNumber(const char* s){
  return 0;
 }
 inline const char* scopedDiagnostic(unsigned mode,const char* cmd){
+ // SCAN, STOP and STATUS are universal words; a mode only decides what they act on.
  if(mode==26){
+  if(!strcmp(cmd,"SCAN"))return "C5 WIFI SCAN24";
+  if(!strcmp(cmd,"STOP"))return "C5 CANCEL";
   if(!strcmp(cmd,"PING"))return "C5 PING";
   if(!strcmp(cmd,"VERSION"))return "C5 VERSION";
   if(!strcmp(cmd,"STATUS"))return "C5 STATUS";
@@ -58,7 +61,9 @@ inline const char* scopedDiagnostic(unsigned mode,const char* cmd){
   if(!strcmp(cmd,"ZB SCAN"))return "C5 ZB SCAN";
  }
  if(mode==13){if(!strcmp(cmd,"SCAN"))return "BLE SCAN";if(!strcmp(cmd,"STOP"))return "BLE CANCEL";if(!strcmp(cmd,"STATUS"))return "BLE STATUS";}
- if(mode==24){if(!strcmp(cmd,"RX"))return "LORA RX";if(!strcmp(cmd,"INIT"))return "LORA INIT";if(!strcmp(cmd,"STOP"))return "LORA STOP";if(!strcmp(cmd,"STATUS"))return "LORA STATUS";}
- return cmd;
+ if(mode==14){if(!strcmp(cmd,"STATUS"))return "NETINFO";if(!strcmp(cmd,"STOP"))return "SURVEY CANCEL";}
+ if(mode==5&&!strcmp(cmd,"STATUS"))return "BUS INFO";
+ if(mode==24){if(!strcmp(cmd,"SCAN"))return "LORA RX";if(!strcmp(cmd,"RX"))return "LORA RX";if(!strcmp(cmd,"INIT"))return "LORA INIT";if(!strcmp(cmd,"STOP"))return "LORA STOP";if(!strcmp(cmd,"STATUS"))return "LORA STATUS";}
+ return strcmp(cmd,"SCAN")?cmd:"SURVEY START";
 }
 }
