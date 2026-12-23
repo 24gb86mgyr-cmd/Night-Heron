@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Query PHOSPHOR over a directly connected Linux USB serial port."""
+import argparse
+import fcntl
+import json
+import os
+import re
+import select
+import sys
+import termios
+import time
+import tty
+from pathlib import Path
+
+COMMANDS = {
+    'system': (b'SYSTEM', {
+        'cpu_mhz': r'^ESP32-S3 cores=\d+ revision=\d+ CPU=(\d+) MHz$',
+        'flash_bytes': r'^Flash=(\d+) bytes reset=\d+$',
+    }),
+    'power': (b'POWER STATUS', {
+        'battery_percent': r'^BATTERY_PCT=(\d+) \(estimate\)$',
+        'vbus_mv': r'^VBUS_MV=(\d+)$',
+        'reset_code': r'^RESET=(\d+) HEAP=',
+        'heap_bytes': r'^RESET=\d+ HEAP=(\d+) ',
+    }),
+    'gnss': (b'GPS STATUS', {
+        'fix': r'^FIX=(LIVE|STALE|NONE) quality=\d+ satellites=\d+$',
+        'quality': r'^FIX=\w+ quality=(\d+) satellites=\d+$',
+        'satellites': r'^FIX=\w+ quality=\d+ satellites=(\d+)$',
+        'fix_age_ms': r'^(?:LAST_FIX=STALE )?LAT=[-\d.]+ LON=[-\d.]+ AGE_MS=(\d+)(?: UTC=.*)?$',
+    }),
+    'lora': (b'LORA STATUS', {
+        'rx_packets': r'^RX packets=(\d+) errors=\d+ last bytes=',
+        'rx_errors': r'^RX packets=\d+ errors=(\d+) last bytes=',
+        'rssi_dbm': r'^RSSI=(-?\d+\.\d+) dBm SNR=',
+        'snr_db': r'^RSSI=-?\d+\.\d+ dBm SNR=(-?\d+\.\d+) dB$',
+    }),
+}
+
+
+def exchange(fd, command, timeout=3):
+    deadline = time.monotonic() + timeout
+    request = command + b'\n'
+    if os.write(fd, request) != len(request):
+        raise OSError('short USB write')
+    reply = bytearray()
+    while len(reply) < 4096:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            raise TimeoutError('no complete PHOSPHOR reply')
+        chunk = os.read(fd, 4096 - len(reply))
+        if not chunk:
+            raise OSError('USB disconnected')
+        reply.extend(chunk)
+        if reply.endswith(b'NH> '):
+            return reply[:-4].decode('ascii', 'replace').replace('\r', '').strip()
+    raise OSError('PHOSPHOR reply exceeds limit')
+
+
+def project(fields, reply):
+    values = {}
+    for key, pattern in fields.items():
+        match = re.search(pattern, reply, re.MULTILINE)
+        if match:
+            value = match[1]
+            values[key] = value if key == 'fix' else float(value) if '.' in value else int(value)
+    if not values:
+        raise ValueError('firmware returned no recognized data for this view')
+    return values
+
+
+def query(device, view):
+    fd = os.open(device, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.ioctl(fd, termios.TIOCEXCL)
+        tty.setraw(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[2] = (attrs[2] | termios.CLOCAL) & ~(termios.HUPCL | termios.CSTOPB | termios.CRTSCTS)
+        attrs[4] = attrs[5] = termios.B115200
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        termios.tcflush(fd, termios.TCIOFLUSH)
+        # CLI4 marks control bytes as invalid. End any abandoned input without executing it.
+        boundary = exchange(fd, b'\x01')
+        if not boundary.endswith('ERR line too long or non-ASCII'):
+            raise ValueError('could not establish the CLI4 input boundary')
+        version = exchange(fd, b'VERSION')
+        if not re.fullmatch(r'Night Heron ADV [A-Za-z0-9._-]+ / CLI4', version):
+            raise ValueError('connected device did not identify as PHOSPHOR CLI4')
+        views = COMMANDS if view == 'report' else (view,)
+        report = {}
+        for name in views:
+            command, fields = COMMANDS[name]
+            report[name] = project(fields, exchange(fd, command))
+        return {'schema': 'NH-PHOSPHOR-STATUS-1', 'version': version, **report}
+    finally:
+        os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--device', required=True, type=Path, help='explicit Cardputer USB tty')
+    parser.add_argument('view', choices=['report', *COMMANDS])
+    args = parser.parse_args()
+    if not args.device.resolve().is_relative_to('/dev'):
+        parser.error('use a Linux USB tty under /dev')
+    try:
+        print(json.dumps(query(args.device, args.view), indent=2))
+    except (OSError, ValueError) as exc:
+        print(f'PHOSPHOR status unavailable: {exc.strerror if isinstance(exc, OSError) and exc.strerror else exc}',
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
