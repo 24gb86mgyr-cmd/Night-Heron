@@ -2,39 +2,72 @@
 // Drawing primitives shared by every PHOSPHOR screen. main.cpp includes this once, in its display
 // section. Geometry and type sizes live in PanelText.h.
 //
+// The look is the 14 December one: a dark plate with a green name, a pink stroke under it and an amber
+// counter, full-color neon signs, thin round letters. The letters are now 15 px tall, with a faint halo that
+// always leaves them 4.5:1 contrast; tests/screens measures that on every screen.
+//
 // A screen calls screen(id), then header / hero / rows / footer, then done(). Text is painted in
-// opaque cells, so a live value is overwritten in place: the panel is cleared only when the screen
+// opaque strips, so a live value is overwritten in place: the panel is cleared only when the screen
 // changes, and values that update every second do not blink.
 #ifndef NH_TEXT_PROBE
-#define NH_TEXT_PROBE(face,x,y,s,n,fg,bg,rows) ((void)0)  // tests/screens records what was drawn
+#define NH_TEXT_PROBE(face,x,y,s,n,fg,bg,rows) ((void)0)  // tests/screens records what was drawn; called just after
 #endif
 namespace Console {
-// Lab display palette, quantized to the native RGB565 panel.
+// The palette of 14 December, quantized to the native RGB565 panel.
 constexpr uint16_t rgb565(unsigned r,unsigned g,unsigned b){return uint16_t(((r&248)<<8)|((g&252)<<3)|(b>>3));}
 constexpr uint16_t BG=0,IVORY=rgb565(237,246,252),MUTED=rgb565(166,188,205);
 constexpr uint16_t AMBER=rgb565(255,191,80),SIGNAL=rgb565(75,255,155),RED=NHLab::DANGER,VIOLET=rgb565(91,210,255),NEON=rgb565(245,86,235);
-constexpr uint16_t BAR=rgb565(24,46,64),RULE=rgb565(41,71,93),MARK=rgb565(82,108,128);
+constexpr uint16_t PLATE=rgb565(20,38,60),PAPER=rgb565(16,30,46),ACTIVE=rgb565(28,58,77),RULE=rgb565(41,71,93),MARK=rgb565(82,108,128);
 using NH::Type::L;using NH::Type::HL;
 
 static uint16_t blend(uint16_t f,uint16_t b,unsigned a){
  const unsigned i=15-a;
  return uint16_t((((b>>11)*i+(f>>11)*a+7)/15)<<11|(((b>>5&63)*i+(f>>5&63)*a+7)/15)<<5|((b&31)*i+(f&31)*a+7)/15);
 }
-// One run of text in opaque cells. rows trims the cell where a bar is shorter than the glyph box.
-static int put(const NH::Type::Face& f,int x,int y,const char* s,size_t n,uint16_t fg,uint16_t bg,int rows=255){
- static uint16_t cell[NH::Type::Hero.w*NH::Type::Hero.h];uint16_t shade[16];
- for(unsigned a=0;a<16;++a)shade[a]=blend(fg,bg,a);
- if(rows>f.h)rows=f.h;
- const unsigned size=(f.w*f.h+1u)/2;const int pixels=f.w*rows;
- NH_TEXT_PROBE(f,x,y,s,n,fg,bg,rows);
- auto& d=M5Cardputer.Display;d.startWrite();
- for(size_t i=0;i<n;++i,x+=f.w){
-  const uint8_t* bits=f.bits+NH::Type::glyph(s[i])*size;
-  for(int p=0;p<pixels;++p)cell[p]=shade[(bits[p>>1]>>((p&1)?0:4))&15];
-  d.pushImage(x,y,f.w,rows,reinterpret_cast<const lgfx::rgb565_t*>(cell));
- }
- d.endWrite();return x;
+constexpr uint16_t mix(uint16_t f,uint16_t b,unsigned a){ // a of 256
+ return uint16_t((((b>>11)*(256-a)+(f>>11)*a+128)>>8)<<11|(((b>>5&63)*(256-a)+(f>>5&63)*a+128)>>8)<<5|((b&31)*(256-a)+(f&31)*a+128)>>8);
 }
+// One run of text in a strip, and the color it glows in.
+struct Ink{const char* s;size_t n;int x;uint16_t c,halo;};
+constexpr int HALO=3;constexpr unsigned HALO_MOST=40; // how far it reaches, and how bright it gets, of 256
+// Paints one opaque strip: background, halo and letters in a single pass, so nothing flickers.
+// ty is the top of the glyph boxes; a strip shorter than the box trims it.
+static void strip(const NH::Type::Face& f,int x0,int y,int w,int h,int ty,const Ink* ink,unsigned inks,uint16_t bg=BG){
+ constexpr int W=NH::Type::W,SPAN=2*HALO+1;constexpr uint8_t bell[SPAN]={1,2,3,4,3,2,1}; // sums to 16
+ static uint8_t sharp[SPAN][W],soft[SPAN][W],who[W];static uint16_t line[W];
+ const unsigned size=(f.w*f.h+1u)/2;
+ memset(who,0,sizeof who);
+ for(int out=HALO;out>=0;out-=HALO)for(unsigned k=0;k<inks;++k)if(ink[k].n){ // halos first, then the letters' own ground
+  int a=ink[k].x-out,b=ink[k].x+NH::Type::wide(f,ink[k].s,ink[k].n)+out;if(a<x0)a=x0;if(b>x0+w)b=x0+w;for(int x=a;x<b;++x)who[x]=uint8_t(k+1);}
+ auto load=[&](int g){ // glyph row g, and the same row blurred sideways
+  uint8_t* s=sharp[unsigned(g+SPAN)%SPAN];uint8_t* o=soft[unsigned(g+SPAN)%SPAN];memset(s,0,W);memset(o,0,W);if(g<0||g>=f.h)return;
+  for(unsigned k=0;k<inks;++k){int at=ink[k].x;for(size_t i=0;i<ink[k].n;++i){const unsigned c=NH::Type::glyph(ink[k].s[i]);const uint8_t* bits=f.bits+c*size;
+   for(int q=0;q<f.w;++q){const int p=g*f.w+q,x=at+q;const uint8_t v=(bits[p>>1]>>((p&1)?0:4))&15;if(v&&x>=0&&x<W&&v>s[x])s[x]=v;}at+=f.adv[c];}}
+  for(int x=x0;x<x0+w;++x)if(who[x]){unsigned v=0;for(int k=-HALO;k<=HALO;++k)if(x+k>=0&&x+k<W)v+=bell[k+HALO]*s[x+k];o[x]=uint8_t(v);}
+ };
+ auto& d=M5Cardputer.Display;d.startWrite();
+ for(int g=y-ty-HALO;g<y-ty+HALO;++g)load(g);
+ for(int j=0;j<h;++j){
+  const int g=y+j-ty;load(g+HALO);const uint8_t* s=sharp[unsigned(g+SPAN)%SPAN];
+  for(int x=x0;x<x0+w;++x){
+   const unsigned k=who[x];uint16_t c=bg;
+   if(k){
+    const unsigned a=s[x];
+    if(a<15){unsigned v=0;for(int r=-HALO;r<=HALO;++r)v+=bell[r+HALO]*soft[unsigned(g+r+SPAN)%SPAN][x];v>>=6;if(v)c=mix(ink[k-1].halo,bg,v>HALO_MOST?HALO_MOST:v);}
+    if(a)c=a==15?ink[k-1].c:blend(ink[k-1].c,c,a);
+   }
+   line[x]=c;
+  }
+  d.pushImage(x0,y+j,w,1,reinterpret_cast<const lgfx::rgb565_t*>(line+x0));
+ }
+ d.endWrite();
+ for(unsigned k=0;k<inks;++k)if(ink[k].n)NH_TEXT_PROBE(f,ink[k].x,ty,ink[k].s,ink[k].n,ink[k].c,bg,y+h-ty<f.h?y+h-ty:f.h);
+}
+// One run of text in its own strip. rows trims the strip where a row is shorter than the glyph box.
+static int put(const NH::Type::Face& f,int x,int y,const char* s,size_t n,uint16_t fg,uint16_t bg,int rows=255){
+ if(!n)return x;const Ink k{s,n,x,fg,fg};const int w=NH::Type::wide(f,s,n);strip(f,x,y,w,rows<f.h?rows:f.h,y,&k,1,bg);return x+w;
+}
+constexpr int RIGHT_EDGE=NH::Type::LEFT+int(NH::Type::COLS)*NH::Type::Body.w; // where right-aligned text ends
 
 // ---- toast: a visible answer to every key that cannot act, and to every result worth reading ----
 constexpr uint32_t TOAST_MS=3000;
@@ -56,7 +89,7 @@ static void screen(uint32_t page,uint8_t brightness=0){
  if(page!=frame.page)cardSel=0;
  if(page!=frame.page||cardSel!=frame.card){d.fillScreen(BG);frame=Frame{};frame.page=page;frame.card=cardSel;toastPainted=false;toastTop=0;}
  else if(toastTop&&!(toastOn&&toastPainted)){ // that toast is over: give back only the strip it covered
-  if(toastTop<NH::Type::FOOT_TOP){d.fillRect(0,toastTop,NH::Type::W,NH::Type::FOOT_TOP-toastTop,BG);frame.kind[(frame.layout==1?NH::Type::UNDER_ROWS:NH::Type::ROWS)-1]=0;frame.shownMarks=0;frame.shownMark=255;frame.once=false;}
+  if(toastTop<NH::Type::FOOT_TOP){M5Cardputer.Display.fillRect(0,toastTop,NH::Type::W,NH::Type::FOOT_TOP-toastTop,BG);frame.kind[(frame.layout==1?NH::Type::UNDER_ROWS:NH::Type::ROWS)-1]=0;frame.shownMarks=0;frame.shownMark=255;frame.once=false;}
   toastTop=0;
  }
  frame.used=frame.cards=frame.marks=frame.mark=0;frame.hero=false;
@@ -79,17 +112,16 @@ static bool claim(unsigned i,uint8_t kind){
  if(frame.kind[i]!=kind){const Band b=band(i);if(frame.kind[i]||kind>1)M5Cardputer.Display.fillRect(0,b.y,NH::Type::BODY_W,b.h,BG);frame.kind[i]=kind;}
  frame.used|=uint8_t(1u<<i);return true;
 }
-// One full-width row: text on the left, text on the right, one background.
+// One full-width row: text on the left, text on the right. On AMBER it is the selected row: a lit plate with a
+// pink stroke at its edge and its value in amber. Any other background is solid.
+static void row(unsigned i,Ink a,Ink b,uint16_t bg){
+ using namespace NH::Type;const Band w=band(i);const Ink k[2]={a,b};strip(Body,0,w.y,BODY_W,w.h,w.y+w.text,k,2,bg);if(bg==ACTIVE)M5Cardputer.Display.fillRect(0,w.y,3,w.h,NEON);
+}
 static bool paint(unsigned i,const char* l,uint16_t lc,const char* r="",uint16_t rc=0,uint16_t bg=BG){
  using namespace NH::Type;if(!claim(i,1))return false;
- const Band w=band(i);const int ty=w.y+w.text,th=w.h-w.text<Body.h?w.h-w.text:Body.h;
- char a[COLS+1],b[COLS+1];const size_t nb=fit(r,b,COLS),na=fit(l,a,nb?(nb+1<COLS?COLS-nb-1:0):COLS);
- const int xa=LEFT+int(na)*Body.w,xb=LEFT+int(COLS-nb)*Body.w,xe=LEFT+int(COLS)*Body.w;
- auto& d=M5Cardputer.Display;d.startWrite();
- d.fillRect(0,w.y,BODY_W,w.text,bg);if(ty+th<w.y+w.h)d.fillRect(0,ty+th,BODY_W,w.y+w.h-ty-th,bg);
- d.fillRect(0,ty,LEFT,th,bg);if(xb>xa)d.fillRect(xa,ty,xb-xa,th,bg);d.fillRect(xe,ty,BODY_W-xe,th,bg);
- put(Body,LEFT,ty,a,na,lc,bg,th);put(Body,xb,ty,b,nb,rc,bg,th);
- d.endWrite();return true;
+ char a[COLS+1],b[COLS+1];const size_t nb=fit(r,b,COLS),na=fit(l,a,nb?(nb+1<COLS?COLS-nb-1:0):COLS);const bool chosen=bg==AMBER;
+ if(chosen){lc=IVORY;rc=AMBER;bg=ACTIVE;}
+ row(i,{a,na,LEFT,lc,lc==BG?bg:lc},{b,nb,RIGHT_EDGE-wide(Body,b,nb),rc,rc==BG?bg:rc},bg);return true;
 }
 // Literals wider than the panel do not compile; wrap the branches of a ?: in L().
 template<size_t N> static void text(unsigned i,const char (&s)[N],uint16_t c=IVORY){paint(i,L(s),c);}
@@ -100,15 +132,13 @@ template<size_t N> static void fact(unsigned i,const char (&label)[N],const char
 template<size_t N> static void fact(unsigned i,const char (&label)[N],unsigned long value,uint16_t c=IVORY){char b[12];snprintf(b,sizeof b,"%lu",value);fact(i,label,b,c);}
 // A counter that shares its row: 9999, then 10k.
 static const char* compact(unsigned long n,char* b,size_t cap,unsigned long most=9999){snprintf(b,cap,n>most?"%luk":"%lu",n>most?n/1000:n);return b;}
-// Solid bar with dark text: the current selection (AMBER) or a state that must not be missed (RED).
+// The current selection (AMBER, a lit plate) or a state that must not be missed (RED, solid with dark text).
 static void bar(unsigned i,const char* l,const char* r="",uint16_t color=AMBER){paint(i,l,BG,r,BG,color);}
-// An editable field: its value sits in a box. Selected, the whole row is a solid bar.
+// An editable field: its value sits in a box. Selected, the whole row is lit and the value turns amber.
 static void choice(unsigned i,const char* label,const char* value,bool selected){
- using namespace NH::Type;auto& d=M5Cardputer.Display;const Band w=band(i);
- size_t n=strlen(value);if(n>COLS)n=COLS;const int x=LEFT+int(COLS-n)*Body.w,bw=int(n)*Body.w;
- if(!selected){if(paint(i,label,MUTED,value,IVORY))d.drawRect(x-3,w.y,bw+5,w.h-1,VIOLET);return;}
- if(!paint(i,label,BG,"",0,AMBER))return;
- d.fillRect(x-3,w.y+1,bw+5,w.h-3,BG);put(Body,x,w.y+w.text,value,n,AMBER,BG,w.h-w.text-2);
+ using namespace NH::Type;size_t n=strlen(value);if(n>COLS)n=COLS;const Band w=band(i);const int bw=wide(Body,value,n),x=RIGHT_EDGE-bw;
+ if(selected){paint(i,label,BG,value,BG,AMBER);return;}
+ if(paint(i,label,MUTED,value,IVORY))M5Cardputer.Display.drawRect(x-3,w.y+1,bw+5,w.h-2,RULE);
 }
 // The outline of a text field that takes typing. Call it after the row below: its lower edge sits just
 // inside that row, clear of tails and the cursor.
@@ -118,44 +148,49 @@ static unsigned paragraph(unsigned i,const char* s,unsigned max,uint16_t c=IVORY
  char rows[NH::Type::ROWS][NH::Type::COLS+1];if(max>NH::Type::ROWS)max=NH::Type::ROWS;
  const unsigned n=NH::Type::wrap(s,rows,max);for(unsigned k=0;k<n;++k)paint(i+k,rows[k],c,"",0,bg);return n;
 }
-static void segmentMeter(int x,int y,int w,int h,unsigned segments,int percent,uint16_t color,uint16_t bg=RULE){
- auto& d=M5Cardputer.Display;if(!segments||w<int(segments)*2||h<=0)return;
- for(unsigned j=0;j<segments;++j){const int left=x+int(j)*w/int(segments),right=x+int(j+1)*w/int(segments)-2,fill=NHPanel::segmentFill(percent,j,segments,right-left);
-  if(fill>0)d.fillRect(left,y,fill,h,color);if(fill<right-left)d.fillRect(left+fill,y,right-left-fill,h,bg);}
+// Lit segments with a bright core, over dark ones.
+static void segmentMeter(int x,int y,int w,int h,unsigned segments,int percent,uint16_t color,uint16_t off=RULE){
+ auto& d=M5Cardputer.Display;if(!segments||w<int(segments)*2||h<=0)return;d.startWrite();
+ for(int r=0;r<h;++r){
+  const int e=r<h-1-r?r:h-1-r;const uint16_t on=!e?mix(color,BG,150):2*e>=h-3?mix(IVORY,color,110):color;
+  for(unsigned j=0;j<segments;++j){const int left=x+int(j)*w/int(segments),right=x+int(j+1)*w/int(segments)-2,fill=NHPanel::segmentFill(percent,j,segments,right-left);
+   if(fill>0)d.fillRect(left,y+r,fill,1,on);if(fill<right-left)d.fillRect(left+fill,y+r,right-left-fill,1,off);}
+ }
+ d.endWrite();
 }
 static void meter(unsigned i,int percent,uint16_t color){if(!claim(i,2))return;const Band w=band(i);segmentMeter(NH::Type::LEFT,w.y+5,232,w.h-11,16,percent,color);}
 // The one large value of a screen. cols limits how much of the line it owns.
 static void hero(const char* s,uint16_t c,size_t cols=NH::Type::HERO_COLS){
- using namespace NH::Type;frame.hero=true;layout();char b[HERO_COLS+1];const size_t n=fit(s,b,cols);
- const int x=put(Hero,LEFT,HERO_TOP+HERO_TEXT,b,n,c,BG,HERO_H-HERO_TEXT),end=cols>=HERO_COLS?BODY_W:LEFT+int(cols)*Hero.w;
- if(end>x)M5Cardputer.Display.fillRect(x,HERO_TOP,end-x,HERO_H,BG);
+ using namespace NH::Type;frame.hero=true;layout();char b[HERO_COLS+1];const Ink k{b,fit(s,b,cols),LEFT,c,c};
+ strip(Hero,0,HERO_TOP,cols>=HERO_COLS?BODY_W:LEFT+int(cols)*Hero.w,HERO_H,HERO_TOP+HERO_TEXT,&k,1);
 }
 // A second large value; takes the place of the first two rows under the first.
 static void hero2(const char* s,uint16_t c){
- using namespace NH::Type;frame.hero=true;if(!claim(0,3)||!claim(1,3))return;char b[HERO_COLS+1];const size_t n=fit(s,b,HERO_COLS);
- const int y=UNDER_TOP+6,x=put(Hero,LEFT,y,b,n,c,BG,Hero.h);if(BODY_W>x)M5Cardputer.Display.fillRect(x,y,BODY_W-x,Hero.h,BG);
+ using namespace NH::Type;frame.hero=true;if(!claim(0,3)||!claim(1,3))return;char b[HERO_COLS+1];const Ink k{b,fit(s,b,HERO_COLS),LEFT,c,c};
+ strip(Hero,0,UNDER_TOP+4,BODY_W,Hero.h+4,UNDER_TOP+6,&k,1);
 }
-static void header(const char* title,const char* right,uint16_t rc=AMBER,uint16_t bg=BAR,uint16_t tc=IVORY){
- using namespace NH::Type;char a[COLS+1],b[COLS+1];const size_t nb=fit(right,b,COLS),na=fit(title,a,nb?COLS-nb-1:COLS);const int rows=HEAD_H-HEAD_Y,xb=LEFT+int(COLS-nb)*Body.w,xe=LEFT+int(COLS)*Body.w;
- auto& d=M5Cardputer.Display;d.startWrite();d.fillRect(0,0,W,HEAD_Y,bg);d.fillRect(0,HEAD_Y,LEFT,rows,bg);
- const int x=put(Body,LEFT,HEAD_Y,a,na,tc,bg,rows);d.fillRect(x,HEAD_Y,xb-x,rows,bg);put(Body,xb,HEAD_Y,b,nb,rc,bg,rows);d.fillRect(xe,HEAD_Y,W-xe,rows,bg);d.endWrite();
+// The plate: a green name with a pink stroke under it, and what is on the right in amber.
+static void plate(const Ink* k,unsigned n,int from,int to,uint16_t bg=PLATE,uint16_t stroke=NEON){
+ using namespace NH::Type;strip(Body,0,0,W,HEAD_H-1,HEAD_Y,k,n,bg);auto& d=M5Cardputer.Display;
+ for(int y=HEAD_H-1;y<=HEAD_H;++y){const uint16_t c=y==HEAD_H?RULE:bg;if(from)d.drawFastHLine(0,y,from,c);d.drawFastHLine(from,y,to-from,stroke);d.drawFastHLine(to,y,W-to,c);}
 }
-// A header made of two tabs; the open one is a solid block. The dot repeats the state color.
+static void header(const char* title,const char* right,uint16_t rc=AMBER,uint16_t bg=PLATE,uint16_t tc=SIGNAL){
+ using namespace NH::Type;char a[COLS+1],b[COLS+1];const size_t nb=fit(right,b,COLS),na=fit(title,a,nb?COLS-nb-1:COLS);if(bg==AMBER){bg=PLATE;tc=AMBER;rc=IVORY;} // AMBER: an action that waits for a yes
+ const int wa=wide(Body,a,na);const Ink k[2]={{a,na,LEFT,tc,tc},{b,nb,RIGHT_EDGE-wide(Body,b,nb),rc,rc}};plate(k,2,0,LEFT+wa+2,bg,tc==AMBER?AMBER:NEON);
+}
+// A plate with two tabs; the pink stroke is under the open one. The dot repeats the state color.
 static void tabs(const char* a,const char* b,bool second,uint16_t dot){
- using namespace NH::Type;auto& d=M5Cardputer.Display;const int rows=HEAD_H-HEAD_Y;d.startWrite();int x=0;
- for(int i=0;i<2;++i){const char* s=i?b:a;const bool on=(i==1)==second;const uint16_t bg=on?NEON:BAR;const int w=int(strlen(s))*Body.w+16;d.fillRect(x,0,w,HEAD_Y,bg);d.fillRect(x,HEAD_Y,8,rows,bg);put(Body,x+8,HEAD_Y,s,strlen(s),on?BG:MUTED,bg,rows);d.fillRect(x+w-8,HEAD_Y,8,rows,bg);x+=w;}
- d.fillRect(x,0,W-x,HEAD_H,BAR);d.fillCircle(W-14,HEAD_H/2,5,dot);d.endWrite();
+ using namespace NH::Type;Ink k[2];int x=LEFT,from=0,to=0;
+ for(int i=0;i<2;++i){const char* s=i?b:a;const bool on=(i==1)==second;const size_t n=strlen(s);const int w=wide(Body,s,n);k[i]={s,n,x,on?SIGNAL:MUTED,on?SIGNAL:PLATE};if(on){from=x==LEFT?0:x-2;to=x+w+2;}x+=w+16;}
+ plate(k,2,from,to);M5Cardputer.Display.fillCircle(W-12,HEAD_H/2-1,5,dot);
 }
 // At most two hints: the main action on the left, one more on the right. Everything else is under H.
-constexpr int HINT_GAP=6;
+constexpr int HINT_GAP=6;static uint16_t footPlate=PAPER; // the home screen has none
 static void hints(const char* k1,const char* a1,const char* k2,const char* a2,uint16_t c2=IVORY){
- using namespace NH::Type;if(toastOn)return;const int rows=H-FOOT_Y;auto& d=M5Cardputer.Display;
- const int n1=int(strlen(k1)),n2=int(strlen(a1)),n3=int(strlen(k2)),n4=int(strlen(a2));
- d.startWrite();d.fillRect(0,FOOT_TOP,W,FOOT_Y-FOOT_TOP,BAR);d.fillRect(0,FOOT_Y,LEFT,rows,BAR);
- int x=put(Body,LEFT,FOOT_Y,k1,n1,AMBER,BAR,rows);d.fillRect(x,FOOT_Y,HINT_GAP,rows,BAR);x=put(Body,x+HINT_GAP,FOOT_Y,a1,n2,IVORY,BAR,rows);
- const int end=LEFT+int(COLS)*Body.w,at=end-(n3+n4)*Body.w-(n3?HINT_GAP:0);if(at>x)d.fillRect(x,FOOT_Y,at-x,rows,BAR);
- x=put(Body,at,FOOT_Y,k2,n3,AMBER,BAR,rows);if(n3){d.fillRect(x,FOOT_Y,HINT_GAP,rows,BAR);x+=HINT_GAP;}
- x=put(Body,x,FOOT_Y,a2,n4,c2,BAR,rows);d.fillRect(x,FOOT_Y,W-x,rows,BAR);d.endWrite();
+ using namespace NH::Type;if(toastOn)return;const size_t n1=strlen(k1),n2=strlen(a1),n3=strlen(k2),n4=strlen(a2);
+ const int at4=RIGHT_EDGE-wide(Body,a2,n4),at3=at4-(n3?wide(Body,k2,n3)+HINT_GAP:0);const uint16_t bg=footPlate;
+ const Ink k[4]={{k1,n1,LEFT,SIGNAL,SIGNAL},{a1,n2,LEFT+wide(Body,k1,n1)+HINT_GAP,IVORY,bg},{k2,n3,at3,SIGNAL,SIGNAL},{a2,n4,at4,c2,bg}};
+ M5Cardputer.Display.drawFastHLine(0,FOOT_TOP,W,bg==BG?BG:RULE);strip(Body,0,FOOT_Y,W,H-FOOT_Y,FOOT_Y,k,4,bg);
 }
 template<size_t A,size_t B,size_t C,size_t D> static void footer(const char (&k1)[A],const char (&a1)[B],const char (&k2)[C],const char (&a2)[D]){static_assert(A+B+C+D-4<=20,"footer hints are too long");hints(k1,a1,k2,a2);}
 template<size_t A,size_t B> static void footer(const char (&k)[A],const char (&a)[B]){static_assert(A+B-2<=21,"footer hint is too long");hints(k,a,"","");}
@@ -167,16 +202,17 @@ static void pages(unsigned count,unsigned current){frame.marks=uint8_t(count>12?
 static void drawMarks(){
  using namespace NH::Type;auto& d=M5Cardputer.Display;const int top=ROW_TOP+2,span=FOOT_TOP-4-top,n=frame.marks;
  if(n==frame.shownMarks&&frame.mark==frame.shownMark)return;
- if(n!=frame.shownMarks)d.fillRect(BODY_W,ROW_TOP,W-BODY_W,FOOT_TOP-ROW_TOP,BG);
+ if(n!=frame.shownMarks)M5Cardputer.Display.fillRect(BODY_W,ROW_TOP,W-BODY_W,FOOT_TOP-ROW_TOP,BG);
  frame.shownMarks=uint8_t(n);frame.shownMark=frame.mark;if(n<2)return;
- for(int i=0;i<n;++i){const int a=top+i*(span+2)/n,b=top+(i+1)*(span+2)/n-2;d.fillRect(BODY_W+1,a,3,b-a,i==frame.mark?AMBER:MARK);}
+ for(int i=0;i<n;++i){const int a=top+i*(span+2)/n,b=top+(i+1)*(span+2)/n-2;d.fillRect(BODY_W+1,a,3,b-a,i==frame.mark?NEON:MARK);}
 }
 // Painted once, over the footer and, when it needs two rows, the last text row.
 static void drawToast(){
  using namespace NH::Type;if(toastPainted||!toastRows)return;const bool two=toastRows>1;const Band b=band((frame.hero?UNDER_ROWS:ROWS)-1);
- auto& d=M5Cardputer.Display;toastTop=two?b.y:FOOT_TOP;d.fillRect(0,toastTop,W,H-toastTop,AMBER);
- if(two)put(Body,LEFT,b.y+b.text,toastLine[0],strlen(toastLine[0]),BG,AMBER,b.h-b.text);
- const char* last=toastLine[two];put(Body,LEFT,FOOT_Y,last,strlen(last),BG,AMBER,H-FOOT_Y);toastPainted=true;
+ toastTop=two?b.y:FOOT_TOP;Ink k{toastLine[0],strlen(toastLine[0]),LEFT,AMBER,AMBER};auto& d=M5Cardputer.Display;
+ if(two)strip(Body,0,b.y,W,FOOT_TOP-b.y,b.y+b.text,&k,1,ACTIVE);else d.drawFastHLine(0,FOOT_TOP,W,ACTIVE);
+ if(two)d.drawFastHLine(0,FOOT_TOP,W,ACTIVE);
+ k.s=toastLine[two];k.n=strlen(k.s);strip(Body,0,FOOT_Y,W,H-FOOT_Y,FOOT_Y,&k,1,ACTIVE);d.fillRect(0,toastTop,3,H-toastTop,NEON);toastPainted=true;
 }
 static void done(){
  for(unsigned i=0;i<NH::Type::ROWS;++i)if((frame.was&~frame.used)>>i&1){const Band b=band(i);M5Cardputer.Display.fillRect(0,b.y,NH::Type::BODY_W,b.h,BG);frame.kind[i]=0;}
@@ -186,6 +222,12 @@ static void done(){
  drawMarks();if(toastOn)drawToast();
 }
 
+// A key or short word, and what it does, in two columns.
+constexpr int KEY_COLS=8;
+static void pair(unsigned i,const char* key,const char* what){
+ using namespace NH::Type;if(!claim(i,1))return;row(i,{key,strlen(key),LEFT,AMBER,AMBER},{what,strlen(what),LEFT+KEY_COLS*Body.w,IVORY,IVORY},BG);
+}
+
 // ---- H: every key of the current screen, in the same large type ----
 struct KeyHelp{const char* key;const char* act;};
 template<size_t N> constexpr bool helpFits(const KeyHelp (&k)[N]){for(size_t i=0;i<N;++i){size_t a=0,b=0;while(k[i].key[a])++a;while(k[i].act[b])++b;if(a>7||b>15)return false;}return true;}
@@ -193,9 +235,7 @@ struct HelpList{const char* title;const KeyHelp* keys;unsigned n;};
 static bool helpOpen=false;
 static void helpScreen(const HelpList& h){
  using namespace NH::Type;screen(0xF0000000u|(uint32_t(reinterpret_cast<uintptr_t>(h.keys))&0x0FFFFFFFu));header(h.title,"KEYS");
- for(unsigned at=0;at<h.n;at+=ROWS)if(card())for(unsigned i=0;i<ROWS&&at+i<h.n;++i){
-  paint(i,"",0);const Band w=band(i);put(Body,LEFT,w.y+w.text,h.keys[at+i].key,strlen(h.keys[at+i].key),AMBER,BG);put(Body,LEFT+8*Body.w,w.y+w.text,h.keys[at+i].act,strlen(h.keys[at+i].act),IVORY,BG);
- }
+ for(unsigned at=0;at<h.n;at+=ROWS)if(card())for(unsigned i=0;i<ROWS&&at+i<h.n;++i)pair(i,h.keys[at+i].key,h.keys[at+i].act);
  if(h.n>ROWS)footer("H","CLOSE","\3\4","MORE");else footer("H","CLOSE");
  done();
 }
