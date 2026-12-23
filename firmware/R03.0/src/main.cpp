@@ -537,17 +537,21 @@ static uint16_t cardTube(unsigned card){
  static_assert(sizeof tube/sizeof tube[0]==NH::DECK_CARDS,"every card has its tube color");return tube[card];
 }
 // A lit arrow: three strokes of halo, one of tube.
-static void chevron(int x,int y,int dir){auto& d=M5Cardputer.Display;for(int w=3;w>=0;--w){const uint16_t c=w==3?mix(AMBER,BG,38):w==2?mix(AMBER,BG,96):w?AMBER:HOT;if(!glow&&w>1)continue;for(int o=-w;o<=w;++o){d.drawLine(x+o,y-9,x+dir*8+o,y,c);d.drawLine(x+dir*8+o,y,x+o,y+9,c);}}}
+static void chevron(int x,int y,int dir){auto& d=M5Cardputer.Display;for(int w=3;w>=0;--w){const uint16_t c=w==3?mix(AMBER,BG,38):w==2?mix(AMBER,BG,76):w?mix(AMBER,BG,138):AMBER;if(!glow&&w>1)continue;for(int o=-w;o<=w;++o){d.drawLine(x+o,y-9,x+dir*8+o,y,c);d.drawLine(x+dir*8+o,y,x+o,y+9,c);}}}
 void carouselScreen(){
- constexpr unsigned SKIP=4,ROWS=64;constexpr int TOP=22,NAME=86; // the art's own margin gives way to the large name
+ constexpr unsigned SKIP=4,ROWS=64;constexpr int TOP=22,NAME=87; // the art's own margin gives way to the large name
  const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%02u/%u",i+1,unsigned(NH::DECK_CARDS));
- accent=VIOLET;screen(PG_CAROUSEL+i,0,false);header("NIGHT HERON",b);
+ accent=NEON;screen(PG_CAROUSEL+i);header("NIGHT HERON",b,AMBER,BG,SIGNAL);
  if(!frame.once){ // the sign is drawn once per card
   frame.once=true;auto& d=M5Cardputer.Display;
   d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
   const char* title=i>=NH::BASE_CARDS?NH::extraNames[i-NH::BASE_CARDS]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
-  const Ink k{title,len,(NH::Type::W-int(len)*NH::Type::Hero.w)/2,rgb565(167,255,210),rgb565(0,255,117)};strip(NH::Type::Hero,0,NAME,NH::Type::W,28,NAME,&k,1);
-  chevron(18,54,-1);chevron(221,54,1);
+  const Ink k{title,len,(NH::Type::W-int(len)*NH::Type::Hero.w)/2,rgb565(167,255,210),rgb565(0,255,117)};strip(NH::Type::Hero,0,NAME,NH::Type::W,24,NAME,&k,1);
+  chevron(16,54,-1);chevron(223,54,1);
+  // R03.5.2 page marks, centered for the current deck size.
+  constexpr int step=220/int(NH::DECK_CARDS);
+  for(unsigned j=0;j<NH::DECK_CARDS;++j)
+   d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,111,step-4,3,j==i?SIGNAL:RULE);
  }
  footer("ENTER","OPEN","A","ADVian H ?");done();
 }
