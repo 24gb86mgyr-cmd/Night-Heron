@@ -19,7 +19,7 @@ struct DeviceSettings {
 };
 struct UserSettings {
  uint8_t version=2, brightness=2, bootSeconds=3, logMode=0;
- uint16_t idleSeconds=30; uint8_t autoConnect=1, highContrast=1;
+ uint16_t idleSeconds=30; uint8_t autoConnect=1, highContrast=1; // highContrast: shown as "Neon glow"; the stored byte keeps its old name and default
  static constexpr unsigned ROWS=6;
  uint8_t active()const{return uint8_t((unsigned(brightness)*255+5)/10);}
  uint8_t idle()const{return uint8_t(active()/2);}

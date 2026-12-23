@@ -32,7 +32,8 @@ static bool sending(){return BenchRadio::transmitting||BenchRadio::txLen||pendin
 // ---- a quiet unit on the home screen ----
 static void quiet(){
  BenchBle::scan=BLEDevice::getScan();
- toastOn=helpOpen=false;escPending=commandOverlay=dictionaryEdit=dictOverlay=wexpStatus=choosingMode=keyTrace=false;consolePage=false;compatMode=1;keyboard=NH::KeyboardLine{};scrollback.clear();modeScroll.clear();
+ toastOn=helpOpen=false;escPending=commandOverlay=dictionaryEdit=wexpStatus=choosingMode=keyTrace=false;consolePage=false;compatMode=1;keyboard=NH::KeyboardLine{};scrollback.clear();modeScroll.clear();
+ DictUi::enter();DictUi::fromTerminal=false;userAliases={};
  deck.reset();nav.home();nav.selected=0;nav.idleMs=0;fieldCancel();field=NH::FieldPolicy{};radioNotice[0]=0;archive.last=NH::ArchiveState::Ram;systemPage=0;radioPage=NH::RadioPage::Receive;chargeGate=NH::ChargeGate{};
  Survey::visible=Survey::running=surveyDetails=remoteSurvey=remoteSurveyPending=false;Survey::count=0;Survey::selected=0;Survey::message="READY";Net::input=0;Net::len=0;Net::savedOK=Net::station=Net::wasConnected=Net::enabled=Net::joining=Net::pending=Net::bootHold=false;Net::status="OFF";WiFi.st=WL_DISCONNECTED;Web::consoleAP=Web::isolatedAP=false;
  Nfc::leave();Nfc::uid[0]=Nfc::type[0]=Nfc::ndefStatus[0]=0;Nfc::attempts=0;nfcGuard.clear();BenchBle::count=0;BenchBle::running=BenchBle::fault=BenchBle::full=false;BenchBle::status="IDLE";
@@ -42,6 +43,7 @@ static void quiet(){
  MeshUi::view=MeshUi::View::Status;MeshUi::actionsOpen=false;MeshUi::threadTab=false;MeshUi::model=NH::Mesh::Model{};MeshUi::lastJobs.clear();MeshUi::want[0]=MeshUi::wantSigned[0]=MeshUi::jobToken[0]=MeshUi::listCmd[0]=0;MeshUi::sel=0;
  nav.activity=simNow;invalidate();dirty=true;run(3);nav.activity=simNow;
 }
+static void shortcuts(){userAliases={};userAliases.set("G","GPS START");userAliases.set("RELAY","LORA CONFIG 910525 62.5 7 5 12");}
 static void open(NH::Mode m){deck.reset();nav.selected=uint8_t(m);enterInstrument();}
 static void radio(NH::RadioPage p){open(NH::Mode::Radio);radioPage=p;}
 static void draft(unsigned n,bool review=true){static const char* t="On my way to the pier now, ETA ten minutes, bring a rope";rawDraft.edit(BenchRadio::txGuard);while(rawDraft.length)rawDraft.erase();while(rawDraft.length<n)rawDraft.append(t[rawDraft.length]);if(review)rawDraft.review(BenchRadio::txGuard);}
@@ -62,7 +64,7 @@ static std::vector<State> states(){
  auto devices=[=](unsigned sel){zigbee();MeshUi::view=V::List;strcpy(MeshUi::listCmd,"MESH ZB DEVICES");auto& m=MeshUi::model;m.pages=2;for(const char* r:{"1A2B RTR ACTIVE  EP 1,2,242","3C4D ED  SLEEPY  EP 1","5E6F ED  ACTIVE  EP 1,11","7A8B RTR LOST    EP -","9C0D ED  ACTIVE  EP 1","AE1F RTR ACTIVE  EP 1,2,3,4,5,6"})m.addRow("zb.dev",r,"0x1A2B");MeshUi::sel=uint8_t(sel);};
  auto endpoints=[=](unsigned n){zigbee();MeshUi::view=V::Device;strcpy(MeshUi::device,"0x1A2B");auto& m=MeshUi::model;if(n)m.addRow("zb.ep","EP1 0104/0100 IN 0000,0003,0004,0005","1");if(n>1)m.addRow("zb.ep","EP242 A1E0/0061 IN 0021","242");m.addRow("zb.attr","0006/0000 = 1",nullptr);};
  auto mesh=[](unsigned page){openCard(NH::MESHCORE_CARD);NHMesh::page=page;};
- auto dictionary=[](unsigned sel){open(M::Standalone);dictOverlay=true;dictionarySelected=sel;};
+ auto dictionary=[](uint8_t tab,unsigned sel,bool detail=false){openCard(NH::DICTIONARY_CARD);DictUi::tab=tab;DictUi::sel=sel;DictUi::detail=detail;};
  std::vector<State> s={
   {"rx-off",[=]{radio(P::Receive);}},{"rx-on",listening},{"rx-packet",[=]{listening();packet("HELLO FROM THE HARBOR RELAY, TEST 7. This one is long enough to need more than one card on the panel, as a relay text can.");}},{"rx-fault",[=]{radio(P::Receive);BenchRadio::fault=true;BenchRadio::status="ERR SX1262 INIT; CHECK CAP / REBOOT";}},
   {"gnss-off",[=]{radio(P::Position);}},{"gnss-acquiring",[=]{fix();BenchGps::fix=BenchGps::lastFix=NH::GnssFix{};BenchGps::hasLastFix=false;}},{"gnss-silent",[=]{fix();BenchGps::fix=NH::GnssFix{};BenchGps::hasLastFix=false;BenchGps::bytes=BenchGps::valid=0;}},{"gnss-live",[=]{fix();waypoint.valid=true;waypoint.lat=42.0002;waypoint.lon=-171.0002;}},{"gnss-stale",[=]{fix();BenchGps::active=false;BenchGps::status="GNSS TIMEOUT";BenchGps::fix=NH::GnssFix{};}},
@@ -79,7 +81,7 @@ static std::vector<State> states(){
   {"nfc-locked",[=]{open(M::Nfc);}},{"nfc-armed",[=]{open(M::Nfc);nfcGuard.acknowledge(simNow);}},{"nfc-error",[=]{open(M::Nfc);Nfc::state=Nfc::ERROR;strcpy(Nfc::message,"NO ACK AT 0x50");Nfc::attempts=3;Nfc::lastAck=2;}},{"nfc-tag",[=]{open(M::Nfc);Nfc::state=Nfc::RESULT;strcpy(Nfc::message,"TAG DETECTED");strcpy(Nfc::uid,"04:A1:B2:C3:D4:E5:F6");strcpy(Nfc::type,"NTAG213");strcpy(Nfc::ndefStatus,"NDEF: 1 RECORD(S)");Nfc::userBytes=144;Nfc::totalBytes=180;}},{"nfc-refused",[=]{open(M::Nfc);Nfc::state=Nfc::RESULT;strcpy(Nfc::message,"WRITE REFUSED: NOT FORMATTED");strcpy(Nfc::uid,"04:A1:B2:C3:D4:E5:F6:07:18:29");}},
   {"ble-idle",[=]{open(M::Ble);}},{"ble-scanning",[=]{open(M::Ble);BenchBle::running=true;BenchBle::began=simNow;BenchBle::status="SCANNING";}},{"ble-fault",[=]{open(M::Ble);BenchBle::fault=true;BenchBle::status="INIT FAILED; REBOOT";}},{"ble-list",[=]{open(M::Ble);BenchBle::count=6;const char* n[]={"Heron-Buds","","Govee_H5075_1A2B","TV Living Room","Watch","Keyboard K3"};for(int i=0;i<6;++i){strcpy(BenchBle::entries[i].name,n[i]);BenchBle::entries[i].rssi=-48-10*i;}}},
   {"settings",[=]{open(M::Settings);}},{"settings-changed",[=]{open(M::Settings);settingsRow=3;settingsDraft.logMode=1;}},{"settings-last-row",[=]{open(M::Settings);settingsRow=5;}},
-  {"terminal",[=]{open(M::Standalone);}},{"terminal-typing",[=]{open(M::Standalone);keyboard.load("c5 ping 10.0.0.92 and then some more");}},{"terminal-answer",[=]{open(M::Standalone);keyboard.load("HELP");tap(ENTER);}},{"terminal-c5",[=]{open(M::Wexp);}},{"c5-status",[=]{online();open(M::Wexp);wexpStatus=true;}},{"dictionary",[=]{dictionary(1);}},
+  {"terminal",[=]{open(M::Standalone);}},{"terminal-typing",[=]{open(M::Standalone);keyboard.load("c5 ping 10.0.0.92 and then some more");}},{"terminal-answer",[=]{open(M::Standalone);keyboard.load("HELP");tap(ENTER);}},{"terminal-c5",[=]{open(M::Wexp);}},{"c5-status",[=]{online();open(M::Wexp);wexpStatus=true;}},{"dictionary-basics",[=]{dictionary(0,1);}},{"dictionary-explain",[=]{dictionary(0,4,true);}},{"dictionary-every",[=]{dictionary(1,1);}},{"dictionary-command",[=]{dictionary(1,8,true);}},{"dictionary-none-yet",[=]{dictionary(2,0);}},{"dictionary-yours",[=]{shortcuts();dictionary(2,0);},true},{"dictionary-yours-explain",[=]{shortcuts();dictionary(2,1,true);}},
   {"zt-waiting",[=]{openCard(NH::ZIGBEE_CARD);}},{"zt-other-image",[=]{openCard(NH::ZIGBEE_CARD);MeshUi::model.foreignFrame(simNow,"ERR UNKNOWN OR UNAVAILABLE COMMA");}},{"zigbee-ready",zigbee},{"zigbee-formed",formed},{"zigbee-joining",[=]{formed();MeshUi::model.zbPermit=54;}},{"zigbee-jobs",[=]{formed();MeshUi::lastJobs.record("zb.scan","OK",3);MeshUi::lastJobs.record("zb.energy","TIMEOUT",0);}},{"thread-absent",[=]{zigbee();MeshUi::threadTab=true;}},{"thread-leader",thread},
   {"zigbee-devices",[=]{devices(1);}},{"zigbee-devices-wide",[=]{devices(5);}},{"zigbee-no-devices",[=]{zigbee();MeshUi::view=V::List;strcpy(MeshUi::listCmd,"MESH ZB REPORTS");}},{"zigbee-device",[=]{endpoints(2);}},{"zigbee-one-endpoint",[=]{endpoints(1);}},{"zigbee-no-endpoint",[=]{endpoints(0);}},{"zigbee-confirm",[=]{zigbee();MeshUi::view=V::Confirm;MeshUi::confirmAt=simNow;strcpy(MeshUi::confirmText,"ERASE ZIGBEE NETWORK + REBOOT?");strcpy(MeshUi::confirmOp,"ZB LEAVE");strcpy(MeshUi::keyFp,"DEADBEEF");}},
   {"mesh-off",[=]{mesh(0);}},{"mesh-on",[=]{mesh(0);NHMesh::simActive=NHMesh::lab=true;NHMesh::rxCount=9999;NHMesh::txCount=99;NHMesh::rssi=-118;NHMesh::snr=-6.25f;}},{"mesh-no-contacts",[=]{mesh(1);}},{"mesh-one-contact",[=]{mesh(1);NHMesh::simContacts=1;}},{"mesh-contacts",[=]{mesh(1);NHMesh::simContacts=5;}},{"mesh-no-messages",[=]{mesh(2);}},{"mesh-inbox",[=]{mesh(2);NHMesh::add("PIER-7","ok");NHMesh::add("HARBOR-RELAY-01","Copy that. Tide gate is open and the relay on the pier is back on battery, will check again at 1800.");}},
@@ -90,7 +92,7 @@ static std::vector<State> states(){
 }
 
 // ---- 1. readable ----
-static std::string pictures;static unsigned drawn=0;
+static std::string pictures;static unsigned drawn=0;static double dimmest=99;
 static double light(uint16_t c){auto f=[](double v){return v<=0.03928?v/12.92:pow((v+0.055)/1.055,2.4);};return 0.2126*f((c>>11)/31.0)+0.7152*f((c>>5&63)/63.0)+0.0722*f((c&31)/31.0);}
 static void look(const std::string& name,bool longNames=false){
  where=name;++drawn;
@@ -101,6 +103,9 @@ static void look(const std::string& name,bool longNames=false){
   const Run& a=*v[i];const char* s=a.s.c_str();const double x=light(a.fg),y=light(a.bg),contrast=(std::max(x,y)+0.05)/(std::min(x,y)+0.05);
   CHECK(a.cap>=15,"[%s] capitals are %d px",s,a.cap);CHECK(contrast>=4.5,"[%s] contrast is only %.1f:1",s,contrast);CHECK(!a.clipped,"[%s] loses the tail of a letter",s);
   CHECK(a.s.back()!='~'||longNames,"[%s] is cut",s);CHECK(a.left==a.w*a.cap,"[%s] is partly covered or off the panel",s);
+  // What the panel really shows: each stroke in its own color, and every pixel beside it dark enough against it.
+  {const size_t size=(a.cw*a.ch+1u)/2;double worst=99;bool solid=true;for(size_t k=0;k<a.s.size();++k){const uint8_t* g=a.bits+NH::Type::glyph(a.s[k])*size;for(int q=a.capTop*a.cw;q<(a.capTop+a.cap)*a.cw;++q){const unsigned c=(g[q>>1]>>((q&1)?0:4))&15;const uint16_t p=panel.px[a.y+q/a.cw][a.x+int(k)*a.cw+q%a.cw];if(c==15&&p!=a.fg)solid=false;if(!c&&a.left==a.w*a.cap){const double z=light(p);worst=std::min(worst,(std::max(x,z)+0.05)/(std::min(x,z)+0.05));}}}
+   CHECK(solid||a.left!=a.w*a.cap,"[%s] is not drawn in its own color",s);CHECK(worst>=4.5,"[%s] is only %.1f:1 against its glow",s,worst);dimmest=std::min(dimmest,worst);}
   for(size_t j=i+1;j<v.size();++j){const Run& b=*v[j];const int at=a.y+a.capTop,bt=b.y+b.capTop;CHECK(a.x>=b.x+b.w||b.x>=a.x+a.w||at>=bt+b.cap+4||bt>=at+a.cap+4,"[%s] and [%s] are less than 4 px apart",s,b.s.c_str());}
  }
 }
@@ -110,7 +115,7 @@ static void everyScreen(const std::vector<State>& all){
   quiet();s.set();dirty=true;run(2);
   for(unsigned i=0;i<12;++i){cardSel=uint8_t(i);dirty=true;run(1);look(std::string(s.name)+(cardCount>1?std::string("-")+char('a'+i):""),s.longNames);if(i+1u>=cardCount)break;}
   // The same screen under a one-row and a two-row message, and again once that has gone.
-  cardSel=0;dirty=true;run(1);if(!commandOverlay&&!(nav.inMode&&!deck.open&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!dictOverlay&&!wexpStatus)){
+  cardSel=0;dirty=true;run(1);if(!commandOverlay&&!(nav.inMode&&!deck.open&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!wexpStatus)){
    const std::vector<uint16_t> before(&panel.px[0][0],&panel.px[0][0]+240*135);const unsigned clears=panel.clears;
    toast("NOT USED HERE. H: KEYS");run(1);look(std::string(s.name)+"-message",s.longNames);toastEnd();run(1);
    if(nav.inMode||deck.open){toast("HELD AFTER BROWNOUT: R RESUMES WI-FI");run(1);look(std::string(s.name)+"-long-message",s.longNames);toastEnd();run(1);}
@@ -120,8 +125,10 @@ static void everyScreen(const std::vector<State>& all){
   quiet();s.set();dirty=true;run(2);tap({"h","h"});
   if(helpOpen){const HelpList h=helpFor();if(helps.insert(h.title).second)for(unsigned i=0;i<12;++i){cardSel=uint8_t(i);dirty=true;run(1);look(std::string("keys-")+h.title+"-"+char('a'+i));if(i+1u>=cardCount)break;}}
  }
- quiet();for(unsigned i=0;i<dictionaryCount();i+=NH::Type::ROWS){open(NH::Mode::Standalone);dictOverlay=true;dictionarySelected=i;dirty=true;run(1);look("dictionary-"+std::to_string(i));}
+ quiet();for(uint8_t tab:{0,1})for(unsigned i=0;i<DictUi::count(tab);++i)for(bool detail:{false,true}){if(!detail&&i%NH::Type::ROWS)continue;openCard(NH::DICTIONARY_CARD);DictUi::tab=tab;DictUi::sel=i;DictUi::detail=detail;dirty=true;run(1);look(std::string(tab?"dictionary-all-":"dictionary-basics-")+std::to_string(i)+(detail?"-explained":""));}
  quiet();chargeGate.state=NH::ChargeGate::State::Quiet;chargeReason="SOFTWARE QUIET";chargeMv=3921;for(uint32_t t:{20000u,30000u}){invalidate();cardSel=0;chargeScreen(t,80);chargeScreen(t,80);look("charge-only-"+std::to_string(t/10000));}
+ // Neon glow off in SETTINGS: the same screens, letters on plain black.
+ for(const auto& s:all){quiet();s.set();settings.highContrast=0;invalidate();terminalValid=false;dirty=true;run(2);look(std::string("plain-")+s.name,s.longNames);CHECK(!glow,"the setting reaches the screen");}
  quiet();CHECK(helps.size()>=16,"only %u key lists were reached",unsigned(helps.size()));
 }
 
@@ -225,10 +232,24 @@ static void otherRules(){
  }
 
  where="home shortcuts";for(char c='1';c<='8';++c){quiet();const char w[2]={c,0};tap({"",w});CHECK(nav.inMode&&nav.selected==c-'1',"%c",c);}
- quiet();type("9");CHECK(deck.open&&deck.extra==1,"9 opens ZIGBEE/THREAD");quiet();type("0");CHECK(deck.open&&deck.extra==2,"0 opens MESHCORE");quiet();type("m");CHECK(!deck.open&&deck.index(nav.selected)==NH::MESHCORE_CARD,"M finds MESHCORE");
+ quiet();type("9");CHECK(deck.open&&deck.extra==1,"9 opens ZIGBEE/THREAD");quiet();type("0");CHECK(deck.open&&deck.extra==2,"0 opens MESHCORE");quiet();type("m");CHECK(!deck.open&&deck.index(nav.selected)==NH::MESHCORE_CARD,"M finds MESHCORE");quiet();type("d");CHECK(deck.open&&deck.extra==3&&shows("BASICS"),"D opens DICTIONARY");
  where="Terminal";quiet();open(NH::Mode::Standalone);type("MESH");tap(ENTER);CHECK(deck.open&&deck.extra==2,"MESH opens MESHCORE");
  quiet();open(NH::Mode::Standalone);type("HELP");tap(ENTER);CHECK(shows("HELP")&&scrollback.offset&&shows("ENTER MORE"),"a long answer starts at its first row");unsigned pages=0;while(scrollback.offset&&++pages<60)tap(ENTER);CHECK(!scrollback.offset,"ENTER reads to the end");
  tap(ESC);CHECK(shows("ESC AGAIN: HOME")&&nav.inMode,"the first ESC says what the second does");tap(ESC);CHECK(!nav.inMode,"the second goes home");
+ auto run_=[](const char* s){type(s);tap(ENTER);};
+ where="short commands";quiet();open(NH::Mode::Standalone);
+ for(const char* s:{"c","s","x","scan","ls","ls -a","ls -al","ls ble","ll","d gps","h","a","p","v","i","ip","bat"}){scrollback.clear();run_(s);bool bad=false;for(size_t i=0;i<scrollback.count;++i)bad|=!strncmp(scrollback.at(i),"Unknown",7)||!strncmp(scrollback.at(i),"ERR command",11)||!strncmp(scrollback.at(i),"ERR page",8);CHECK(!bad&&scrollback.count>1&&nav.inMode,"%s is understood",s);Survey::stop();}
+ {static Reply r;r.len=0;r.text[0]=0;dispatch("ls -a",r);CHECK(strstr(r.text,"ALL COMMANDS 1/")&&strstr(r.text,"NEXT: LS -A 2"),"ls -a starts the whole list: %s",r.text);unsigned listed=0;for(unsigned p=1;p<=9;++p){char q[16];snprintf(q,sizeof q,"ls -a %u",p);r.len=0;r.text[0]=0;dispatch(q,r);if(!strncmp(r.text,"ERR",3))break;for(const char* c=r.text;*c;++c)listed+=*c=='\n';listed-=1+(strstr(r.text,"NEXT: ")!=nullptr);}CHECK(listed==DictUi::KNOWN,"its pages hold all %u commands, got %u",DictUi::KNOWN,listed);
+  r.len=0;r.text[0]=0;dispatch("LS LORA",r,false);CHECK(strstr(r.text,"LORA RX")&&!strstr(r.text,"LORA TX\n")&&!strstr(r.text,"GPS"),"ls lora over USB: %s",r.text);r.len=0;r.text[0]=0;dispatch("cd radio",r,false);CHECK(strstr(r.text,"on the Cardputer itself")&&nav.inMode,"cd over USB moves nothing");}
+ where="your own shortcuts";quiet();open(NH::Mode::Standalone);run_("g=gps start");CHECK(userAliases.valid()&&DictUi::yours()==1&&shows("Saved"),"g=gps start saves");run_("up2 = up");CHECK(DictUi::yours()==2&&!strcmp(DictUi::mine(1)->target,"UPTIME"),"a short form is kept as its full command");
+ run_("s=gps start");CHECK(DictUi::yours()==2&&shows("S is built in"),"S keeps its meaning and says so");run_("z=nonsense");CHECK(DictUi::yours()==2&&shows("no command NONSENSE"),"an unknown command is refused by name");run_("unalias up2");CHECK(DictUi::yours()==1,"unalias removes one");
+ shortcuts();openCard(NH::DICTIONARY_CARD);DictUi::tab=2;dirty=true;run(2);CHECK(shows("RELAY")&&shows("GPS START"),"a long command does not push its name off the row");
+ where="cd";for(const auto& go:{std::pair<const char*,int>{"cd radio",3},{"cd wifi",6},{"cd c5",1},{"open ble",4}}){quiet();open(NH::Mode::Standalone);run_(go.first);CHECK(nav.inMode&&!deck.open&&nav.selected==go.second,"%s",go.first);}
+ quiet();open(NH::Mode::Standalone);run_("cd gps");CHECK(nav.selected==3&&radioPage==NH::RadioPage::Position,"cd gps");quiet();open(NH::Mode::Standalone);run_("cd zigbee");CHECK(deck.open&&deck.extra==1,"cd zigbee");tap(ESC);CHECK(!deck.open&&!nav.inMode,"and back is the home screen");
+ for(const char* s:{"cd ..","cd","home"}){quiet();open(NH::Mode::Standalone);run_(s);CHECK(!nav.inMode&&!commandOverlay,"%s goes home",s);}quiet();open(NH::Mode::Standalone);run_("cd nowhere");CHECK(nav.inMode&&shows("no such card"),"an unknown card is named as such");
+ where="DICTIONARY";quiet();type("d");CHECK(shows("CONNECT WI-FI"),"opens on the basics");tap(DOWNK);tap(ENTER);CHECK(shows("STATUS")&&shows("USE IT"),"ENTER explains");tap(ENTER);CHECK(commandOverlay&&!strcmp(keyboard.draft,"S"),"ENTER again types it, not run yet: [%s]",keyboard.draft);tap(ESC);CHECK(!commandOverlay&&deck.open&&shows("BASICS"),"ESC returns to the list");
+ tap(RIGHTK);CHECK(shows("ALL 1/"),"every command");tap(RIGHTK);CHECK(shows("NONE YET"),"yours is empty");type("n");CHECK(commandOverlay,"N starts one");run_("w=c5 status");CHECK(DictUi::yours()==1,"typed there, saved");tap(ESC);CHECK(shows("YOURS 1/1"),"and listed");tap(DEL);CHECK(commandOverlay&&!strcmp(keyboard.draft,"UNALIAS W"),"DEL asks first");tap(ENTER);CHECK(!DictUi::yours(),"then removes it");tap(ESC);tap(ESC);CHECK(!deck.open&&!nav.inMode,"ESC goes home");
+ quiet();open(NH::Mode::Standalone);type("half typed");tap({"Fn+D","d",false,false,true});CHECK(deck.open&&deck.extra==3,"Fn+D opens it from the Terminal");tap(ESC);CHECK(nav.inMode&&!deck.open&&!strcmp(keyboard.draft,"half typed"),"and comes back to the same line, got [%s]",keyboard.draft);
  where="mesh clock";quiet();openCard(NH::MESHCORE_CARD);cardSel=1;dirty=true;run(2);cardSel=1;dirty=true;run(2);CHECK(shows("NOT SET"),"no time yet");
  NHMesh::clockSource.setCurrentTime(1798000000u);clockFrom="NEXUS";dirty=true;run(2);CHECK(shows("UTC clock")&&shows("NEXUS"),"says where the time came from");CHECK(!NHMesh::policy.allowed(simNow),"and having the time does not arm anything");clockFrom="";NHMesh::epoch=0;
  where="web console";quiet();open(NH::Mode::Network);consolePage=true;Web::consoleAP=Web::isolatedAP=true;Web::opened=simNow;dirty=true;run(2);tap(ESC);CHECK(!Web::active()&&!consolePage&&nav.inMode,"ESC stops it and returns to the Wi-Fi page");
@@ -237,7 +258,7 @@ static void otherRules(){
 int main(int argc,char** argv){
  if(argc>1)pictures=argv[1];
  setup();run(1,60000);const auto all=states();
- everyScreen(all);printf("  %u pictures checked\n",drawn);wakeRules();draftRules();overlapRules();expiryRules();otherRules();everyKey(all);monkey();
+ everyScreen(all);printf("  %u pictures checked, letters at least %.1f:1 against their own glow\n",drawn,dimmest);wakeRules();draftRules();overlapRules();expiryRules();otherRules();everyKey(all);monkey();
  if(failures){printf("FAIL screens: %u of %u checks\n",failures,checks);return 1;}
  printf("PASS screens: readable type on every screen, no silent keys, draft / idle / wake rules, %u checks\n",checks);
 }

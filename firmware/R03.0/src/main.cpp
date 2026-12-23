@@ -29,6 +29,8 @@
 #include "ScopedList.h"
 #include "LabContract.h"
 #include "BootArt.h"
+#include "NeonIcons.h"
+#include "Universal.h"
 #include "LabSurvey.h"
 #include "EdgeEvidence.h"
 
@@ -109,8 +111,8 @@ static uint32_t escAt=0;static bool escPending=false;constexpr uint32_t ESC_AGAI
 static bool enterWas=false;
 static bool escWas=false;
 static bool aliasStore(const NH::UserAliases& v){Preferences p;if(!PowerStats::monitor.allow()||!p.begin("nh-alias",false))return false;bool ok=p.putBytes("table",&v,sizeof v)==sizeof v;p.end();return ok;}
-static void loadAliases(){Preferences p;if(p.begin("nh-alias",true)){if(p.getBytesLength("table")==sizeof userAliases){p.getBytes("table",&userAliases,sizeof userAliases);if(!userAliases.valid())userAliases={};}p.end();}}
-static uint8_t settingsRow=0;static unsigned dictionaryOffset=0,dictionarySelected=0;static bool dictionaryEdit=false;static uint8_t systemPage=0;
+static void loadAliases(){Preferences p;if(p.begin("nh-alias",true)){if(p.getBytesLength("table")==sizeof userAliases){p.getBytes("table",&userAliases,sizeof userAliases);if(!userAliases.valid())userAliases.repair();}p.end();}}
+static uint8_t settingsRow=0;static bool dictionaryEdit=false;static uint8_t systemPage=0;
 static void applySettings(){nav.bootMs=uint32_t(settings.bootSeconds)*1000;nav.idleMs=uint32_t(settings.idleSeconds)*1000;dirty=true;}
 static void loadSettings(){Preferences p;NH::UserSettings v;NH::DeviceSettings old;if(p.begin("nh-ui",true)){if(p.getBytesLength("config2")==sizeof v&&p.getBytes("config2",&v,sizeof v)==sizeof v&&v.valid())settings=v;else if(p.getBytesLength("config")==sizeof old&&p.getBytes("config",&old,sizeof old)==sizeof old&&old.valid())settings.migrate(old);p.end();}applySettings();}
 static bool saveSettings(){if(!settingsDraft.valid()||!PowerStats::monitor.allow())return false;Preferences p;if(!p.begin("nh-ui",false))return false;bool ok=p.putBytes("config2",&settingsDraft,sizeof settingsDraft)==sizeof settingsDraft;p.end();if(ok){settings=settingsDraft;applySettings();}return ok;}
@@ -153,10 +155,6 @@ static NH::RadioPage radioPage=NH::RadioPage::Receive;
 // not a tabbed instrument panel, so there was no hidden page to reveal the way Radio's
 // Position tab was in Stage 2.
 static bool wexpStatus=false;
-// Stage 4: Dictionary's browsable list + alias CRUD, folded into Standalone the same way
-// CENTINEL was folded into WEXP -- a toggled full-screen overlay (Fn+D) instead of its own
-// carousel card, scoped strictly to Standalone from day one (see Stage 3's corrective PR #39).
-static bool dictOverlay=false;
 static uint8_t radioProfileRow=0;
 static char radioNotice[40]{};
 static NH::RadioDraft rawDraft;
@@ -192,18 +190,19 @@ static void surveySnapshot(Reply& out,unsigned page=0){
 }
 
 static NH::ListScope listScope(bool scoped){using S=NH::ListScope;if(!scoped)return S::Local;
- // Stage 4: Dictionary is no longer a nav mode, so it can't be scoped by nav.mode() below; scope
- // it by the overlay flag instead, same reasoning as every other scope here.
- if(dictOverlay&&nav.mode()==NH::Mode::Standalone)return S::Dictionary;
+ if(deck.open&&deck.index(nav.selected)==NH::DICTIONARY_CARD)return S::Dictionary;
  if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){switch(nav.mode()){case NH::Mode::Radio:return radioPage==NH::RadioPage::Position?S::Gnss:S::Lora;case NH::Mode::Ble:return S::Ble;case NH::Mode::Network:return consolePage?S::Console:S::Wifi;case NH::Mode::Nfc:return S::Nfc;case NH::Mode::System:return S::System;case NH::Mode::Settings:return S::Settings;default:break;}}
  switch(compatMode){case 5:return S::Bus;case 13:return S::Ble;case 14:return S::Wifi;case 24:return S::Lora;case 26:return S::Wexp;default:return S::Local;}}
 static bool listCommands(const char* cmd,Reply& out,bool scoped){
- using K=NH::ListKind;char verb[128];snprintf(verb,sizeof verb,"%s",cmd);unsigned page=1;char* last=strrchr(verb,' ');if(last&&last[1]>='0'&&last[1]<='9'){char* end=nullptr;unsigned long v=strtoul(last+1,&end,10);if(!*end&&v>=1&&v<=999){page=unsigned(v);*last=0;}}
- auto kind=NH::listKind(verb);if(kind==K::None)return false;auto scope=listScope(scoped);bool universal=kind==K::Universal||kind==K::UniversalLong;bool detailed=kind==K::Long||kind==K::AllLong||kind==K::UniversalLong;bool advanced=kind==K::AllLong||universal;unsigned per=detailed?10:20,total=0;
- auto included=[&](const NH::Command& e){return (universal||NH::scopeMatch(scope,e.name))&&(advanced||!NH::advancedCommand(e.name));};for(const auto& e:NH::dictionary)if(included(e))++total;unsigned pages=total?(total+per-1)/per:1;if(page>pages){out.add("ERR page %u/%u\n",page,pages);return true;}out.add("%s / %s %u/%u\n",universal?"UNIVERSAL":NH::scopeName(scope),detailed?"DETAIL":"COMMANDS",page,pages);unsigned i=0;for(const auto& e:NH::dictionary){if(!included(e))continue;unsigned index=i++;if(index<(page-1)*per||index>=page*per)continue;out.add("%s%s%s\n",e.name,*e.alias?" / ":"",e.alias);if(detailed)out.add("  %s\n",e.detail);}if(page<pages)out.add("NEXT: %s %u\n",verb,page+1);out.add("DICT [term] [page] / LS -AL / LS -UL\n");return true;
+ char verb[128];snprintf(verb,sizeof verb,"%s",cmd);NH::ListAsk ask;unsigned page=1;
+ if(!NH::listAsk(verb,ask)){char* last=strrchr(verb,' ');if(!last||last[1]<'1'||last[1]>'9')return false;char* end=nullptr;const unsigned long v=strtoul(last+1,&end,10);if(*end||v>999)return false;page=unsigned(v);*last=0;if(!NH::listAsk(verb,ask))return false;}
+ const auto scope=ask.named?ask.scope:listScope(scoped);const unsigned per=ask.details?10:20;unsigned total=0,i=0;
+ auto included=[&](const NH::Command& e){return ask.all?!ask.named||NH::scopeMatch(scope,e.name):NH::scopeMatch(scope,e.name)&&!NH::advancedCommand(e.name);};
+ for(const auto& e:NH::dictionary)if(included(e))++total;const unsigned pages=total?(total+per-1)/per:1;if(page>pages){out.add("ERR page %u/%u\n",page,pages);return true;}
+ out.add("%s %u/%u\n",ask.all&&!ask.named?"ALL COMMANDS":NH::scopeName(scope),page,pages);
+ for(const auto& e:NH::dictionary){if(!included(e))continue;const unsigned index=i++;if(index<(page-1)*per||index>=page*per)continue;out.add("%s%s%s\n",e.name,*e.alias?" / ":"",e.alias);if(ask.details)out.add("  %s\n",e.detail);}
+ if(page<pages)out.add("NEXT: %s %u\n",verb,page+1);else if(!ask.all)out.add("LS -A lists them all\n");return true;
 }
-static unsigned dictionaryCount(){unsigned n=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);for(const auto& e:userAliases.entries)if(*e.name)++n;return n;}
-static const NH::UserAliases::Entry* customAt(unsigned i){const unsigned n=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);if(i<n)return nullptr;i-=n;for(const auto& e:userAliases.entries)if(*e.name){if(!i)return &e;--i;}return nullptr;}
 static const char* archiveNotice="";
 static void archiveNfc(){
  if(Nfc::state!=Nfc::RESULT||Nfc::operation!=Nfc::READ_TAG||!Nfc::identified||Nfc::rfWarning){archiveNotice="NO COMPLETE READ TO SAVE";dirty=true;return;}
@@ -218,7 +217,8 @@ static bool healthCommand(const char* raw){while(*raw==' ')++raw;return !strncas
 namespace FourCastUi { const NHWeather::Settings& config(); bool configSaved(); void command(const char* c,uint32_t now); void ageText(char* out,size_t n,uint32_t s); const char* currentNotice(); }
 void dispatch(const char* raw,Reply& out,bool scoped=true){
  if(healthCommand(raw)){out.add("ERR health provisioning is USB only\n");return;}
- char cmd[MAX_CMD+1]{};if(strlen(raw)<=MAX_CMD&&NH::normalize(raw,cmd,sizeof cmd)&&listCommands(cmd,out,scoped)){++commands;dirty=true;return;}if(strlen(raw)>MAX_CMD||!NH::normalize(raw,cmd,sizeof cmd)||!NH::expand(cmd,sizeof cmd)||!userAliases.resolve(cmd,sizeof cmd)){out.add("ERR command length or invalid ASCII\n");return;}
+ char cmd[MAX_CMD+1]{};if(strlen(raw)>MAX_CMD||!NH::normalize(raw,cmd,sizeof cmd)||!NH::simplify(cmd,sizeof cmd,userAliases)){out.add("ERR command length or invalid ASCII\n");return;}
+ if(listCommands(cmd,out,scoped)){++commands;dirty=true;return;}if(!NH::expand(cmd,sizeof cmd)||!userAliases.resolve(cmd,sizeof cmd)){out.add("ERR command length or invalid ASCII\n");return;}
  if(healthCommand(cmd)){out.add("ERR health provisioning is USB only\n");return;}
  // Compatibility selection is logical only; never silently activate drivers.
  if(scoped){
@@ -238,7 +238,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   }
   choosingMode=false;
   const char* mapped=NH::scopedDiagnostic(compatMode,cmd);if(mapped!=cmd)snprintf(cmd,sizeof cmd,"%s",mapped);
- }
+ }else if(!strcmp(cmd,"SCAN"))snprintf(cmd,sizeof cmd,"SURVEY START");
  auto is=[&](const char* s){return strcmp(cmd,s)==0;};
  if(is("MESH STATUS")){out.add("MESHCORE=%s\nPROFILE=%s\nTX=%s\nRX=%lu TX_COUNT=%lu FAIL=%lu BLOCKED=%lu\nCONTACTS=%u INBOX=%u\nUTC=%lu\n",NHMesh::active()?"ACTIVE":"IDLE",NHMesh::lab?"LAB 915 / BW500":"BOSTON 910.525 / BW62.5",NHMesh::policy.allowed(millis())?"ARMED":"LOCKED",(unsigned long)NHMesh::rxCount,(unsigned long)NHMesh::txCount,(unsigned long)NHMesh::failCount,(unsigned long)NHMesh::blocked,NHMesh::contacts(),NHMesh::count,(unsigned long)NHMesh::clockSource.getCurrentTime());return;}
  if(!strncmp(cmd,"MESH TIME ",10)){char* end=nullptr;unsigned long t=strtoul(cmd+10,&end,10);if(fieldBusy()||!end||*end||t<1704067200ul||t>2147483647ul){out.add("ERR idle required; MESH TIME <UTC epoch seconds>\n");return;}NHMesh::clockSource.setCurrentTime(uint32_t(t));clockFrom="USB";out.add("Mesh clock set / volatile until reboot\n");return;}
@@ -249,14 +249,19 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  for(const auto* k:known)if(is(k)){label=k;break;}
  if(NH::weatherRequest(cmd))label="4CAST";else if(!strncmp(cmd,"HEX ",4))label="HEX";else if(!strncmp(cmd,"DEC ",4))label="DEC";
  snprintf(lastCommand,sizeof lastCommand,"%s",label);++commands;dirty=true;
- if(is("HELP")&&scoped&&compatMode==13)out.add("BLUETOOTH / existing bench subset\nSCAN passive discovery / STATUS / STOP\nM modes / D BLE dictionary / LOCAL STATUS\n");
- else if(is("HELP")&&scoped&&compatMode==24)out.add("LORA / existing bench subset\nINIT / RX / STATUS / STOP\nD LORA dictionary / M modes\nNo automatic TX; physical guard retained.\n");
- else if(is("HELP")&&scoped&&compatMode==26)out.add("ESP32-C5 BRIDGE / framed terminal\nP PING / V VERSION / S STATUS / I INFO\nLS: local mode list / COMMANDS: remote inventory\nC CONNECT S3 / LOCAL STATUS\nNETINFO MEMORY UPTIME CHANNEL TIME CAPS\nHOST / WIFI HELP / WIFI SCAN24 / WIFI SCAN5\nM modes / D C5 dictionary / WC cancel\nArrows scroll; Fn up/down history; ESC twice home\nFn+C: live health/peer dashboard (ESC or Fn+C back)\n4CAST [ZIP] / 4C [ZIP]\nRemote commands limited to supported diagnostics.\n");
- else if(is("HELP"))out.add("NIGHT HERON / SHARED COMMANDS\nM MODE / M 26 / MS MODE STATUS / EXIT\nC CONNECT  S STATUS  V VERSION\nP PING  H HELP  D DICT  A ALIASES\nD 2 = next dictionary page\nD NFC / D NFC 2 = search pages\nWP WEXP PING / WS STATUS / WV VERSION\nWR RESULT / WC CANCEL\nFn+T: console in every module\nFn+D: dictionary/alias browser (Standalone)\nArrows scroll/cursor; Fn up/down history\n4CAST [ZIP] / 4C [ZIP] direct to NEXUS\nPhysical instrument guards unchanged.\n");
+ // The same basics in every mode, one per row of the panel; a mode only adds its own.
+ if(is("HELP")){
+  out.add("NIGHT HERON / BASICS\n");for(const auto& e:NH::basics)out.add("%-7s %s\n",e.key,e.what);
+  if(scoped&&compatMode==24)out.add("LORA ALSO: INIT, RX\nNo automatic TX.\n");
+  if(scoped&&compatMode==26)out.add("C5 ALSO: SCAN 24, SCAN 5\nRESULT, CHANNEL, TIME\nCAPS, HOST, COMMANDS\nFn+C: live C5 status\n");
+  out.add("Fn+T: Terminal anywhere\nFn+D: DICTIONARY card\nFn+up/down: history\n");
+ }
+ else if(is("STOP")){const bool c5=C5::phase&&!C5::automatic,any=fieldBusy()||Survey::running||c5;if(Survey::running)Survey::stop();if(c5)C5::cancel();if(fieldBusy())fieldCancel();out.add(any?"Stopped.\n":"Nothing is running.\n");}
+ else if(is("CD")||!strncmp(cmd,"CD ",3)||!strncmp(cmd,"OPEN ",5))out.add("CD opens cards on the Cardputer itself.\n");
  else if(is("DICT")||!strncmp(cmd,"DICT ",5)||is("ALIASES")){
   char term[MAX_CMD+1]{};unsigned page=1,total=0;bool aliases=is("ALIASES");
   if(!aliases&&!NH::dictionaryQuery(!strncmp(cmd,"DICT ",5)?cmd+5:"",term,sizeof term,page)){out.add("ERR DICT [term] [page]\n");return;}
-  if(aliases){out.add("? = HELP; MAN = DICT\nWEXP C/S/V/P/I = scoped verbs\n");for(const auto& e:NH::dictionary)if(*e.alias)out.add("%s = %s\n",e.alias,e.name);return;}
+  if(aliases){for(const auto& e:userAliases.entries)if(*e.name)out.add("%s = %s (yours)\n",e.name,e.target);for(const auto& e:NH::dictionary)if(*e.alias)out.add("%s = %s\n",e.alias,e.name);return;}
   for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term))++total;
   constexpr unsigned per=7;unsigned pages=(total+per-1)/per;
   if(!total){out.add("No dictionary matches\n");return;}if(page>pages){out.add("ERR page %u/%u\n",page,pages);return;}
@@ -264,11 +269,14 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term)){if(i>=per*(page-1)&&i<per*page)out.add("%s%s%s\n  %s\n",e.name,*e.alias?" / ":"",e.alias,e.detail);++i;}
   if(page<pages)out.add("Next: D%s%s %u\n",*term?" ":"",term,page+1);
  }
- else if(is("ALIAS")||is("ALIAS LIST")||!strncmp(cmd,"ALIAS LIST ",11)){unsigned page=1;if(!strncmp(cmd,"ALIAS LIST ",11)){char* end=nullptr;unsigned long v=strtoul(cmd+11,&end,10);if(*end||v<1||v>4){out.add("ERR ALIAS LIST 1-4\n");return;}page=v;}unsigned n=0;for(const auto& e:userAliases.entries)if(*e.name){if(n>=(page-1)*8&&n<page*8)out.add("%s = %s\n",e.name,e.target);++n;}out.add("%u/%u custom / page %u. ALIAS SET name command / ALIAS DEL name\n",n,NH::UserAliases::CAP,page);}
+ else if(is("ALIAS")||is("ALIAS LIST")||!strncmp(cmd,"ALIAS LIST ",11)){unsigned page=1;if(!strncmp(cmd,"ALIAS LIST ",11)){char* end=nullptr;unsigned long v=strtoul(cmd+11,&end,10);if(*end||v<1||v>4){out.add("ERR ALIAS LIST 1-4\n");return;}page=v;}unsigned n=0;for(const auto& e:userAliases.entries)if(*e.name){if(n>=(page-1)*8&&n<page*8)out.add("%s = %s\n",e.name,e.target);++n;}out.add("%u of %u yours\nNew: G=GPS START\nRemove: UNALIAS G\n",n,NH::UserAliases::CAP);}
  else if(!strncmp(cmd,"ALIAS SET ",10)||!strncmp(cmd,"ALIAS DEL ",10)){
   if(fieldBusy()||Survey::running||Net::joining){out.add("BUSY; alias save deferred\n");return;}static NH::UserAliases draft;draft=userAliases;char* name=cmd+10;char* target=strchr(name,' ');bool ok=false;
-  if(!strncmp(cmd,"ALIAS SET ",10)&&target){*target++=0;char canonical[128];snprintf(canonical,sizeof canonical,"%s",target);if(NH::expand(canonical,sizeof canonical))ok=draft.set(name,canonical);}else if(!target)ok=draft.del(name);
-  if(!ok)out.add("ERR alias invalid, reserved, full or not found\n");else if(!memcmp(&draft,&userAliases,sizeof draft))out.add("Alias unchanged\n");else if(!aliasStore(draft))out.add("ERR alias save failed / power guard\n");else{userAliases=draft;out.add("Alias saved\n");}}
+  if(!strncmp(cmd,"ALIAS SET ",10)&&target){*target++=0;char canonical[128];snprintf(canonical,sizeof canonical,"%s",target);
+   for(const auto& e:NH::dictionary)if(!strcmp(name,e.alias)||!strcmp(name,e.name)){out.add("ERR %s is built in: %s\n",name,e.name);return;}
+   if(NH::UserAliases::reserved(name)){out.add("ERR %s is a built-in word\n",name);return;}
+   if(NH::simplify(canonical,sizeof canonical,userAliases)&&NH::expand(canonical,sizeof canonical)){userAliases.resolve(canonical,sizeof canonical);if(!NH::UserAliases::goodTarget(canonical)){out.add("ERR no command %s\nD and a word finds one\n",target);return;}ok=draft.set(name,canonical);}}else if(!target)ok=draft.del(name);
+  if(!ok)out.add("ERR alias invalid, full or not found\n");else if(!memcmp(&draft,&userAliases,sizeof draft))out.add("Alias unchanged\n");else if(!aliasStore(draft))out.add("ERR alias save failed / power guard\n");else{userAliases=draft;out.add("Saved\n");}}
  else if(is("FAULTS")){auto& f=PowerStats::faults;out.add("RAM faults=%u overwritten=%lu; UDP best effort\n",f.count,(unsigned long)f.dropped);unsigned start=f.count>20?f.count-20:0;for(unsigned j=start;j<f.count;++j){const auto& e=f.at(j);out.add("%lu %lu ms C%u %u mV D%lu\n",(unsigned long)e.seq,(unsigned long)e.ms,e.code,e.mv,(unsigned long)e.detail);}}
  else if(is("SELFTEST")){out.add("Passive snapshot (no bus or RF probe)\nDISPLAY=%s HEAP=%lu\nADC=%d mV GUARD=%s\nNFC=%s\nC5=%s\n",displayOK?"READY":"UNKNOWN",(unsigned long)ESP.getFreeHeap(),PowerStats::mv,PowerStats::monitor.allow()?"NORMAL":"CAUTION",Nfc::message,C5::health());}
  else if(is("CONNECT")){
@@ -455,6 +463,7 @@ static bool radioQueued(){return pendingField==FieldOp::LoRaInit||pendingField==
 }
 #include "PanelDraw.h"
 #include "PanelScreens.h"
+#include "DictionaryDeck.h"
 namespace Console {
 // Show an answer from its first row; Enter on an empty line pages through the rest.
 static void showFrom(uint32_t before){const size_t rows=scrollback.appended-before;scrollback.offset=rows>NH::LargeScrollback::VIEW?rows-NH::LargeScrollback::VIEW:0;if(scrollback.offset>scrollback.maxOffset())scrollback.offset=scrollback.maxOffset();}
@@ -514,54 +523,30 @@ void modeRefresh(bool /*advance*/){
  }
  dirty=true;
 }
-void glyph(int id,int x,int y,uint16_t c,int scale=2){auto& d=M5Cardputer.Display;
- auto l=[&](int a,int b,int e,int f){d.drawLine(x+a*scale,y+b*scale,x+e*scale,y+f*scale,c);};
- auto r=[&](int a,int b,int w,int h){d.drawRect(x+a*scale,y+b*scale,w*scale,h*scale,c);};
- auto dot=[&](int a,int b){d.fillCircle(x+a*scale,y+b*scale,scale,c);};
- switch(id){
- case 0: l(-9,7,9,7);l(-9,7,-9,-7);l(-7,4,-3,-1);l(-3,-1,1,2);l(1,2,8,-7);l(4,-7,8,-7);l(8,-7,8,-3);break;
- case 1: for(int i=1;i<=3;i++){int t=i*3;l(-t,-t+1,0,-t-2);l(0,-t-2,t,-t+1);}dot(0,3);break;
- case 2: r(-10,-6,9,12);for(int i=0;i<3;i++){int a=1+i*3;l(a,-4-i,a+2,0);l(a+2,0,a,4+i);}break;
- case 3: l(0,-5,-6,8);l(0,-5,6,8);l(-4,4,4,4);dot(0,-5);l(-4,-8,-7,-5);l(-7,-5,-4,-2);l(4,-8,7,-5);l(7,-5,4,-2);break;
- case 4: l(0,-10,0,10);l(0,-10,6,-5);l(6,-5,-6,5);l(-6,-5,6,5);l(6,5,0,10);break;
- case 5: r(-6,-6,12,12);r(-2,-2,4,4);for(int i=-4;i<=4;i+=4){l(-9,i,-6,i);l(6,i,9,i);l(i,-9,i,-6);l(i,6,i,9);}break;
- case 6: r(-9,-5,16,10);r(7,-2,2,4);l(0,-4,-3,1);l(-3,1,2,1);l(2,1,-1,4);break;
- case 9: r(-10,-7,20,14);l(-6,-3,-2,0);l(-2,0,-6,3);l(1,4,6,4);break;
- case 10: r(-10,-6,8,12);r(3,-6,8,12);l(-2,-3,3,-3);l(-2,3,3,3);l(-8,-2,-4,-2);l(5,2,9,2);break;
- case 11: l(-9,-6,9,-6);l(-9,0,9,0);l(-9,6,9,6);for(int i=-6;i<=6;i+=6){dot(i,-6);dot(i,0);dot(i,6);}break;
- case 7: l(-9,-5,-3,-5);l(-3,-5,-1,-2);l(-1,-2,9,-2);l(9,-2,9,7);l(9,7,-9,7);l(-9,7,-9,-5);break;
- default: d.drawCircle(x,y,7*scale,c);d.drawCircle(x,y,2*scale,c);l(-10,0,-7,0);l(7,0,10,0);l(0,-10,0,-7);l(0,7,0,10);break;
- }}
 static_assert(NH::BASE_CARDS==NH::MODE_COUNT,"local deck must preserve shared module count");
-// Original RGB565 artwork and distinct neon signs; no canvas allocation.
-void neonExtra(unsigned n){
- // n is 0-indexed into NH::extraNames (ZIGBEE/THREAD, MESHCORE). CENTINEL's old hex-star shape
- // is gone with it -- Stage 3 folded CENTINEL into WEXP instead of the carousel. Stage 6 removed
- // NEXUS's placeholder ladder shape the same way. Stage 7 (21 Dec) removed 4CAST's cloud shape
- // (was n==2) along with its carousel card -- only n==0/n==1 (ZIGBEE/THREAD, MESHCORE) exist now.
- auto& d=M5Cardputer.Display;
- const uint16_t colors[]={rgb565(240,70,255),rgb565(205,95,255)};
- const uint16_t glow[]={rgb565(64,12,65),rgb565(51,14,75)};
- auto seg=[&](int x,int y,int a,int b){for(int j=-2;j<=2;j++){d.drawLine(x+j,y,a+j,b,glow[n]);d.drawLine(x,y+j,a,b+j,glow[n]);}d.drawLine(x,y,a,b,colors[n]);d.drawLine(x,y+1,a,b+1,colors[n]);};
- auto ring=[&](int x,int y,int r){for(int j=-2;j<=2;j++)d.drawCircle(x,y,r+j,glow[n]);d.drawCircle(x,y,r,colors[n]);d.drawCircle(x,y,r-1,colors[n]);};
- if(n==1){
- seg(84,28,156,28);seg(156,28,156,65);seg(156,65,117,65);seg(117,65,101,79);seg(101,79,101,65);seg(101,65,84,65);seg(84,65,84,28);
- ring(102,46,4);ring(120,46,4);ring(138,46,4);
- }else{
- const int x[]={120,145,145,120,95,95},y[]={24,38,66,80,66,38};
- for(int k=0;k<6;k++){seg(x[k],y[k],x[(k+1)%6],y[(k+1)%6]);seg(120,52,x[k],y[k]);}
- for(int k=0;k<6;k++)ring(x[k],y[k],4);ring(120,52,6);
- }
+// The neon signs: the original twelve-piece RGB565 artwork, plus two in the same style for the cards it
+// does not cover. Drawn full size from flash, no canvas.
+static const uint16_t* cardArt(unsigned card){
+ static constexpr uint8_t base[]={0,1,2,3,4,5,8,10}; // terminal, wexp, nfc, radio, ble, system, wifi, settings
+ static_assert(sizeof base==NH::BASE_CARDS,"every base card has its sign");
+ return card<NH::BASE_CARDS?NHCarousel::artwork[base[card]]:card==NH::DICTIONARY_CARD?NHCarousel::artwork[11]:NHCarousel::icons[card-NH::BASE_CARDS];
 }
+static uint16_t cardTube(unsigned card){
+ static constexpr uint16_t tube[]={SIGNAL,VIOLET,TUBE_CYAN,VIOLET,TUBE_CYAN,VIOLET,VIOLET,AMBER,NEON,TUBE_CYAN,VIOLET};
+ static_assert(sizeof tube/sizeof tube[0]==NH::DECK_CARDS,"every card has its tube color");return tube[card];
+}
+// A lit arrow: three strokes of halo, one of tube.
+static void chevron(int x,int y,int dir){auto& d=M5Cardputer.Display;for(int w=3;w>=0;--w){const uint16_t c=w==3?mix(AMBER,BG,38):w==2?mix(AMBER,BG,96):w?AMBER:HOT;if(!glow&&w>1)continue;for(int o=-w;o<=w;++o){d.drawLine(x+o,y-9,x+dir*8+o,y,c);d.drawLine(x+dir*8+o,y,x+o,y+9,c);}}}
 void carouselScreen(){
- const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%u/%u",i+1,unsigned(NH::DECK_CARDS));
- screen(PG_CAROUSEL+i);header("NIGHT HERON",b);
- if(!frame.once){ // the icon is drawn once per card
-  frame.once=true;const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;auto& d=M5Cardputer.Display;
-  if(!extra)glyph(cardGlyphs[i],120,cardGlyphs[i]==1?62:54,SIGNAL,3);else neonExtra(n);
-  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const int len=int(strlen(title));
-  put(NH::Type::Hero,(NH::Type::W-len*NH::Type::Hero.w)/2,86,title,size_t(len),extra?(n?VIOLET:NEON):SIGNAL,BG,28);
-  d.fillTriangle(18,44,18,64,6,54,AMBER);d.fillTriangle(221,44,221,64,233,54,AMBER);
+ constexpr unsigned SKIP=4,ROWS=64;constexpr int TOP=22,NAME=86; // the art's own margin gives way to the large name
+ const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%02u/%u",i+1,unsigned(NH::DECK_CARDS));
+ accent=VIOLET;screen(PG_CAROUSEL+i,0,false);header("NIGHT HERON",b);
+ if(!frame.once){ // the sign is drawn once per card
+  frame.once=true;auto& d=M5Cardputer.Display;
+  d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
+  const char* title=i>=NH::BASE_CARDS?NH::extraNames[i-NH::BASE_CARDS]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
+  const Ink k{title,len,(NH::Type::W-int(len)*NH::Type::Hero.w)/2,SIGNAL,SIGNAL};strip(NH::Type::Hero,0,NAME,NH::Type::W,28,NAME,&k,1);
+  chevron(18,54,-1);chevron(221,54,1);
  }
  footer("ENTER","OPEN","H","KEYS");done();
 }
@@ -737,7 +722,7 @@ void ageText(char* out,size_t n,uint32_t s){
 }
 
 void localDeckScreen(){
- if(deck.extra==2)meshCoreScreen();else if(deck.extra==1)MeshUi::draw();else{deck.reset();dirty=true;}
+ if(deck.extra==2)meshCoreScreen();else if(deck.extra==1)MeshUi::draw();else if(deck.extra==3)DictUi::draw();else{deck.reset();dirty=true;}
 }
 
 // Physical-only power transitions. Charge mode hard-gates the normal scheduler;
@@ -810,7 +795,6 @@ static void testNotice(uint32_t now){
  if(!why&&!BenchRadio::txGuard.available(now))why=BenchRadio::txGuard.sent&&now-BenchRadio::txGuard.last<10000?"WAIT 10s BETWEEN SENDS":"NOT ARMED: ENTER ARMS";
  snprintf(radioNotice,sizeof radioNotice,"%s",why?why:"");
 }
-static void dictionaryCommand(const char* prefix,const char* name="",const char* target=""){char b[128];snprintf(b,sizeof b,"%s%s%s",prefix,name,target);keyboard.load(b);compatMode=1;choosingMode=false;commandOverlay=true;dictionaryEdit=true;terminalValid=false;dirty=true;}
 void instrumentScreen(){
  switch(nav.mode()){
   case NH::Mode::Nfc:nfcPanel();break;case NH::Mode::Ble:blePanel();break;case NH::Mode::Radio:radioPanel();break;
@@ -825,8 +809,8 @@ void enterInstrument(){
  if(nav.mode()==NH::Mode::Network&&!fieldBusy()&&!Web::active()&&PowerStats::monitor.allow())Net::requestSavedNow(millis());
  if(nav.mode()==NH::Mode::Settings){settingsDraft=settings;settingsRow=0;}
  if(nav.mode()==NH::Mode::System){systemPage=0;if(!fieldBusy()&&!Survey::running)PowerStats::readings(millis());}
- if(nav.mode()==NH::Mode::Standalone){compatMode=1;choosingMode=false;dictOverlay=false;scrollback.append("H help / Fn+D dictionary");scrollback.offset=0;}
- if(nav.mode()==NH::Mode::Wexp){compatMode=26;choosingMode=false;wexpStatus=false;scrollback.append("ESP32-C5 BRIDGE\nH help / D dictionary / Fn+C status");}
+ if(nav.mode()==NH::Mode::Standalone){compatMode=1;choosingMode=false;scrollback.append("C connect  S status\nLS commands  H help");scrollback.offset=0;}
+ if(nav.mode()==NH::Mode::Wexp){compatMode=26;choosingMode=false;wexpStatus=false;scrollback.append("ESP32-C5 BRIDGE\nC connect  S status\nLS commands  H help");}
  modeRefresh(false);dirty=true;
 }
 // KEYTRACE: local-only keyboard diagnostic. Toggled by typing KEYTRACE in the on-device
@@ -881,13 +865,14 @@ static bool terminalShortcut(char c){
  if(c!='C'&&c!='S'&&c!='V')return false;
  commandOverlay=true;compatMode=1;choosingMode=false;const char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);return true;
 }
-static void openCard(uint8_t card){deck.select(card,nav.selected);if(deck.extra)deck.enter();else enterInstrument();}
+static void openCard(uint8_t card){deck.select(card,nav.selected);if(deck.extra){nav.home();deck.enter();if(card==NH::DICTIONARY_CARD)DictUi::enter();}else enterInstrument();}
 static void carouselKeys(char c,bool enter,int dx,int dy){
  if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
- if(enter){if(deck.extra)deck.enter();else enterInstrument();return;}
+ if(enter){openCard(uint8_t(deck.index(nav.selected)));return;}
  if(c=='G'){openCard(uint8_t(NH::Mode::Radio));radioPage=NH::RadioPage::Position;return;}
  if(c=='M'){if(deck.index(nav.selected)==NH::MESHCORE_CARD)toast("ENTER OPENS MESHCORE");deck.select(NH::MESHCORE_CARD,nav.selected);return;}
- // 1-9 then 0, in carousel order. A digit past the last module used to index off the module table.
+ if(c=='D'){openCard(NH::DICTIONARY_CARD);return;}
+ // 1-9 then 0, in carousel order; the eleventh card is D. A digit past the last module used to index off the module table.
  if(c>='0'&&c<='9'){const uint8_t card=uint8_t(c=='0'?9:c-'1');if(card<NH::DECK_CARDS)openCard(card);else unused();return;}
  unused();
 }
@@ -1091,20 +1076,13 @@ void keyboardTick(){
   }
  }
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;
-   // Stage 4: clear alongside wexpStatus for the same reason, even though every dictOverlay read
-   // below is already co-gated on nav.mode()==Standalone (and re-entering Standalone resets it in
-   // enterInstrument() regardless) -- so a stale true here can never swallow input. Clearing it
-   // anyway keeps this exit path leaving no stale overlay flags at all, not just provably-inert ones.
-   dictOverlay=false;
   }else commandOverlay=!commandOverlay;return;}}
  // Stage 3: CENTINEL's live health/peer view, now reached from inside WEXP instead of its own
  // carousel card. Fn+C toggles it as a full-screen overlay; scoped to WEXP so it can't collide
  // with Fn+T's terminal-overlay toggle used from every other mode.
  if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Wexp){for(char c:keys.word)if(c=='c'||c=='C'){wexpStatus=!wexpStatus;terminalValid=false;dirty=true;return;}}
- // Stage 4: Dictionary's browsable list, now reached from inside Standalone instead of its own
- // carousel card. Fn+D toggles it, scoped to Standalone (not WEXP) and gated on !commandOverlay so
- // it can't fire mid alias-edit (that state exits back to the list on its own ESC handling below).
- if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Standalone&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){dictOverlay=!dictOverlay;if(dictOverlay)dictionaryOffset=dictionarySelected=0;terminalValid=false;dirty=true;return;}}
+ // Fn+D opens the DICTIONARY card from the Terminal and comes back to it.
+ if(!deck.extra&&keys.fn&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){DictUi::fromTerminal=true;openCard(NH::DICTIONARY_CARD);return;}}
  // M5Cardputer 1.1.1 exposes Fn plus ordinary key characters, not arrow flags.
  int dx=0,dy=0;bool escape=false;
  // Cardputer ADV prints arrows on ',' '.' ';' '/' (see Navigation.h::arrowFor). That overload
@@ -1121,7 +1099,7 @@ void keyboardTick(){
  // same as the old dedicated Dictionary mode (neither Standalone nor Wexp) used bare punctuation
  // to move its selection; once Enter/+/e hand off into an alias edit, commandOverlay flips true
  // and the OR up front already makes typing true for that part, matching the old behavior exactly.
- bool typing=commandOverlay||((!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp))&&!(dictOverlay&&nav.mode()==NH::Mode::Standalone)&&!(wexpStatus&&nav.mode()==NH::Mode::Wexp));
+ bool typing=commandOverlay||((!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp))&&!(wexpStatus&&nav.mode()==NH::Mode::Wexp));
  for(char c:keys.word){if(escEdge)escape=true;auto a=NH::arrowIntent(c,keys.fn,keys.shift,keys.ctrl,typing);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}
  trace.decided=true;trace.typing=typing;trace.dx=dx;trace.dy=dy;
  // H lists every key of the current screen, except where letters are being typed.
@@ -1132,6 +1110,7 @@ void keyboardTick(){
   if(!pressed)return;
   if(deck.extra==2){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
   if(deck.extra==1&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
+  if(deck.extra==3){DictUi::keys(keys,dx,dy,enterEdge,escape);return;}
   if(escape||keys.del)deck.back();else unused();
   return;
  }
@@ -1156,25 +1135,6 @@ void keyboardTick(){
  // still open (now also cleared there), but scoping the guard itself means a missed clear on some
  // future exit path can never again swallow input in Standalone or anywhere else.
  if(wexpStatus&&nav.mode()==NH::Mode::Wexp){if(escape||keys.del){wexpStatus=false;terminalValid=false;dirty=true;}else if(dx||dy)cardMove(dx?dx:dy);else if(pressed)unused();return;}
- // Dictionary overlay (Fn+D, Stage 4): swallow list-navigation keys while browsing, same scoped
- // pattern as the WEXP overlay above (guard requires nav.mode()==Standalone, not just the flag).
- // Gated on !commandOverlay so that once Enter/+/e hand off into an alias edit (commandOverlay=
- // true, dictionaryEdit=true), this block steps aside and the dictionaryEdit-escape line just
- // below takes over; escaping *that* edit clears commandOverlay/dictionaryEdit but leaves
- // dictOverlay set, so the very next key re-enters this block showing the list again -- exactly
- // mirroring how the old dedicated Dictionary mode handled escape-from-edit before Stage 4.
- if(dictOverlay&&nav.mode()==NH::Mode::Standalone&&!commandOverlay){
-  unsigned n=dictionaryCount();
-  if(escape){dictOverlay=false;terminalValid=false;dirty=true;return;}
-  if(dy&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dy)%int(n));return;}
-  if(dx&&n){dictionarySelected=unsigned((int(dictionarySelected)+int(n)+dx*int(NH::Type::ROWS))%int(n));return;}
-  const auto* e=customAt(dictionarySelected);
-  if(keys.del&&e){dictionaryCommand("ALIAS DEL ",e->name);return;}
-  if(enterEdge){if(e){dictionaryCommand("ALIAS SET ",e->name," ");}else{const auto& entry=NH::dictionary[dictionarySelected];scrollback.append(entry.name);scrollback.append(entry.detail);keyboard.reset();commandOverlay=true;dictionaryEdit=true;terminalValid=false;}return;}
-  for(char c:keys.word){if(c=='+'||c=='n'||c=='N'){dictionaryCommand("ALIAS SET ");return;}if((c=='e'||c=='E')&&e){char tail[72];snprintf(tail,sizeof tail," %s",e->target);dictionaryCommand("ALIAS SET ",e->name,tail);return;}}
-  if((keys.del||letter(keys)=='E')&&!e)toast("BUILT IN: ONLY ALIASES CHANGE");else if(pressed)unused();
-  return;
- }
  if(escape&&dictionaryEdit){keyboard.reset();commandOverlay=false;dictionaryEdit=false;terminalValid=false;return;}
  if(escape){if(keys.fn||(escPending&&now-escAt<=ESC_AGAIN_MS)){choosingMode=false;keyboard.reset();commandOverlay=false;nav.home();terminalValid=false;escPending=false;}else{keyboard.reset();choosingMode=false;escPending=true;escAt=now;}return;}
  // With the fix above, dy can only be nonzero here via Fn (a bare period/semicolon now falls
@@ -1202,6 +1162,12 @@ void keyboardTick(){
   // KEYTRACE: local-only toggle for the keyboard trace above. The ON line carries this binary's
   // compile time, so it also proves which build is actually on the device.
   if(!strcmp(normalized,"KEYTRACE")){keyboard.reset();keyTrace=!keyTrace;scrollback.offset=0;scrollback.append(keyTrace?"KEYTRACE ON / build " __DATE__ " " __TIME__ " / ~T e = derived, not raw / use dummy text":"KEYTRACE OFF");return;}
+  if(!strncmp(normalized,"CD",2)&&(!normalized[2]||normalized[2]==' ')||!strncmp(normalized,"OPEN ",5)||!strcmp(normalized,"HOME")){
+   const char* name=normalized[0]=='O'?normalized+5:normalized[0]=='H'||!normalized[2]?"..":normalized+3;while(*name==' ')++name;const int card=NH::cardFor(name);
+   if(card<0&&strcmp(name,"..")&&strcmp(name,"~")&&strcmp(name,"/")){scrollback.append(cmd,true);scrollback.append("ERR no such card\nTry CD RADIO or CD ..");scrollback.offset=0;keyboard.reset();localError=true;return;}
+   keyboard.remember();choosingMode=commandOverlay=dictionaryEdit=false;deck.reset();if(card<0){nav.home();return;}
+   openCard(uint8_t(card==NH::GNSS_PAGE?int(NH::Mode::Radio):card));if(card==NH::GNSS_PAGE)radioPage=NH::RadioPage::Position;return;
+  }
   if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
   if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(NH::MESHCORE_CARD,nav.selected);deck.enter();return;}
@@ -1270,24 +1236,24 @@ void localC5Tick(){
 void statusScreen(){
  using namespace NH::Type;using SB=NH::LargeScrollback;
  if(nav.mode()==NH::Mode::Wexp&&wexpStatus){wexpStatusScreen();return;}
- if(nav.mode()==NH::Mode::Standalone&&dictOverlay&&!commandOverlay){dictionaryScreen();return;}
- auto& d=M5Cardputer.Display;const uint16_t green=settings.highContrast?SIGNAL:rgb565(99,196,72);
- static char previous[SB::VIEW][SB::COLS+1]{};static bool colors[SB::VIEW]{};static char oldPrompt[48]{};static size_t oldCursor=99;static const char* oldHint=nullptr;static uint8_t oldBright=0;
+ auto& d=M5Cardputer.Display;accent=NEON;ruleTop=-1;ruleFoot=TERM_RULE;footTube=NEON;
+ static char previous[SB::VIEW][SB::COLS+1]{};static uint16_t colors[SB::VIEW]{};static char oldPrompt[48]{};static size_t oldCursor=99;static const char* oldHint=nullptr;static uint8_t oldBright=0;
  const uint8_t light=activeBrightness();
- if(!terminalValid||frame.page!=PG_TEXT){frame=Frame{};frame.page=PG_TEXT;d.setBrightness(oldBright=light);d.fillScreen(BG);memset(previous,0,sizeof previous);oldPrompt[0]=0;oldCursor=99;oldHint=nullptr;d.drawFastHLine(0,TERM_RULE,W,NEON);terminalValid=true;}
+ if(!terminalValid||frame.page!=PG_TEXT){frame=Frame{};frame.page=PG_TEXT;d.setBrightness(oldBright=light);d.fillScreen(BG);memset(previous,0,sizeof previous);oldPrompt[0]=0;oldCursor=99;oldHint=nullptr;wash(0,TERM_RULE-HALO,W,HALO);d.drawFastHLine(0,TERM_RULE,W,NEON);terminalValid=true;}
  if(oldBright!=light)d.setBrightness(oldBright=light);
  const size_t first=scrollback.start();
  for(size_t i=0;i<SB::VIEW;++i){
-  const char* r=scrollback.at(first+i);const bool input=scrollback.isInput(first+i);if(!strcmp(previous[i],r)&&colors[i]==input)continue;
-  const int y=int(i)*TERM_H,x=put(Body,LEFT,y,r,strlen(r),input?NEON:(first+i)%2?IVORY:green,BG);d.fillRect(x,y,W-x,Body.h,BG);
-  snprintf(previous[i],sizeof previous[i],"%s",r);colors[i]=input;
+  // Phosphor green for answers, pink for what was typed, amber for what went wrong.
+  const char* r=scrollback.at(first+i);const uint16_t color=scrollback.isInput(first+i)?NEON:!strncmp(r,"ERR",3)||!strncmp(r,"BUSY",4)?AMBER:PHOSPHOR;if(!strcmp(previous[i],r)&&colors[i]==color)continue;
+  const int y=int(i)*TERM_H;const Ink k{r,strlen(r),LEFT,color,color};strip(Body,0,y,W,TERM_H,y,&k,1);
+  snprintf(previous[i],sizeof previous[i],"%s",r);colors[i]=color;
  }
  char prompt[48];const char* name=choosingMode?"MODE":promptName();const size_t prefix=strlen(name)+2,cap=SB::COLS-prefix,tail=keyboard.pos>=cap?keyboard.pos-cap+1:0,cursor=prefix+keyboard.pos-tail;
  snprintf(prompt,sizeof prompt,"%s> %.*s",name,int(cap),keyboard.draft+tail);const char* hint=keyboard.n?nullptr:escPending?L("ESC AGAIN: HOME"):scrollback.offset?L("ENTER MORE"):nullptr;
  if(strcmp(oldPrompt,prompt)||oldCursor!=cursor||oldHint!=hint){
-  const int x=put(Body,LEFT,TERM_PROMPT,prompt,strlen(prompt),NEON,BG);d.fillRect(x,TERM_PROMPT,W-x,H-TERM_PROMPT,BG);d.fillRect(0,TERM_PROMPT+Body.h,W,H-TERM_PROMPT-Body.h,BG);
-  if(hint)put(Body,LEFT+int(COLS-strlen(hint))*Body.w,TERM_PROMPT,hint,strlen(hint),AMBER,BG);
-  d.fillRect(LEFT+int(cursor)*Body.w,H-4,Body.w-1,3,NEON);snprintf(oldPrompt,sizeof oldPrompt,"%s",prompt);oldCursor=cursor;oldHint=hint;
+  const size_t hinted=hint?strlen(hint):0;const Ink k[2]={{prompt,strlen(prompt),LEFT,NEON,NEON},{hint,hinted,LEFT+int(COLS-hinted)*Body.w,AMBER,AMBER}};
+  strip(Body,0,TERM_RULE+1,W,H-TERM_RULE-1,TERM_PROMPT,k,2);
+  d.fillRect(LEFT+int(cursor)*Body.w,H-4,Body.w-1,3,NEON);d.drawFastHLine(LEFT+int(cursor)*Body.w+1,H-3,Body.w-3,HOT);snprintf(oldPrompt,sizeof oldPrompt,"%s",prompt);oldCursor=cursor;oldHint=hint;
  }
 }
 // The help list for whatever is on screen.
@@ -1295,6 +1261,7 @@ static HelpList helpFor(){
 #define NH_HELP(title,list) HelpList{title,list,sizeof(list)/sizeof(list[0])}
  if(deck.open){
   if(deck.extra==2)return NH_HELP("MESHCORE",helpMesh);
+  if(deck.extra==3)return NH_HELP("DICTIONARY",helpDictionary);
   if(MeshUi::view==MeshUi::View::List)return NH_HELP("LIST",helpList);
   if(MeshUi::view==MeshUi::View::Device)return NH_HELP("DEVICE",helpDevice);
   if(!MeshUi::model.capsSeen || MeshUi::model.peer(millis())!=NH::Mesh::Peer::Online ||
@@ -1323,6 +1290,7 @@ void displayTick(uint32_t now){
  lastDraw=now;
  if(!changed && next!=NH::Screen::Status){dirty=false;return;}
  if(!(next==NH::Screen::Status&&(commandOverlay||(nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)))))terminalValid=false;
+ glow=settings.highContrast;accent=cardTube(deck.index(nav.selected));if(commandOverlay)accent=NEON;
  if(next==NH::Screen::Status&&radioNotice[0]){toast(radioNotice);radioNotice[0]=0;} // TEXT: why nothing was armed or sent
  if(next==NH::Screen::Idle){NHMesh::policy.armed=false;BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
@@ -1342,7 +1310,7 @@ void setup(){
  Console::nfcGuard.begin(true);
  // 21 Dec: dropped the stale "K: MESHCORE" claim -- K's shortcut pointed at 4CAST's now-removed
  // carousel slot and never actually jumped to MESHCORE (M did). See LocalDeck.h / neonExtra().
- Console::scrollback.append("NIGHT HERON / CORE-03 candidate\nH help / D dictionary\nM: MESHCORE\n");Console::evidence.boot=esp_random();
+ Console::scrollback.append("NIGHT HERON / CORE-03 candidate");Console::evidence.boot=esp_random();
  if(!setCpuFrequencyMhz(NH::powerClock(false))||ESP.getCpuFreqMHz()!=NH::powerClock(false))Console::powerNotice="CPU CHANGE FAILED";
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();Console::loadWaypoint();Console::FourCastUi::load();Console::MeshUi::loadKey();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::activeBrightness());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
