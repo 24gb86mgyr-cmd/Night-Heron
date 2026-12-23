@@ -7,11 +7,13 @@ static View view=Home;
 static bool active=false;
 static char edit[96]{},rows[5][24]{};
 static unsigned len=0,x=0,esc=0;
+// Set only by the C5 menu: one fixed, read-only command, typed once the shell has shown its prompt.
+static bool wantHistory=false,heard=false;static uint32_t heardAt=0;
 static Lk::Stage last=Lk::Off;
 static void clearEdit(){Lk::wipe(edit,sizeof edit);len=0;}
 static void resetRows(){memset(rows,' ',sizeof rows);for(auto& r:rows)r[23]=0;x=esc=0;}
 static void leave(){
- Lk::cancel=true;clearEdit();resetRows();active=false;view=Home;
+ wantHistory=heard=false;Lk::cancel=true;clearEdit();resetRows();active=false;view=Home;
  if(Lk::stage==Lk::Failed)Lk::stage=Lk::Off;
  invalidate();dirty=true;
 }
@@ -37,13 +39,22 @@ static void tick(){
  if(last!=state){last=state;dirty=true;invalidate();}
  if(state==Lk::Off){leave();return;}
  char b[256];int n=Lk::receive(b,sizeof b);
- if(n)dirty=true;
+ if(n){dirty=heard=true;heardAt=millis();}
+ if(wantHistory&&heard&&state==Lk::Live&&millis()-heardAt>=400){
+  static constexpr char ask[]="nh history\r";wantHistory=false;
+  if(!Lk::sendKeys(ask,sizeof ask-1))toast("TYPE: nh history");
+ }
  for(int i=0;i<n;++i)feed((unsigned char)b[i]);
 }
 static void home(){
  if(Lk::stage==Lk::Failed)Lk::stage=Lk::Off;
  if(Lk::stage!=Lk::Off){toast("SSH CLOSING");return;}
- active=true;view=Home;clearEdit();resetRows();invalidate();
+ active=true;view=Home;wantHistory=heard=false;clearEdit();resetRows();invalidate();
+}
+static void history(){
+ if(!Net::station||WiFi.status()!=WL_CONNECTED){toast("NO WI-FI LINK");return;}
+ if(fieldBusy()||Survey::running||Web::active()){toast("STOP ACTIVE JOB");return;}
+ home();if(active){view=Host;wantHistory=true;}
 }
 static void key(const Keys& k,bool enter,bool escape){
  const auto state=Lk::stage.load();
@@ -103,7 +114,7 @@ static void draw(){
   text(2,"R  LORA     G  GNSS");text(3,"N  NFC      D  DICT");
   footer("W","WI-FI","ESC","BACK");
  }else if(view==Host||view==User||state==Lk::Password){
-  header("ADVian","SSH");
+  header(wantHistory?"C5 HISTORY":"ADVian","SSH");
   text(0,view==Host?"PI HOST / IPv4":view==User?"USERNAME":"PASSWORD",VIOLET);
   char mask[24];memset(mask,'*',23);mask[len>23?23:len]=0;
   bar(1,len?(view==Session?mask:edit):"_");

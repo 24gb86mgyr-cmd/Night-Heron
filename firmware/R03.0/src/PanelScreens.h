@@ -311,7 +311,7 @@ static void wexpStatusScreen(){
  }
  if(card()){fact(0,"C5 identity",fresh?"FRESH":C5::peer.seen?"STALE":"NOT SEEN",fresh?SIGNAL:AMBER);if(C5::peer.seen)paragraph(1,C5::peer.version,3,VIOLET);}
  if(card()){text(0,"BLE BEACON",MUTED);BenchBle::peerText(b,sizeof b,now);paragraph(1,b,2);}
- footer("ESC","TERMINAL","\3\4","MORE");done();
+ footer("ESC","TERMINAL","\3\4","MENU");done();
 }
 
 // ---- CHARGE ONLY ----
@@ -335,7 +335,9 @@ static constexpr KeyHelp helpWifi[]={{"ENTER","SCAN NETWORKS"},{"C","CONNECT SAV
 static constexpr KeyHelp helpSurvey[]={{"\3\4","CHOOSE"},{"\2","DETAILS"},{"\1","BACK TO LIST"},{"C","JOIN (DETAILS)"},{"ENTER","SCAN AGAIN"},{"S","CLOSE LIST"},{"ESC","CLOSE LIST"}};
 static constexpr KeyHelp helpWeb[]={{"ENTER","START OR STOP"},{"\3\4","ACCESS, TIME"},{"\1\2","WI-FI PAGE"},{"ESC","STOP, WI-FI"}};
 static constexpr KeyHelp helpSystem[]={{"\1\2","OTHER PAGES"},{"\3\4","MORE DETAIL"},{"ENTER","PAGE ACTION"},{"E","ECO MODE"},{"N","NORMAL MODE"},{"C","CHARGE ONLY"},{"R","RESET MIN/MAX"},{"ESC","GO HOME"}};
-static constexpr KeyHelp helpNfc[]={{"ENTER","ARM, THEN READ"},{"W","WRITE TEST TAG"},{"E","EMULATE A TAG"},{"S","SAVE READ TO SD"},{"X","CANCEL"},{"\3\4","TAG DETAIL"},{"ESC","GO HOME"}};
+static constexpr KeyHelp helpNfc[]={{"ENTER","ARM, THEN READ"},{"W","WRITE TEST TAG"},{"E","PLAY TEST TAG"},{"S","SAVE SUMMARY"},{"X","CANCEL"},{"\3\4","TAG DETAIL"},{"ESC","GO HOME"}};
+// The SENTINEL (C5 bridge) read-only menu. Every entry observes; none can mutate the C5 — those stay console-only.
+static constexpr KeyHelp helpWexp[]={{"L","LINK HEALTH"},{"I","C5 IDENTITY"},{"B","BLE BEACON"},{"H","SAVED HISTORY"},{"P","PING THE C5"},{"Z","ZIGBEE / THREAD"},{"\3\4","CARDS"},{"ESC","TERMINAL"}};
 static constexpr KeyHelp helpBle[]={{"ENTER","SCAN 5 s"},{"X","STOP"},{"\3\4","OTHER DEVICES"},{"ESC","GO HOME"}};
 static constexpr KeyHelp helpSettings[]={{"\3\4","CHOOSE"},{"\1\2","CHANGE VALUE"},{"ENTER","SAVE"},{"R","DEFAULT VALUES"},{"W","SET UP WI-FI"},{"ESC","HOME, NO SAVE"}};
 static constexpr KeyHelp helpDictionary[]={{"\3\4","CHOOSE"},{"\1\2","OTHER TABS"},{"ENTER","WHAT IT DOES"},{"N","NEW SHORTCUT"},{"E","CHANGE YOURS"},{"DEL","REMOVE YOURS"},{"Fn+\3\4","NEXT PAGE"},{"ESC","GO BACK"}};
