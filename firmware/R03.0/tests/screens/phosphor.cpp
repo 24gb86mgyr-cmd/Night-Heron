@@ -193,6 +193,8 @@ static void otherRules(){
   CHECK(MeshUi::actionsOpen,"enter opens actions");
   MeshUi::keys(k,0,1,false,false);
   CHECK(MeshUi::actionIndex==1,"down selects energy");
+  for(int i=1;i<MeshUi::actionCount();++i) MeshUi::keys(k,0,1,false,false);
+  CHECK(MeshUi::actionIndex==0,"all actions wrap to scan");
   MeshUi::keys(k,0,0,false,true);
   CHECK(!MeshUi::actionsOpen&&!MeshUi::want[0],"back sends nothing");
   MeshUi::keys(k,1,0,false,false);
