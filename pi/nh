@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""nh: how the Pi and the C5 are doing, on a screen of 23 columns by 5 rows.
+
+  nh          the four lines that matter        nh c5     the C5 link
+  nh check    preflight, worst first            nh pi     heat, memory, disk, Wi-Fi
+  nh key      this Pi's SSH fingerprint         nh watch  nh again every 5 seconds
+
+One letter is enough: nh s, nh c, nh p, nh k, nh w. (nh ch is check.)
+
+Read-only. No sudo, no writing, no settings. It connects to this machine only (127.0.0.1): it asks the monitors
+that already watch the C5 and never opens the C5's own port. It prints no address, host name, user name, network
+name or position, so what it prints may be shared, except the fingerprint of nh key.
+
+Plain ASCII, at most 22 columns, and four rows, so the prompt still fits below. Marks: OK, ?? look at it, !! broken.
+Exit code: 0 all OK, 1 something to look at, 2 something broken.
+"""
+import base64
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path('/')
+WIDTH = 22
+OK, LOOK, BAD = 0, 1, 2
+MARK = ('OK', '??', '!!')
+NEXUS_PORT = 8787
+WATCH, NEXUS = 'nh-sentinel-watch.service', 'night-heron-nexus.service'
+UNITS = ('ssh.service', 'sshd.service', 'ssh.socket', WATCH, NEXUS)
+
+
+# ---- small tools ----
+def text(path):
+    try:
+        return (ROOT / path).read_text(errors='replace').strip('\0\n ')
+    except OSError:
+        return ''
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=8, env={**os.environ, 'LC_ALL': 'C'}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def fit(s, width=WIDTH):
+    s = ''.join(c if ' ' <= c <= '~' else '?' for c in str(s))
+    return s if len(s) <= width else s[:width - 2].rstrip() + '..'
+
+
+def ago(seconds):
+    s = max(0, int(seconds))
+    return f'{s}s' if s < 100 else f'{s // 60}m' if s < 6000 else f'{s // 3600}h' if s < 172800 else f'{min(99, s // 86400)}d'
+
+
+def size(n):
+    g = n / 1024 ** 3
+    return f'{g:.0f}G' if g >= 9.95 else f'{g:.1f}G'
+
+
+def shell_pairs(s):
+    return dict(re.findall(r'^([A-Z_]+)="?([^"\n]*)"?$', s, re.M))
+
+
+# ---- services ----
+def units():
+    out, now = {}, {}
+    for line in run('systemctl', 'show', '-p', 'Id,LoadState,ActiveState,UnitFileState', '--', *UNITS).splitlines() + ['']:
+        key, _, value = line.partition('=')
+        if value or key:
+            now[key] = value
+        elif now:
+            out[now.get('Id', '')] = now
+            now = {}
+    return out
+
+
+def active(u, name):
+    return u.get(name, {}).get('ActiveState') in ('active', 'reloading', 'activating')
+
+
+def installed(u, name):
+    return u.get(name, {}).get('LoadState') == 'loaded'
+
+
+# ---- the C5, from whoever watches it ----
+def utc(stamp):
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def heartbeat():
+    """nh-sentinel-watch's snapshot, aged by its own rules (nexus/tools/sentinel_watch.py)."""
+    try:
+        d = json.loads(text('run/nh-sentinel-watch/status.json'))
+        now = time.monotonic()
+        if now >= d['expires']:
+            d['state'] = 'STALE'
+        if now >= d.get('radio_expires', 0) or d['state'] != 'ONLINE':
+            d['radio'] = None
+        return d if isinstance(d['state'], str) else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def nexus():
+    """NEXUS /status over loopback. Its "ok" can stay true while the C5 is gone, so only ages count here."""
+    try:
+        web = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with web.open(f'http://127.0.0.1:{NEXUS_PORT}/status', timeout=2) as r:
+            d = json.loads(r.read(1 << 20))
+        return d if d.get('service') == 'nexus' else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def seen_by_nexus(n):
+    """Youngest thing heard from any enrolled board: (age in seconds, still fresh, ms)"""
+    best = None
+    for node in (n or {}).get('nodes', {}).values():
+        for c in node.get('channels', {}).values():
+            age = c.get('age_s')
+            if isinstance(age, (int, float)) and c.get('freshness') in ('fresh', 'stale') and (best is None or age < best[0]):
+                best = age, c['freshness'] == 'fresh', (c.get('data') or {}).get('rtt_ms')
+    return best
+
+
+def link(ms):
+    return '' if not isinstance(ms, (int, float)) else f' {ms:.0f}ms' if ms < 1000 else f' {ms / 1000:.1f}s'
+
+
+def c5(h, n):
+    """(level, words). The freshest witness wins."""
+    s = seen_by_nexus(n)
+    if h and h['state'] == 'ONLINE':
+        return OK, f"C5 online {ago(time.time() - (utc(h.get('last_ok')) or time.time()))}{link(h.get('rtt_ms'))}"
+    if s and s[1]:
+        return OK, f'C5 online {ago(s[0])}{link(s[2])}'
+    last = utc(h.get('last_ok')) if h else None
+    ages = [a for a in (time.time() - last if last else None, s[0] if s else None) if a is not None]
+    seen = f'seen {ago(min(ages))}' if ages else ''
+    if h and h['state'] == 'STARTING':
+        return LOOK, 'C5 first look...'
+    if h and h['state'] == 'DEGRADED':
+        return LOOK, f'C5 shaky, {seen}' if seen else 'C5 no answer yet'
+    if h and h['state'] == 'STALE':
+        return BAD, 'C5 monitor stopped'
+    if h or s:
+        return BAD, f'C5 silent, {seen}' if seen else 'C5 never answered'
+    return (LOOK, 'C5 not heard yet') if n else (LOOK, 'C5 is not watched')
+
+
+# ---- SSH ----
+def ssh_settings():
+    """First value wins, as in sshd. None when a file that could decide is not readable."""
+    found, blind = {}, False
+
+    def read(path, depth=0):
+        nonlocal blind
+        try:
+            lines = path.read_text(errors='replace').splitlines()
+        except OSError:
+            blind = blind or path.exists()
+            return
+        for line in lines:
+            word = line.split('#')[0].replace('=', ' ', 1).split()
+            if not word:
+                continue
+            key = word[0].lower()
+            if key == 'match':
+                return
+            if key == 'include' and depth < 4:
+                for pattern in word[1:]:
+                    base = ROOT / pattern.lstrip('/') if pattern.startswith('/') else ROOT / 'etc/ssh' / pattern
+                    for f in sorted(base.parent.glob(base.name)):
+                        read(f, depth + 1)
+            elif len(word) > 1:
+                found.setdefault(key, word[1].lower())
+    read(ROOT / 'etc/ssh/sshd_config')
+    return found, blind
+
+
+def ssh_port():
+    now = os.environ.get('SSH_CONNECTION', '').split()
+    if len(now) == 4 and now[3].isdigit():
+        return int(now[3])
+    port = ssh_settings()[0].get('port', '22')
+    return int(port) if port.isdigit() else 22
+
+
+def listening(port):
+    """None: nobody. False: this machine only. True: the network too."""
+    best = None
+    for name, local in (('tcp', ('0100007F',)), ('tcp6', ('00000000000000000000000001000000', '0000000000000000FFFF00000100007F'))):
+        for line in text(f'proc/net/{name}').splitlines()[1:]:
+            f = line.split()
+            if len(f) > 3 and f[3] == '0A' and int(f[1].split(':')[1], 16) == port:
+                best = best or f[1].split(':')[0] not in local
+    return best
+
+
+def banner(port):
+    try:
+        with socket.create_connection(('127.0.0.1', port), timeout=3) as s:
+            s.settimeout(3)
+            return s.recv(64).startswith(b'SSH-2.0-')
+    except OSError:
+        return False
+
+
+def fingerprint(line):
+    """SHA256:... of a public key line, as ssh-keygen -l and PHOSPHOR print it."""
+    m = re.search(r'ssh-ed25519 (AAAA[0-9A-Za-z+/=]+)', line)
+    try:
+        return 'SHA256:' + base64.b64encode(hashlib.sha256(base64.b64decode(m[1], validate=True)).digest()).decode().rstrip('=') if m else ''
+    except ValueError:
+        return ''
+
+
+def host_key(port):
+    """(fingerprint, level, words): what sshd really offers, asked over loopback, against the file on disk."""
+    disk = fingerprint(text('etc/ssh/ssh_host_ed25519_key.pub'))
+    live = fingerprint(run('ssh-keyscan', '-T', '3', '-t', 'ed25519', '-p', str(port), '127.0.0.1'))
+    if live and disk:
+        return (live, OK, 'host key matches') if live == disk else (live, BAD, 'host key differs')
+    return (live or disk, LOOK, 'host key unproven') if live or disk else ('', BAD, 'no ED25519 host key')
+
+
+# ---- the Pi ----
+def heat():
+    t = [int(f.read_text()) / 1000 for f in (ROOT / 'sys/class/thermal').glob('thermal_zone*/temp') if f.read_text().strip().lstrip('-').isdigit()]
+    return max((x for x in t if 0 < x < 150), default=None)
+
+
+def memory():
+    m = {k: int(v) * 1024 for k, v in re.findall(r'^(\w+):\s+(\d+) kB', text('proc/meminfo'), re.M)}
+    return m.get('MemAvailable', 0), m.get('MemTotal', 0)
+
+
+def disk():
+    s = os.statvfs(ROOT)
+    return s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize, bool(s.f_flag & os.ST_RDONLY)
+
+
+def uptime():
+    try:
+        return float(text('proc/uptime').split()[0])
+    except (ValueError, IndexError):
+        return 0
+
+
+def wifi():
+    m = re.search(r'^\s*\w+:\s+\S+\s+\S+\s+(-\d+)', text('proc/net/wireless'), re.M)
+    return int(m[1]) if m else None
+
+
+def online():
+    return any(f.read_text().strip() == 'up' for f in (ROOT / 'sys/class/net').glob('*/operstate') if f.parent.name != 'lo')
+
+
+def usb_serial():
+    return len([*(ROOT / 'dev').glob('ttyACM*'), *(ROOT / 'dev').glob('ttyUSB*')])
+
+
+def pi_line():
+    t, (free, _, locked) = heat(), disk()
+    if locked:
+        return BAD, 'Pi disk read-only'
+    if free < 1 << 30:
+        return BAD if free < 200 << 20 else LOOK, f'Pi disk {size(free)} left'
+    if t is not None and t >= 75:
+        return BAD if t >= 90 else LOOK, f'Pi is hot, {t:.0f}C'
+    return OK, 'Pi ' + (f'{t:.0f}C, ' if t is not None else '') + f'{size(free)} free'
+
+
+def ssh_line(u, port):
+    where = listening(port)
+    if where is None:
+        return BAD, 'SSH is off'
+    if not where:
+        return LOOK, 'SSH this Pi only'
+    settings, blind = ssh_settings()
+    if settings.get('passwordauthentication', 'yes') == 'no':
+        return LOOK, 'SSH keys only'
+    return OK, 'SSH open'
+
+
+def preflight(knock=True):
+    """Every check as (level, words). knock=False leaves sshd alone: it logs, and slows down, callers that never log in."""
+    u, h, n, port = units(), heartbeat(), nexus(), ssh_port()
+    a, out = shell_pairs(text('etc/armbian-release')), []
+    add = lambda level, words: out.append((level, words))
+    add(*((OK, f"Armbian {a.get('VERSION', '')}".strip()) if a else (LOOK, 'not Armbian')))
+    add(*((OK, '64-bit system') if platform.machine() in ('aarch64', 'x86_64') and sys.maxsize > 2 ** 32 else (BAD, '32-bit system')))
+    add(OK if sys.version_info >= (3, 11) else BAD, f'Python {sys.version_info[0]}.{sys.version_info[1]}' + ('' if sys.version_info >= (3, 11) else ' too old'))
+    sync = run('timedatectl', 'show', '-p', 'NTPSynchronized', '--value').strip()
+    add(*((OK, 'clock in sync') if sync == 'yes' else (BAD, 'clock is wrong') if time.time() < 1.78e9 else (LOOK, 'clock not in sync')))
+    free, _, locked = disk()
+    add(*((BAD, 'disk is read-only') if locked else (BAD if free < 200 << 20 else LOOK, f'disk {size(free)} left') if free < 1 << 30 else (OK, f'disk {size(free)} free')))
+    ram, _ = memory()
+    add(OK if ram >= 200 << 20 else LOOK, f'memory {size(ram)} free')
+    t = heat()
+    add(*((LOOK, 'no heat sensor') if t is None else (BAD if t >= 90 else LOOK if t >= 75 else OK, f'heat {t:.0f}C')))
+    failed = len([l for l in run('systemctl', 'list-units', '--failed', '--no-legend', '--plain').splitlines() if l.strip()])
+    add(*((LOOK, f'{min(failed, 99)} services failed' if failed > 1 else '1 service failed') if failed else (OK, 'no failed services')))
+    signal = wifi()
+    add(*((LOOK if signal < -75 else OK, f'Wi-Fi {signal} dBm') if signal is not None else (OK, 'network up') if online() else (BAD, 'network is down')))
+    ssh = [x for x in UNITS[:3] if active(u, x)]
+    add(*((OK, 'SSH service on') if ssh else (BAD, 'SSH service off')))
+    if ssh:
+        add(*((OK, 'SSH starts at boot') if any(u[x].get('UnitFileState') in ('enabled', 'enabled-runtime', 'alias', 'static', 'indirect') for x in ssh) else (LOOK, 'SSH not at boot')))
+    where = listening(port)
+    add(*((OK, 'SSH open to network') if where else (BAD, 'SSH not listening') if where is None else (LOOK, 'SSH this Pi only')))
+    if knock:
+        add(*((OK, 'SSH answers') if banner(port) else (LOOK if where else BAD, 'SSH no answer here')))
+    settings, blind = ssh_settings()
+    add(*((LOOK, 'SSH login by key only') if settings.get('passwordauthentication', 'yes') == 'no' else (LOOK, 'SSH login unknown') if blind and 'passwordauthentication' not in settings else (OK, 'SSH password login')))
+    if knock:
+        add(*host_key(port)[1:])
+    on = [x for x in (WATCH, NEXUS) if active(u, x)]
+    add(*((OK, 'C5 monitor on') if len(on) == 1 else (LOOK, 'two C5 monitors run') if on else (BAD, 'C5 monitor is off') if installed(u, WATCH) or installed(u, NEXUS) else (LOOK, 'no C5 monitor here')))
+    add(*c5(h, n))
+    if active(u, NEXUS) or n:
+        down = [w for w in (n or {}).get('workers', {}).values() if not w.get('healthy')]
+        add(*((BAD, 'NEXUS no answer') if not n else (LOOK, f'NEXUS {len(down)} jobs down' if len(down) > 1 else 'NEXUS 1 job down') if down else (OK, f"NEXUS {len(n.get('workers', {}))} jobs fine")))
+    return out
+
+
+# ---- what each word prints: (level, up to four rows) ----
+row = lambda level, words: fit(f'{MARK[level]} {words}')
+
+
+def status():
+    u, port = units(), ssh_port()
+    main = [c5(heartbeat(), nexus()), pi_line(), ssh_line(u, port)]
+    everything = preflight(knock=False)
+    # What the first three rows already say is not said twice; anything else that is not OK gets the last row.
+    said = {main[0][1], main[2][1]} | ({'SSH service off', 'SSH not listening'} if main[2][0] == BAD else set()) | ({'SSH login by key only'} if main[2][1] == 'SSH keys only' else set())
+    rest = [x for x in everything if x[0] != OK and x[1] not in said and not (main[1][0] != OK and x[1].startswith(('disk', 'heat')))]
+    worst = max(rest, key=lambda x: x[0], default=None)
+    last = (OK, f'{len(everything)} checks, up {ago(uptime())}') if not rest else worst if len(rest) == 1 else (worst[0], f'{len(rest)} more: nh check')
+    return max(l for l, _ in main + [last]), [row(*x) for x in main + [last]]
+
+
+def show_c5():
+    h, n = heartbeat(), nexus()
+    level, words = c5(h, n)
+    out = [row(level, words)]
+    if h:
+        out.append(fit(f"answers {h.get('window_passed', 0)} of {h.get('window', 0)}"))
+        r = h.get('radio')
+        out.append(fit(f"ch {r.get('channel')}, {r.get('band')}, {r.get('rssi_dbm')}" if isinstance(r, dict) else 'no radio report'))
+        out.append(fit(f"came back {h.get('recoveries', 0)}, miss {h.get('consecutive_misses', 0)}"))
+    elif n:
+        for node in list(n.get('nodes', {}).values())[:1]:
+            for name, c in sorted(node.get('channels', {}).items(), key=lambda x: x[1].get('age_s', 0))[:3]:
+                out.append(fit(f"{name.replace('_', ' ')} {ago(c.get('age_s', 0))} {c.get('freshness')}"))
+    else:
+        out += ['No monitor runs here.', 'See SENTINEL v7', 'heartbeat on NEXUS']
+    return level, out
+
+
+def show_pi():
+    t, (ram, all_ram), (free, whole, _) = heat(), memory(), disk()
+    load = text('proc/loadavg').split()[:1]
+    signal, ports = wifi(), usb_serial()
+    return pi_line()[0], [fit(f"{f'{t:.0f}C, ' if t is not None else ''}load {(load or ['?'])[0]}, up {ago(uptime())}"),
+                          fit(f'RAM {size(ram)} of {size(all_ram)}'), fit(f'disk {size(free)} of {size(whole)}'),
+                          fit((f'Wi-Fi {signal}' if signal is not None else 'Wi-Fi none') + f', USB {ports}')]
+
+
+def show_key():
+    fp, level, words = host_key(ssh_port())
+    if not fp:
+        return level, [row(level, words)]
+    remote = bool(os.environ.get('SSH_CONNECTION') or os.environ.get('SSH_TTY'))
+    level = max(level, LOOK if remote else OK)
+    # Broken where PHOSPHOR breaks it (AdvianSSH.h, 20 characters a row), to compare row by row.
+    out = [row(level, words if words != 'host key matches' else 'seen over SSH' if remote else 'ED25519, this Pi')] + [fp[i:i + 20] for i in range(0, len(fp), 20)]
+    if shutil.get_terminal_size((80, 24)).lines > 12:
+        out += ['', 'The Cardputer must show the same three rows. Press Y there only if every character matches.']
+        out += ['This came to you over SSH. It proves nothing unless this computer already knew the Pi:',
+                'ssh must not have asked you "Are you sure you want to continue connecting" today.'] if remote else ['You are at the Pi itself, so this is the true one.']
+    return level, out
+
+
+def show_check():
+    checks = sorted(preflight(), key=lambda x: -x[0])
+    count = [sum(l == k for l, _ in checks) for k in (OK, LOOK, BAD)]
+    return checks[0][0], [fit(f'{count[0]} ok, {count[1]} look, {count[2]} bad')] + [row(*x) for x in checks]
+
+
+def pages(lines):
+    """Four rows, then wait for ENTER, on a small screen. All of it at once elsewhere."""
+    small = sys.stdin.isatty() and sys.stdout.isatty() and shutil.get_terminal_size((80, 24)).lines < len(lines) + 1
+    rows = max(1, shutil.get_terminal_size((80, 24)).lines - 1) if small else len(lines)
+    for i in range(0, len(lines), rows):
+        print('\n'.join(lines[i:i + rows]), flush=True)
+        if i + rows < len(lines):
+            if input('ENTER more, q ends ').strip().lower().startswith('q'):
+                return
+
+
+def watch():
+    end = time.time() + 600                                   # forgotten in a pocket, it stops by itself
+    while True:
+        level, lines = status()
+        print('\n'.join(lines))
+        if time.time() >= end:
+            return level
+        print(time.strftime('%H:%M:%S') + ' CTRL+C ends', end='', flush=True)
+        time.sleep(5)
+        print()
+
+
+WORDS = {'status': status, 'c5': show_c5, 'pi': show_pi, 'key': show_key, 'check': show_check, 'watch': None}
+SHORT = {'': 'status', 's': 'status', 'c': 'c5', 'p': 'pi', 'k': 'key', 'w': 'watch', 'ch': 'check'}
+HELP = ['nh        nh c5  nh pi', 'nh check  nh key', 'nh watch', 'first letter will do']
+
+
+def main(argv):
+    word = argv[0].lower().lstrip('-') if argv else ''
+    word = SHORT.get(word, word)
+    if len(argv) > 1 or word not in WORDS:
+        print('\n'.join(HELP))
+        return 0 if word in ('h', 'help', '?') else 64
+    if word == 'watch':
+        return watch()
+    level, lines = WORDS[word]()
+    pages(lines)
+    return level
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (KeyboardInterrupt, EOFError, BrokenPipeError):
+        print()
+        sys.exit(130)
