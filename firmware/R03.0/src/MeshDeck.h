@@ -423,7 +423,7 @@ void draw() {
     fact(2, "C5 key", !model.capsSeen ? "?" : model.c5Key ? "SET" : "NONE", model.c5Key ? SIGNAL : MUTED); if (!haveKey) text(3, "USB: ZT KEY SET <hex>", MUTED);
   }
   if (!live || !current) footer("R", "REFRESH", "\1\2", "TAB");
-  else footer("ENTER", "ACTIONS", "H", "ALL KEYS");
+  else footer("ENTER", "ACTIONS", "H", "HELP");
   done();
 }
 
