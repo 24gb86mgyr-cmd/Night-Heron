@@ -29,7 +29,7 @@ constexpr uint16_t mix(uint16_t f,uint16_t b,unsigned a){ // a of 256
  return uint16_t((((b>>11)*(256-a)+(f>>11)*a+128)>>8)<<11|(((b>>5&63)*(256-a)+(f>>5&63)*a+128)>>8)<<5|((b&31)*(256-a)+(f&31)*a+128)>>8);
 }
 static uint16_t accent=VIOLET;                      // the tube color of the open module
-constexpr bool glow=true;                          // Fixed visual effect. Keep High contrast for terminal text.
+static bool glow=true;                              // SETTINGS / Neon glow
 static int ruleTop=NH::Type::HEAD_H,ruleFoot=NH::Type::FOOT_TOP;static uint16_t footTube=RULE; // the lit lines of this page; -1 for none
 // The field is black, and just lifted beside a lit line.
 static uint16_t night(int y){

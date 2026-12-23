@@ -35,9 +35,19 @@
     "detail": "NEXUS forecast direct; default 02129 or five-digit US ZIP"
   },
   {
+    "name": "SCAN",
+    "alias": "SC",
+    "detail": "Look around: Wi-Fi, or what the mode you are in hears"
+  },
+  {
+    "name": "STOP",
+    "alias": "X",
+    "detail": "Stop whatever is running"
+  },
+  {
     "name": "ALIAS",
     "alias": "ALS",
-    "detail": "SET name command / DEL name / LIST"
+    "detail": "Your own shortcuts: NAME=COMMAND, UNALIAS name, ALIAS lists"
   },
   {
     "name": "FAULTS",
