@@ -291,8 +291,12 @@ static void otherRules(){
  for(unsigned i=0;i<menuCount;i++){openMenu();menuSel=uint8_t(i);tap(ENTER);CHECK(!sending(),"a SENTINEL entry never transmits");if(!nav.inMode||nav.mode()!=NH::Mode::Wexp){open(NH::Mode::Wexp);wexpStatus=true;run(1);}}
  where="C5 history";quiet();open(NH::Mode::Wexp);wexpStatus=true;run(2);type("h");CHECK(!ADVian::active&&shows("NO WI-FI"),"history needs the link");
  Net::station=true;WiFi.st=WL_CONNECTED;type("h");CHECK(ADVian::active&&ADVian::view==ADVian::Host&&ADVian::wantHistory,"history asks for the Pi");look("c5-history-host");
- ADVian::view=ADVian::Session;AdvianLink::stage=AdvianLink::Live;run(20);CHECK(ADVian::wantHistory,"nothing is typed before the prompt");
- ADVian::heard=true;ADVian::heardAt=simNow;run(12);CHECK(!ADVian::wantHistory,"then the command goes once");
+ auto sent=[]{return std::string(AdvianLink::typed,AdvianLink::typedN);};auto reset=[]{AdvianLink::typedN=0;AdvianLink::typed[0]=0;};
+ AdvianLink::accept=true;reset();ADVian::view=ADVian::Session;AdvianLink::stage=AdvianLink::Live;for(char c:"Welcome banner\r\n")if(c)ADVian::feed(c);run(200);
+ CHECK(ADVian::wantHistory&&sent().empty(),"a banner and a long silence send nothing");look("c5-history-ready");CHECK(shows("RUN nh history"),"it says what ENTER will do");
+ tap(ENTER);CHECK(sent()=="nh history\r"&&!ADVian::wantHistory,"ENTER sends exactly the one command");
+ tap(ENTER);CHECK(sent()=="nh history\r\r","and only once");reset();
+ ADVian::wantHistory=true;type("x");CHECK(sent()=="x"&&!ADVian::wantHistory,"another key drops the offer");AdvianLink::accept=false;
  tap({"exit","`",false,false,true});CHECK(!ADVian::active&&wexpStatus,"and leaving returns to the C5 screen");
  type("h");tap(ESC);type("s");ADVian::leave();CHECK(!ADVian::wantHistory,"cancelling drops the request");
  where="SD and the radio"; // 0: clean and idle, 1: latched fault, 2: RF switch left on

@@ -95,7 +95,8 @@ static void begin(){
 }
 #else
 static void begin(){stage=Dial;}
-static bool sendKeys(const char*,size_t){return false;}
+static char typed[64]{};static size_t typedN=0;static bool accept=false; // the host tests read back what was sent
+static bool sendKeys(const char* p,size_t n){if(!accept||typedN+n>=sizeof typed)return false;memcpy(typed+typedN,p,n);typedN+=n;typed[typedN]=0;return true;}
 static int receive(char*,size_t){return 0;}
 #endif
 }

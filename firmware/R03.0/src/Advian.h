@@ -7,13 +7,14 @@ static View view=Home;
 static bool active=false;
 static char edit[96]{},rows[5][24]{};
 static unsigned len=0,x=0,esc=0;
-// Set only by the C5 menu: one fixed, read-only command, typed once the shell has shown its prompt.
-static bool wantHistory=false,heard=false;static uint32_t heardAt=0;
+// Set only by the C5 menu: offers one fixed, read-only command. Nothing is sent until ENTER is pressed,
+// because output from the Pi (a banner, a slow start) does not prove its shell is ready.
+static bool wantHistory=false;
 static Lk::Stage last=Lk::Off;
 static void clearEdit(){Lk::wipe(edit,sizeof edit);len=0;}
 static void resetRows(){memset(rows,' ',sizeof rows);for(auto& r:rows)r[23]=0;x=esc=0;}
 static void leave(){
- wantHistory=heard=false;Lk::cancel=true;clearEdit();resetRows();active=false;view=Home;
+ wantHistory=false;Lk::cancel=true;clearEdit();resetRows();active=false;view=Home;
  if(Lk::stage==Lk::Failed)Lk::stage=Lk::Off;
  invalidate();dirty=true;
 }
@@ -39,17 +40,13 @@ static void tick(){
  if(last!=state){last=state;dirty=true;invalidate();}
  if(state==Lk::Off){leave();return;}
  char b[256];int n=Lk::receive(b,sizeof b);
- if(n){dirty=heard=true;heardAt=millis();}
- if(wantHistory&&heard&&state==Lk::Live&&millis()-heardAt>=400){
-  static constexpr char ask[]="nh history\r";wantHistory=false;
-  if(!Lk::sendKeys(ask,sizeof ask-1))toast("TYPE: nh history");
- }
+ if(n)dirty=true;
  for(int i=0;i<n;++i)feed((unsigned char)b[i]);
 }
 static void home(){
  if(Lk::stage==Lk::Failed)Lk::stage=Lk::Off;
  if(Lk::stage!=Lk::Off){toast("SSH CLOSING");return;}
- active=true;view=Home;wantHistory=heard=false;clearEdit();resetRows();invalidate();
+ active=true;view=Home;wantHistory=false;clearEdit();resetRows();invalidate();
 }
 static void history(){
  if(!Net::station||WiFi.status()!=WL_CONNECTED){toast("NO WI-FI LINK");return;}
@@ -76,6 +73,10 @@ static void key(const Keys& k,bool enter,bool escape){
   toast("ESC HOME / W WI-FI");return;
  }
  if(view==Session&&state==Lk::Live){
+  if(wantHistory){ // ENTER runs it; any other key drops the offer and goes to the shell as usual
+   wantHistory=false;invalidate();
+   if(enter){static constexpr char ask[]="nh history\r";if(!Lk::sendKeys(ask,sizeof ask-1)){leave();toast("SSH INPUT STOPPED");}return;}
+  }
   char data[4]{};size_t n=0;
   if(enter)data[n++]='\r';
   else if(k.del)data[n++]=127;
@@ -131,7 +132,7 @@ static void draw(){
   const unsigned at=x<23?x:22;const int cx=LEFT+int(at)*Term.w,cy=TERM_TOP+4*TERM_H; // the last row leaves the cursor its cell
   put(Term,LEFT,cy,rows[4],at,IVORY,BG);put(Term,cx+Term.w,cy,rows[4]+at+1,22-at,IVORY,BG);
   M5Cardputer.Display.fillRect(cx,cy,Term.w,TERM_H,BG);M5Cardputer.Display.fillRect(cx,cy,Term.w,Term.base+2,NEON);if(rows[4][at]!=' ')put(Term,cx,cy,rows[4]+at,1,BG,NEON,Term.base+2);
-  footer("SSH","ADVian","Fn+ESC","EXIT");return;
+  if(wantHistory)footer("ENTER","RUN nh history");else footer("SSH","ADVian","Fn+ESC","EXIT");return;
  }else{
   header("ADVian","SSH");text(0,state==Lk::Failed?Lk::error:state==Lk::Dial?"CONNECTING":state==Lk::Authenticate?"SIGNING IN":"CLOSING",AMBER);footer("ESC","BACK");
  }
