@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ATLAS · Night Heron</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#060a0c;color:#eff6f3;font:19px system-ui;font-variant-numeric:tabular-nums}
+main{max-width:1000px;margin:auto;padding:14px 22px}header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{font:bold 20px monospace;letter-spacing:1px;color:#ffbc48}a,button,select{border:1px solid #465b60;background:#162125;color:inherit;border-radius:6px;padding:10px 14px;font:600 18px system-ui;text-decoration:none;min-height:48px}
+button,select{cursor:pointer}button[aria-pressed=true]{background:#ffbc48;color:#071417}
+h1{font:700 clamp(30px,5vw,48px) system-ui;margin:8px 0;color:#ffbc48}.ok{color:#65ecc4}
+p{margin:6px 0 12px;color:#bdd0d3}#metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}article{padding:10px;background:#132025;border-radius:5px;font-size:17px}b{display:block;font:700 38px monospace}
+#bins{display:grid;grid-template-columns:repeat(96,1fr);gap:1px;height:36px;margin:15px 0 6px}
+i{background:#34454d;border-radius:2px}i.good{background:#65ecc4}i.issue{background:#ffbc48}i.boot{border-top:10px solid #bb9bff}
+footer{margin-top:12px;border-top:1px solid #36454a;padding-top:10px}small{color:#bbcccd;font-size:16px}li{margin:5px}ul{list-style:none;padding:0}
+@media(max-width:600px){#metrics{grid-template-columns:1fr 1fr}main{padding:10px}}
+</style>
+<main>
+<header>ATLAS / NEXUS <select aria-label="C5 node" id="node"></select><a href="/watchtower">Watchtower ↗</a></header>
+<h1 id="headline" role="status">Connecting…</h1>
+<p id="summary"></p>
+<section id="content" hidden>
+<div id="overview"><div id="metrics"></div><div id="bins" role="img" aria-label="24 hours of observations, oldest first"></div>
+<small>24 h · Green = status · Amber = failure · Violet = boot change · Gray = no sample</small></div>
+<ul id="events" hidden></ul>
+<footer><nav><button id="day" aria-pressed="true">24 hours</button><button id="log" aria-pressed="false">Events</button></nav><small id="history"></small></footer>
+</section></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let data=null, names=[];
+function showLog(on){
+ $('overview').hidden=on;$('events').hidden=!on;
+ $('day').setAttribute('aria-pressed',String(!on));$('log').setAttribute('aria-pressed',String(on));
+}
+$('day').onclick=()=>showLog(false);$('log').onclick=()=>showLog(true);
+function element(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+const clock=t=>new Date(t*1000).toLocaleTimeString();
+function render(){
+ const list=Object.keys(data.nodes);
+ if(JSON.stringify(names)!==JSON.stringify(list)){
+  const prior=$('node').value;names=list;
+  $('node').replaceChildren(...names.map(n=>new Option(n,n)));
+  if(names.includes(prior))$('node').value=prior;
+ }
+ const row=data.nodes[$('node').value];
+ $('content').hidden=!row;
+ $('headline').textContent=row?.state||(data.generated_at==null?'Waiting for history':'No configured C5');
+ $('headline').className=row?.state==='Fresh status'?'ok':'';
+ $('summary').textContent=row?('Last profile '+(row.profile||'unknown')+'  ·  '+(row.age_s==null?'No current status':'Status age '+Math.round(row.age_s)+' s')+'  ·  Service '+(data.ok?'healthy':'degraded')):'Check NEXUS configuration and workers.';
+ if(!row)return;
+ const pairs=[['Status replies',row.samples],['Failures',row.failures],['Boot changes',row.boot_changes],['Recoveries',row.recoveries]];
+ $('metrics').replaceChildren(...pairs.map(([label,value])=>{let e=element('article',label);e.append(element('b',value));return e}));
+ $('bins').replaceChildren(...row.bins.map((v,i)=>{
+  const e=document.createElement('i');e.className=(v&2?'issue':v&1?'good':'')+(v&4?' boot':'');
+  e.title=clock(data.generated_at-86400+i*900)+' · '+([v&1?'status':'',v&2?'failure':'',v&4?'boot change':''].filter(Boolean).join(', ')||'no sample');return e
+ }));
+ $('events').replaceChildren(...row.recent.map(([at,label])=>element('li',clock(at)+' · '+label)));
+ if(!row.recent.length)$('events').append(element('li','No transitions recorded in this window.'));
+ $('history').textContent=(row.truncated?'Partial · ':'')+row.gaps+' closed gaps · History through '+clock(data.generated_at);
+}
+$('node').onchange=()=>{if(data)render()};
+async function refresh(){
+ try{
+  const r=await fetch('/api/atlas',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+  if(!r.ok)throw Error();data=await r.json();render()
+ }catch{
+  data=null;$('content').hidden=true;$('headline').className='';
+  $('headline').textContent='NEXUS unreachable';$('summary').textContent='C5 status unknown. Retrying automatically.';
+ }finally{setTimeout(refresh,3000)}
+}
+refresh()
+</script></html>
