@@ -156,7 +156,7 @@ static void wakeRules(){
  where="idle and wake";
  for(const Key& k:{ENTER,Key{"y","y"},Key{"t","t"},DOWNK,ESC,DEL}){
   quiet();canSend();radio(NH::RadioPage::Test);draft(12);dirty=true;run(2);tap(ENTER);CHECK(BenchRadio::txGuard.available(simNow),"armed before idle");
-  nav.idleMs=15000;nav.activity=simNow;run(1,15100);run(2);
+  NHMesh::policy.armed=true;nav.idleMs=15000;nav.activity=simNow;run(1,15100);run(2);CHECK(!NHMesh::policy.armed,"idle disarms MeshCore");
   CHECK(std::all_of(&panel.px[0][0],&panel.px[0][0]+240*135,[](uint16_t c){return !c;})&&!panel.bright,"idle is black with the backlight off");CHECK(!BenchRadio::txGuard.armed,"idle disarms");
   press(k);CHECK(panel.bright>0&&shows("TEXT 4/4")&&shows("On my way to"),"%s brings the same screen back",k.name);CHECK(!rawDraft.editing&&rawDraft.length==12&&!BenchRadio::txGuard.armed&&!sending(),"%s only wakes: no edit, arm or send",k.name);release();
  }
@@ -185,6 +185,14 @@ static void draftRules(){
  quiet();radio(NH::RadioPage::Test);dirty=true;run(2);tap({"Fn+T","t",false,false,true});CHECK(commandOverlay&&!rawDraft.editing,"Fn+T still opens the Terminal");type("c5 ping 10.0.0.92;,/");CHECK(!strcmp(keyboard.draft,"c5 ping 10.0.0.92;,/"),"Terminal punctuation, got [%s]",keyboard.draft);
 }
 static void otherRules(){
+ {
+  where="public draft"; quiet(); openCard(NH::MESHCORE_CARD); NHMesh::page=2; meshPublicDraft[0]=0;
+  type("p");CHECK(NHMesh::compose&&!NHMesh::dm,"public draft opens offline");
+  type("H.,;/");tap(ESC);type("p");
+  CHECK(!helpOpen&&!strcmp(NHMesh::draft,"H.,;/"),"literal text survives escape");
+  tap(ENTER);CHECK(!NHMesh::compose&&!strcmp(meshPublicDraft,"H.,;/"),"locked enter retains draft");
+  meshPublicDraft[0]=0;
+ }
  {
   where="mesh actions"; quiet(); openCard(NH::ZIGBEE_CARD);
   auto& m=MeshUi::model; m.capsSeen=true; m.okAt=m.capsAt=simNow; strcpy(m.proto,"zb"); strcpy(m.profile,"zigbee");
