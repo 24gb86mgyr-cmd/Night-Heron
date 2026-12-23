@@ -24,6 +24,8 @@ using NH::Mesh::Model;
 enum class View : uint8_t { Status, List, Device, Confirm };
 static Model model;
 static View view = View::Status, returnView = View::Status;
+static bool actionsOpen = false;
+static uint8_t actionIndex = 0;
 static bool threadTab = false, tabChosen = false;
 static uint8_t sel = 0;
 static bool inflight = false; static uint32_t inflightId = 0, observedId = 0;
@@ -131,6 +133,7 @@ static void afterReply(uint32_t now) {
 // Called every loop. `open` is true while the MESH card is on screen.
 void tick(uint32_t now, bool open) {
   cardOpen = open;
+  if (!open || view != View::Status) actionsOpen = false;
   if (view == View::Confirm && (!open || due(now, confirmAt + 30000))) {
     view = returnView; confirmFromUsb = false; say(open ? "CONFIRM EXPIRED / NOT SENT" : "CARD CLOSED / NOT SENT");
   }
@@ -227,6 +230,16 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
     if (escape || k.del) { view = returnView; confirmFromUsb = false; say("CANCELLED / NOTHING SENT"); return true; }
     toast("ENTER SENDS / ESC STOPS"); return true;
   }
+  if (view == View::Status && actionsOpen) {
+    if (escape || k.del || dx) { actionsOpen = false; dirty = true; return true; }
+    if (dy) { actionIndex = uint8_t((actionIndex + 4 + dy) % 4); dirty = true; return true; }
+    if (enter) c = "SEDJ"[actionIndex];
+    else if (c && !strchr("SEDJR", c)) { toast("ESC TO RETURN"); return true; }
+    if (!c) return true;
+    actionsOpen = false; dirty = true;
+    if (!model.capsSeen || model.peer(now) != NH::Mesh::Peer::Online ||
+        !model.runs(threadTab ? "th" : "zb")) { say("R TO REFRESH"); return true; }
+  }
   if (escape && wantSigned[0]) { wantSigned[0] = 0; signedFromUsb = false; say("CANCELLED / NOTHING SENT"); return true; }
   if (escape || k.del) {
     if (view == View::Device) { view = View::List; if (listCmd[0] && strcmp(listCmd, "JOB")) startList(listCmd, listPage); return true; }
@@ -237,6 +250,12 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
     if (dx) { threadTab = !threadTab; tabChosen = true; dirty = true; return true; }
     if (dy) { cardMove(dy); return true; }
     bool zb = !threadTab;
+    if (enter && !c) {
+      if (model.capsSeen && model.peer(now) == NH::Mesh::Peer::Online && model.runs(zb ? "zb" : "th")) {
+        actionsOpen = true; actionIndex = 0; dirty = true; return true;
+      }
+      c = 'R';
+    }
     // This tab's stack is not in the running C5 image: every action would only be refused.
     if (c && c != 'R' && !model.runs(zb ? "zb" : "th")) {
       say(!model.capsSeen ? "WAITING FOR THE C5" : zb ? "ZIGBEE NOT IN THIS C5 IMAGE" : "THREAD NOT IN THIS C5 IMAGE");
@@ -354,14 +373,30 @@ void draw() {
   }
   const auto st = model.state(now, zb ? "zb" : "th");
   const uint16_t sc = st == S::Attached || st == S::Ready ? SIGNAL : st == S::Offline || st == S::Fault ? RED : st == S::Waiting ? MUTED : AMBER;
+  const bool current = model.capsSeen && peer == P::Online;
+  if (view == View::Status && actionsOpen && current && live) {
+    screen(PG_ZT + 0x12); header(zb ? "ZIGBEE" : "THREAD", "ACTIONS");
+    const char* labels[] = {"S  Scan", "E  Energy scan", zb ? "D  Devices" : "D  Neighbors", "J  Results"};
+    for (unsigned i = 0; i < 4; ++i) {
+      if (i == actionIndex) paint(i, labels[i], BG, "", 0, AMBER);
+      else paint(i, labels[i], IVORY);
+    }
+    footer("ENTER", "SELECT", "ESC", "BACK"); done(); return;
+  }
+  if (view == View::Status && actionsOpen) actionsOpen = false;
   screen(PG_ZT + threadTab); tabs("ZIGBEE", "THREAD", threadTab, sc);
   // READY is the stack's own report; it is not evidence the radio has done anything. Jobs are next door.
   if (card()) {
-    hero(NH::Mesh::Model::stateName(st), sc);
+    hero(model.capsSeen && !current ? "REFRESH" : model.capsSeen && !live ? "INACTIVE" : NH::Mesh::Model::stateName(st), sc);
     if (!model.capsSeen && model.foreign) { text(0, "C5 HAS NO MESH IMAGE", AMBER); text(1, "It answers, but needs", MUTED); text(2, "a v8 mesh image.", MUTED); }
     else if (!model.capsSeen && peer == P::Offline) { text(0, "C5 NOT REACHABLE", RED); paragraph(1, model.failText, 2, MUTED); }
     else if (!model.capsSeen) { text(0, "WAITING FOR THE C5", AMBER); text(1, "TCP 2323 / NH-MESH v1", MUTED); text(2, "Needs a v8 mesh image", MUTED); }
-    else if (!live) { snprintf(b, sizeof b, "C5 RUNS %.12s", model.profile); text(0, b, AMBER); text(1, zb ? L("NO ZIGBEE IN THIS IMAGE") : L("NO THREAD IN THIS IMAGE")); text(2, "Switching: USB reflash", MUTED); }
+    else if (!current) { text(0, peer == P::Offline ? "C5 NOT REACHABLE" : "C5 STATUS STALE", AMBER); text(1, "Image unknown", MUTED); }
+    else if (!live) {
+      snprintf(b, sizeof b, "C5 RUNS %.12s", model.profile); text(0, b, AMBER);
+      text(1, zb ? "Zigbee needs USB flash" : "Thread needs USB flash");
+      text(2, "Left/right changes tab", MUTED);
+    }
     else if (zb) {
       if (!strcmp(model.zbNet, "formed")) { snprintf(b, sizeof b, "CH %lu", (unsigned long)model.zbCh); snprintf(c, sizeof c, "PAN %s", model.zbPan); paint(0, b, IVORY, c, IVORY); }
       else if (lastJobs.formStalled(model.zbNet, model.boot)) text(0, "FORM TIMED OUT, WAITING", AMBER);
@@ -387,7 +422,8 @@ void draw() {
     fact(0, "Link", peerText(peer), peer == P::Online ? SIGNAL : AMBER); fact(1, "Local key", haveKey ? keyFp : "NONE", haveKey ? SIGNAL : MUTED);
     fact(2, "C5 key", !model.capsSeen ? "?" : model.c5Key ? "SET" : "NONE", model.c5Key ? SIGNAL : MUTED); if (!haveKey) text(3, "USB: ZT KEY SET <hex>", MUTED);
   }
-  if (!live) footer("R", "REFRESH", "\1\2", "TAB"); else if (zb) footer("S", "SCAN", "D", "DEVICES"); else footer("S", "SCAN", "D", "NEIGHBORS");
+  if (!live || !current) footer("R", "REFRESH", "\1\2", "TAB");
+  else footer("ENTER", "ACTIONS", "H", "ALL KEYS");
   done();
 }
 
