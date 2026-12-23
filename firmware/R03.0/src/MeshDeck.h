@@ -354,7 +354,7 @@ void draw() {
   if (view == View::Confirm) {
     // Everything that will be signed is on screen: both texts wrap, and a tight fit breaks mid-word
     // rather than dropping characters.
-    screen(PG_ZT + 0x10); snprintf(c, sizeof c, "KEY %s", keyFp[0] ? keyFp : "NONE"); header("CONFIRM", c, BG, AMBER, BG);
+    screen(PG_ZT + 0x10); snprintf(c, sizeof c, "KEY %s", keyFp[0] ? keyFp : "NONE"); header("CONFIRM", c, IVORY, BG, AMBER);
     const unsigned n = paragraph(0, confirmText, 2, IVORY); paragraph(n, confirmOp, ROWS - n, VIOLET);
     footer("ENTER", "SIGN+SEND", "ESC", "NO"); done(); return;
   }
