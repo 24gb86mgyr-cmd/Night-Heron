@@ -58,7 +58,8 @@ inline bool simplify(char* cmd,size_t cap,const UserAliases& mine){
 // LS, its flags and a module name, in any order: LS -L BLE, LS RADIO, LS -A.
 struct ListAsk{bool all=false,details=false,named=false;ListScope scope=ListScope::Local;};
 inline bool listAsk(const char* s,ListAsk& ask){
- if(strncmp(s,"LS",2)||(s[2]&&s[2]!=' '))return false;ask=ListAsk{};s+=2;
+ if(strncmp(s,"LS",2)||(s[2]&&s[2]!=' '))return false;
+ ask=ListAsk{};s+=2;
  static constexpr struct{const char* word;ListScope scope;} at[]={{"WIFI",ListScope::Wifi},{"NET",ListScope::Wifi},{"NETWORK",ListScope::Wifi},{"C5",ListScope::Wexp},{"WEXP",ListScope::Wexp},{"BRIDGE",ListScope::Wexp},{"LORA",ListScope::Lora},{"RADIO",ListScope::Lora},{"GPS",ListScope::Gnss},{"GNSS",ListScope::Gnss},{"BLE",ListScope::Ble},{"BT",ListScope::Ble},{"NFC",ListScope::Nfc},{"BUS",ListScope::Bus},{"I2C",ListScope::Bus},{"POWER",ListScope::Power},{"SYSTEM",ListScope::System},{"SYS",ListScope::System},{"WEB",ListScope::Console},{"LAB",ListScope::Console}};
  while(*s==' '){
   ++s;const size_t n=strcspn(s," ");if(!n)return false;
