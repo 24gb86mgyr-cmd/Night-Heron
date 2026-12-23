@@ -232,15 +232,56 @@ static void pair(unsigned i,const char* key,const char* what,bool chosen=false){
  using namespace NH::Type;if(!claim(i,1))return;row(i,{key,strlen(key),LEFT,AMBER,AMBER},{what,strlen(what),LEFT+KEY_COLS*Body.w,IVORY,IVORY},chosen?ACTIVE:BG);
 }
 
-// ---- H: every key of the current screen, in the same large type ----
+// ---- the dropdown menu: every action of the current screen, scrolled with the arrows ----
+// Each screen still lists its keys in a KeyHelp table (below, in PanelScreens.h). The menu is built
+// from that table at open time: it keeps the real actions, shows each one's hotkey, and runs the
+// chosen one through the same handler the hotkey would. Navigation-only rows (arrows, ESC, USB, Fn+)
+// are left out, so the menu is a list of things you can do, not a key legend.
 struct KeyHelp{const char* key;const char* act;};
 template<size_t N> constexpr bool helpFits(const KeyHelp (&k)[N]){for(size_t i=0;i<N;++i){size_t a=0,b=0;while(k[i].key[a])++a;while(k[i].act[b])++b;if(a>7||b>15)return false;}return true;}
 struct HelpList{const char* title;const KeyHelp* keys;unsigned n;};
-static bool helpOpen=false;
-static void helpScreen(const HelpList& h){
- using namespace NH::Type;screen(0xF0000000u|(uint32_t(reinterpret_cast<uintptr_t>(h.keys))&0x0FFFFFFFu));header(h.title,"KEYS");
- for(unsigned at=0;at<h.n;at+=ROWS)if(card())for(unsigned i=0;i<ROWS&&at+i<h.n;++i)pair(i,h.keys[at+i].key,h.keys[at+i].act);
- if(h.n>ROWS)footer("H","CLOSE","\3\4","MORE");else footer("H","CLOSE");
+static bool helpOpen=false;        // the dropdown menu is open
+static uint8_t menuSel=0;
+static const char* menuTitle="";
+struct MenuItem{const char* label;const char* keyName;char c;bool enter;bool send;};
+static MenuItem menuItems[24];static unsigned menuCount=0;
+inline bool menuNav(const char* key){
+ if((unsigned char)key[0]>=1&&(unsigned char)key[0]<=4)return true;      // \1..\4 arrow glyphs
+ return !strcmp(key,"ESC")||!strcmp(key,"USB")||!strncmp(key,"Fn+",3)||!strcmp(key,"1 to 8");
+}
+inline void menuFromList(const HelpList& h){
+ menuCount=0;menuTitle=h.title;
+ for(unsigned i=0;i<h.n&&menuCount<24;++i){
+  const char* key=h.keys[i].key;if(menuNav(key))continue;
+  MenuItem m{h.keys[i].act,key,0,false,false};
+  if(!strcmp(key,"ENTER"))m.enter=true;
+  else if(!strcmp(key,"Y")){m.c='Y';m.send=true;}
+  else if(key[0]&&!key[1])m.c=char(key[0]>='a'&&key[0]<='z'?key[0]-32:key[0]);
+  else continue;                                                         // anything else we can't run
+  menuItems[menuCount++]=m;
+ }
+ if(menuSel>=menuCount)menuSel=0;
+}
+inline void menuCarousel(){
+ static constexpr struct{const char* label;char c;} cards[]={
+  {"TERMINAL",'1'},{"WEXP / C5",'2'},{"NFC",'3'},{"LORA / GNSS",'4'},{"BLUETOOTH",'5'},
+  {"SYSTEM",'6'},{"NETWORK",'7'},{"SETTINGS",'8'},{"ZIGBEE/THREAD",'9'},{"MESHCORE",'0'},
+  {"DICTIONARY",'D'},{"GNSS",'G'},{"ADVian SSH",'A'}};
+ menuCount=0;menuTitle="NIGHT HERON";
+ for(const auto& e:cards)if(menuCount<24)menuItems[menuCount++]=MenuItem{e.label,"",e.c,false,false};
+ if(menuSel>=menuCount)menuSel=0;
+}
+static void menuScreen(){
+ using namespace NH::Type;
+ screen(0xE0000000u|unsigned(menuSel&0xFF));header(menuTitle,"MENU");
+ const unsigned per=ROWS,first=(menuSel/per)*per;char one[2];
+ for(unsigned i=0;i<per&&first+i<menuCount;++i){
+  const auto& m=menuItems[first+i];const char* kb=m.keyName[0]?m.keyName:(one[0]=m.c,one[1]=0,one);
+  if(first+i==menuSel)paint(i,m.label,BG,kb,BG,AMBER);                   // the lit row
+  else paint(i,m.label,IVORY,kb,AMBER);
+ }
+ pages((menuCount+per-1)/per,first/per);
+ footer("ENTER","DO IT","ESC","CLOSE");
  done();
 }
 }

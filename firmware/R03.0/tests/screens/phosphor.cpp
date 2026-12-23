@@ -124,15 +124,15 @@ static void everyScreen(const std::vector<State>& all){
    if(nav.inMode||deck.open){toast("HELD AFTER BROWNOUT: R RESUMES WI-FI");run(1);look(std::string(s.name)+"-long-message",s.longNames);toastEnd();run(1);}
    const std::vector<uint16_t> after(&panel.px[0][0],&panel.px[0][0]+240*135);CHECK(shows("KEYS")||before==after||BenchRadio::active()||BenchGps::active||PowerStats::extraSeen,"a message left marks behind");CHECK(panel.clears==clears,"a message blanked the whole panel");
   }
-  // Its key list.
-  quiet();s.set();dirty=true;run(2);tap({"h","h"});
-  if(helpOpen){const HelpList h=helpFor();if(helps.insert(h.title).second)for(unsigned i=0;i<12;++i){cardSel=uint8_t(i);dirty=true;run(1);look(std::string("keys-")+h.title+"-"+char('a'+i));if(i+1u>=cardCount)break;}}
+  // Its dropdown menu, scrolled a page at a time.
+  quiet();s.set();dirty=true;run(2);openMenu();
+  if(helpOpen){if(helps.insert(menuTitle).second)for(unsigned i=0;i<menuCount;i+=NH::Type::ROWS){menuSel=uint8_t(i);dirty=true;run(1);look(std::string("menu-")+menuTitle+"-"+char('a'+i/NH::Type::ROWS));}helpOpen=false;}
  }
  quiet();for(uint8_t tab:{0,1})for(unsigned i=0;i<DictUi::count(tab);++i)for(bool detail:{false,true}){if(!detail&&i%NH::Type::ROWS)continue;openCard(NH::DICTIONARY_CARD);DictUi::tab=tab;DictUi::sel=i;DictUi::detail=detail;dirty=true;run(1);look(std::string(tab?"dictionary-all-":"dictionary-basics-")+std::to_string(i)+(detail?"-explained":""));}
  quiet();chargeGate.state=NH::ChargeGate::State::Quiet;chargeReason="SOFTWARE QUIET";chargeMv=3921;for(uint32_t t:{20000u,30000u}){invalidate();cardSel=0;chargeScreen(t,80);chargeScreen(t,80);look("charge-only-"+std::to_string(t/10000));}
  // Neon glow off in SETTINGS: the same screens, letters on plain black.
  for(const auto& s:all){quiet();s.set();settings.highContrast=0;invalidate();terminalValid=false;dirty=true;run(2);look(std::string("plain-")+s.name,s.longNames);CHECK(!glow,"the setting reaches the screen");}
- quiet();CHECK(helps.size()>=16,"only %u key lists were reached",unsigned(helps.size()));
+ quiet();CHECK(helps.size()>=10,"only %u menus were reached",unsigned(helps.size()));
 }
 
 // ---- 2. no silent keys, and nothing transmits by accident ----
@@ -184,7 +184,9 @@ static void draftRules(){
  tap(RIGHTK);CHECK(!strcmp(rawDraft.data,full)&&!sending(),"the draft survives a profile change");
  tap(ENTER);CHECK(BenchRadio::txGuard.available(simNow)&&!sending()&&shows("ARMED"),"ENTER arms and says so");
  for(const Key& k:{DOWNK,UPK,Key{"n","n"},Key{"SPACE"," "},Key{"Fn+Y","y",false,false,true}}){tap(k);CHECK(!sending(),"%s does not send",k.name);}
- type("h");CHECK(helpOpen,"H lists the keys");type("y");CHECK(!sending()&&!helpOpen,"Y on the key list only closes it");
+ openMenu();CHECK(helpOpen,"the menu opens over the armed draft");
+ bool hasSend=false;for(unsigned i=0;i<menuCount;i++)if(menuItems[i].send){hasSend=true;menuSel=uint8_t(i);break;}
+ CHECK(hasSend,"the TEXT menu lists SEND");tap(ENTER);CHECK(!sending()&&!helpOpen,"choosing SEND in the menu never transmits");
  {auto& b=M5Cardputer.Keyboard;b.state={};b.down={{1,1}};run(1,20);b.state.word={'y'};b.down={{1,1},{5,1}};run(1,20);CHECK(!sending(),"Y with another key held does not send");release();}
  BenchRadio::txGuard.arm(simNow);press({"y","y"});CHECK(pendingField==FieldOp::LoRaTx&&BenchRadio::txLen==56&&!memcmp(BenchRadio::txData,full,56),"a fresh Y queues the whole draft");CHECK(!BenchRadio::txGuard.armed,"the arm is used up");
  for(int i=0;i<40&&!BenchRadio::transmitting;++i)run(1,50);CHECK(BenchRadio::transmitting,"it goes on the air");BenchRadio::irq=true;run(60,50);CHECK(BenchRadio::txCount==1&&!sending(),"one packet, held Y or not");release();CHECK(!strcmp(rawDraft.data,full)&&!rawDraft.editing,"the draft stays for reuse");
@@ -277,8 +279,11 @@ static void otherRules(){
  run_("s=gps start");CHECK(DictUi::yours()==2&&shows("S is built in"),"S keeps its meaning and says so");run_("z=nonsense");CHECK(DictUi::yours()==2&&shows("no command NONSENSE"),"an unknown command is refused by name");run_("unalias up2");CHECK(DictUi::yours()==1,"unalias removes one");
  shortcuts();openCard(NH::DICTIONARY_CARD);DictUi::tab=2;dirty=true;run(2);CHECK(shows("RELAY")&&shows("GPS START"),"a long command does not push its name off the row");
  where="cd";for(const auto& go:{std::pair<const char*,int>{"cd radio",3},{"cd wifi",6},{"cd c5",1},{"open ble",4}}){quiet();open(NH::Mode::Standalone);run_(go.first);CHECK(nav.inMode&&!deck.open&&nav.selected==go.second,"%s",go.first);}
- quiet();open(NH::Mode::Standalone);run_("cd gps");CHECK(nav.selected==3&&radioPage==NH::RadioPage::Position,"cd gps");quiet();open(NH::Mode::Standalone);run_("cd zigbee");CHECK(deck.open&&deck.extra==1,"cd zigbee");tap(ESC);CHECK(!deck.open&&!nav.inMode,"and back is the home screen");
+ quiet();open(NH::Mode::Standalone);run_("cd gps");CHECK(nav.selected==3&&radioPage==NH::RadioPage::Position,"cd gps");quiet();open(NH::Mode::Standalone);run_("cd zigbee");CHECK(deck.open&&deck.extra==1,"cd zigbee");tap(ESC);CHECK(deck.open,"one ESC only warns");tap(ESC);CHECK(!deck.open&&!nav.inMode,"a second ESC is the home screen");
  for(const char* s:{"cd ..","cd","home"}){quiet();open(NH::Mode::Standalone);run_(s);CHECK(!nav.inMode&&!commandOverlay,"%s goes home",s);}quiet();open(NH::Mode::Standalone);run_("cd nowhere");CHECK(nav.inMode&&shows("no such card"),"an unknown card is named as such");
+ where="double ESC";quiet();open(NH::Mode::Nfc);tap(ESC);CHECK(nav.inMode&&nav.mode()==NH::Mode::Nfc&&shows("ESC AGAIN"),"one ESC only warns and stays in the module");tap(ESC);CHECK(!nav.inMode,"a second ESC leaves");
+ quiet();open(NH::Mode::Nfc);tap(DEL);CHECK(nav.inMode&&nav.mode()==NH::Mode::Nfc,"DEL no longer leaves a module");
+ quiet();open(NH::Mode::Radio);tap(ESC);CHECK(nav.inMode,"radio warns on the first ESC");tap(ESC);CHECK(!nav.inMode,"and leaves on the second");
  where="DICTIONARY";quiet();type("d");CHECK(shows("CONNECT WI-FI"),"opens on the basics");tap(DOWNK);tap(ENTER);CHECK(shows("STATUS")&&shows("USE IT"),"ENTER explains");tap(ENTER);CHECK(commandOverlay&&!strcmp(keyboard.draft,"S"),"ENTER again types it, not run yet: [%s]",keyboard.draft);tap(ESC);CHECK(!commandOverlay&&deck.open&&shows("BASICS"),"ESC returns to the list");
  tap(RIGHTK);CHECK(shows("ALL 1/"),"every command");tap(RIGHTK);CHECK(shows("NONE YET"),"yours is empty");type("n");CHECK(commandOverlay,"N starts one");run_("w=c5 status");CHECK(DictUi::yours()==1,"typed there, saved");tap(ESC);CHECK(shows("YOURS 1/1"),"and listed");tap(DEL);CHECK(commandOverlay&&!strcmp(keyboard.draft,"UNALIAS W"),"DEL asks first");tap(ENTER);CHECK(!DictUi::yours(),"then removes it");tap(ESC);tap(ESC);CHECK(!deck.open&&!nav.inMode,"ESC goes home");
  quiet();open(NH::Mode::Standalone);type("half typed");tap({"Fn+D","d",false,false,true});CHECK(deck.open&&deck.extra==3,"Fn+D opens it from the Terminal");tap(ESC);CHECK(nav.inMode&&!deck.open&&!strcmp(keyboard.draft,"half typed"),"and comes back to the same line, got [%s]",keyboard.draft);

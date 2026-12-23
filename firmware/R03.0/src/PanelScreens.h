@@ -36,7 +36,7 @@ static void rxPage(uint32_t now,bool queued){
   snprintf(b,sizeof b,"%d",BenchRadio::code);fact(1,"Radio code",b);snprintf(b,sizeof b,"%d",BenchRadio::lastRxError);fact(2,"Last RX error",b);
   fact(3,"LoRa cap",!BenchRadio::attempted?"NOT PROBED":BenchRadio::expander?"U214 IOE":"LEGACY?");
  }
- if(on||BenchRadio::active()||queued)footer("ENTER","STOP","H","KEYS");else footer("ENTER","LISTEN","H","KEYS");
+ if(on||BenchRadio::active()||queued)footer("ENTER","STOP","\3\4","MENU");else footer("ENTER","LISTEN","\3\4","MENU");
 }
 static void gnssPage(uint32_t now,bool queued){
  char b[64];const auto& f=BenchGps::fix;const bool on=BenchGps::active,live=on&&f.fresh(now),have=f.valid||BenchGps::hasLastFix;const auto& pos=f.valid?f:BenchGps::lastFix;const uint16_t c=live?SIGNAL:AMBER;
@@ -67,7 +67,7 @@ static void gnssPage(uint32_t now,bool queued){
   }else{hero("HOME",VIOLET);text(0,waypoint.valid?L("SAVED / NEEDS LIVE FIX"):L("NOT SAVED YET"),MUTED);}
   text(1,waypointNotice,AMBER);
  }
- if(on||queued)footer("ENTER","STOP","S","SAVE HOME");else footer("ENTER","START","H","KEYS");
+ if(on||queued)footer("ENTER","STOP","S","SAVE HOME");else footer("ENTER","START","\3\4","MENU");
 }
 static void profilePage(){
  const auto& p=BenchRadio::profile;char v[6][16];static const char* const names[]={"Preset","Frequency","Bandwidth","Spreading","Coding","Sync"};
@@ -110,9 +110,9 @@ static void textPage(uint32_t now,bool queued){
  const bool some=rawDraft.length>0;
  if(editing)footerState("ENTER","REVIEW","TX OFF",MUTED);
  else if(queued||active)footer("ENTER","STOP","T","EDIT");
- else if(BenchRadio::fault||busy||cooling){if(some)footer("T","EDIT","H","KEYS");else footer("T","WRITE","H","KEYS");}
+ else if(BenchRadio::fault||busy||cooling){if(some)footer("T","EDIT","\3\4","MENU");else footer("T","WRITE","\3\4","MENU");}
  else if(block){if(some)footer("T","EDIT","\1","PROFILE");else footer("T","WRITE","\1","PROFILE");}
- else if(armed){if(ready)footer("Y","SEND","T","EDIT");else footer("T","WRITE","H","KEYS");}
+ else if(armed){if(ready)footer("Y","SEND","T","EDIT");else footer("T","WRITE","\3\4","MENU");}
  else if(some)footer("ENTER","ARM","T","EDIT");else footer("T","WRITE","ENTER","ARM");
 }
 static void radioPanel(){
@@ -155,16 +155,16 @@ static void systemScreen(){
    snprintf(b,sizeof b,"%luK",(unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)/1024);fact(2,"Largest block",b);fact(3,"Faults logged",(unsigned long)PowerStats::faults.count);
   }
   if(card()){if(std::isfinite(PowerStats::temp))snprintf(b,sizeof b,"%.1f C",PowerStats::temp);else snprintf(b,sizeof b,"N/A");fact(0,"Chip temperature",b);fact(1,"USB power",vbus);text(3,"ENTER LISTS FAULTS",MUTED);}
-  footer("R","RESET","H","KEYS");
+  footer("R","RESET","\3\4","MENU");
  }else if(systemPage==2){
   constexpr uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;const unsigned total=heap_caps_get_total_size(caps),free=heap_caps_get_free_size(caps);unsigned pct=total?unsigned(uint64_t(free)*100/total):0;if(pct>100)pct=100;
   if(card()){snprintf(b,sizeof b,"%u KiB FREE",free/1024);hero(b,pct<15?RED:SIGNAL);meter(0,int(pct),pct<15?RED:SIGNAL);snprintf(b,sizeof b,"%u%%",pct);fact(1,"Heap free",b);snprintf(b,sizeof b,"%uK",(unsigned)heap_caps_get_largest_free_block(caps)/1024);fact(2,"Largest block",b);}
   if(card()){snprintf(b,sizeof b,"%uK",(unsigned)heap_caps_get_minimum_free_size(caps)/1024);fact(0,"Heap lowest",b);fact(1,"Last reset",healthReset(),esp_reset_reason()==ESP_RST_BROWNOUT?RED:IVORY);snprintf(b,sizeof b,"%u/64",evidence.count);fact(2,"Journal",b);fact(3,"Journal lost",(unsigned long)evidence.dropped);}
-  footer("ENTER","REFRESH","H","KEYS");
+  footer("ENTER","REFRESH","\3\4","MENU");
  }else if(systemPage==3){
   if(card()){fact(0,"Grove I2C","100 kHz");fact(1,"G2 pin","SDA",AMBER);fact(2,"G1 pin","SCL",VIOLET);fact(3,"Other pins","5V / GND",MUTED);}
   if(card()){fact(0,"NFC reader","0x50");fact(1,"NFC session","ON REQUEST");fact(2,"H2 UART","NOT SET UP",MUTED);fact(3,"Bus scan","NEVER AUTO",MUTED);}
-  footer("ENTER","REFRESH","H","KEYS");
+  footer("ENTER","REFRESH","\3\4","MENU");
  }else{
   using A=NH::ArchiveState;const auto s=archive.last;
   if(card()){
@@ -180,7 +180,7 @@ static void systemScreen(){
    snprintf(b,sizeof b,"%lu / %u ROWS",(unsigned long)evidence.generation,evidence.frozenCount);fact(0,"Snapshot",b);
    if(evidence.count){const auto& e=evidence.at(evidence.count-1);char c[16];snprintf(b,sizeof b,"HEAP %luK",(unsigned long)e.heap/1024);snprintf(c,sizeof c,"%u mV",unsigned(e.adc));paint(1,b,MUTED,c,MUTED);snprintf(b,sizeof b,"%04X",unsigned(e.flags));fact(2,"Flags",b);fact(3,"Faults",(unsigned long)e.faults);}
   }
-  footer("ENTER","SAVE","H","KEYS");
+  footer("ENTER","SAVE","\3\4","MENU");
  }
  done();
 }
@@ -204,7 +204,7 @@ static void networkScreen(){
   screen(PG_NET+6);header("NETWORK","C5 SCAN");
   if(remoteSurveyPending)text(0,"C5 IS SCANNING...",AMBER);
   else{constexpr size_t rows=NH::Type::ROWS;const size_t first=modeScroll.count>rows+modeScroll.offset?modeScroll.count-rows-modeScroll.offset:0;for(unsigned i=0;i<rows;++i)text(i,modeScroll.at(first+i),i%2?IVORY:SIGNAL);pages(unsigned((modeScroll.count+rows-1)/rows),unsigned((first+rows-1)/rows));}
-  footer("ESC","BACK","H","KEYS");done();return;
+  footer("ESC","BACK","\3\4","MENU");done();return;
  }
  if(Survey::visible){
   const bool detail=surveyDetails&&!Survey::running&&Survey::selected<Survey::count;
@@ -213,8 +213,8 @@ static void networkScreen(){
    const auto& a=Survey::rows[Survey::selected];char c[24],mac[18];
    if(card()){const unsigned n=paragraph(0,a.ssid[0]?a.ssid:"[hidden]",2,SIGNAL);snprintf(b,sizeof b,"%ld dBm",(long)a.rssi);snprintf(c,sizeof c,"CH %u",unsigned(a.channel));paint(n,b,IVORY,c,IVORY);paint(n+1,NH::authText(a.auth),IVORY,a.channel>14?L("5 GHz"):L("2.4 GHz"),IVORY);}
    if(card()){NH::bssidText(a.bssid,mac);text(0,"Access point",MUTED);text(1,mac);fact(2,"Heard by",a.remote?"C5 REMOTE":"S3 LOCAL");}
-   if(Survey::canConnect())footer("C","CONNECT","\1","BACK");else footer("\1","BACK","H","KEYS");
-  }else if(!Survey::count){hero(Survey::running?HL("SCANNING"):HL("NONE FOUND"),AMBER);paragraph(0,Survey::message,2,MUTED);footer("ENTER","SCAN","H","KEYS");}
+   if(Survey::canConnect())footer("C","CONNECT","\1","BACK");else footer("\1","BACK","\3\4","MENU");
+  }else if(!Survey::count){hero(Survey::running?HL("SCANNING"):HL("NONE FOUND"),AMBER);paragraph(0,Survey::message,2,MUTED);footer("ENTER","SCAN","\3\4","MENU");}
   else{
    const unsigned first=NH::Type::pageOf(Survey::selected);
    for(unsigned j=first;j<Survey::count&&j<first+NH::Type::ROWS;++j){const auto& a=Survey::rows[j];char c[12];snprintf(b,sizeof b,"%s",a.ssid[0]?a.ssid:"[hidden]");snprintf(c,sizeof c,"%ld %s",(long)a.rssi,a.channel>14?"5G":"2G");if(j==Survey::selected)bar(j-first,b,c);else paint(j-first,b,SIGNAL,c,IVORY);}
@@ -233,7 +233,7 @@ static void networkScreen(){
   const unsigned n=paragraph(0,Net::status,2,linked?SIGNAL:AMBER);named(n,"Profile",Net::profileState());fact(n+1,"Wi-Fi at boot",settings.autoConnect?"ON":"OFF");
  }
  if(strlen(ssid)>NH::Type::COLS&&card()){text(0,"Full network name",MUTED);paragraph(1,ssid,2);}
- footer("ENTER","SCAN","H","KEYS");done();
+ footer("ENTER","SCAN","\3\4","MENU");done();
 }
 static void webScreen(){
  char b[64];screen(PG_NET+8+Web::active());header("NETWORK","WEB 2/2");
@@ -242,7 +242,7 @@ static void webScreen(){
   if(card()){text(0,"OPEN IN A BROWSER",MUTED);snprintf(b,sizeof b,"http://%s",ip.c_str());text(1,b,VIOLET);text(2,"SESSION CODE",MUTED);text(3,Web::token,AMBER);}
   if(card()){if(Web::isolatedAP){text(0,"JOIN WI-FI",MUTED);text(1,"NightHeron",SIGNAL);text(2,"PASSWORD",MUTED);text(3,Web::apPass,AMBER);}else{text(0,"ON YOUR OWN NETWORK",SIGNAL);text(1,"C5 link stays up",MUTED);}}
   if(card()){text(0,"READ ONLY",MUTED);snprintf(b,sizeof b,"%02u:%02u",secs/60,secs%60);fact(1,"Time left",b,secs<60?AMBER:IVORY);text(2,"Keep the code private",MUTED);}
-  footer("ENTER","STOP","H","KEYS");
+  footer("ENTER","STOP","\3\4","MENU");
  }else{hero("WEB OFF",AMBER);paragraph(0,strcmp(Web::webMessage,"ENTER START LOCAL WEB")&&strcmp(Web::webMessage,"OK START LOCAL WEB")?Web::webMessage:L("ENTER STARTS IT"),2,IVORY);text(2,"For LAN, join Wi-Fi",MUTED);footer("ENTER","START","\1","WI-FI");}
  done();
 }
@@ -264,7 +264,7 @@ static void nfcPanel(){
   else text(0,"ENTER READS A TAG");
   if(Nfc::rfWarning)bar(2,L("RF SHUTDOWN WARNING"),"",RED);else{if(Nfc::attempts)snprintf(b,sizeof b,"CODE %d x%u",Nfc::lastAck,Nfc::attempts);else snprintf(b,sizeof b,"NOT TRIED");fact(2,"Reader reply",b);}
  }
- if(busy)footer("X","CANCEL","H","KEYS");else if(armed)footer("ENTER","READ","W","WRITE");else if(locked)footer("ENTER","ARM","H","KEYS");else footer("ENTER","READ","H","KEYS");
+ if(busy)footer("X","CANCEL","\3\4","MENU");else if(result)footer("S","SAVE","ENTER","READ");else if(armed)footer("ENTER","READ","W","WRITE");else if(locked)footer("ENTER","ARM","\3\4","MENU");else footer("ENTER","READ","\3\4","MENU");
  done();
 }
 
@@ -281,7 +281,7 @@ static void blePanel(){
   for(unsigned i=0;i<n;++i){snprintf(b,sizeof b,"%s",entries[i].name[0]?entries[i].name:"(unnamed)");snprintf(c,sizeof c,"%d",entries[i].rssi);paint(i,b,SIGNAL,c,entries[i].rssi<-85?MUTED:IVORY);}
   pages((count+rows-1)/rows,bleOffset/rows);
  }
- (void)reports;if(BenchBle::running)footer("X","STOP","H","KEYS");else footer("ENTER","SCAN","H","KEYS");
+ (void)reports;if(BenchBle::running)footer("X","STOP","\3\4","MENU");else footer("ENTER","SCAN","\3\4","MENU");
  done();
 }
 
@@ -295,7 +295,7 @@ static void settingsScreen(){
  const unsigned first=NH::Type::pageOf(settingsRow);
  for(unsigned i=first;i<NH::UserSettings::ROWS&&i<first+NH::Type::ROWS;++i){char value[16];snprintf(value,sizeof value,i==settingsRow?"\1 %s \2":"%s",v[i]);choice(i-first,names[i],value,i==settingsRow);}
  pages((NH::UserSettings::ROWS+NH::Type::ROWS-1)/NH::Type::ROWS,first/NH::Type::ROWS);
- if(changed)footer("ENTER","SAVE","ESC","DISCARD");else footer("\1\2","CHANGE","H","KEYS");
+ if(changed)footer("ENTER","SAVE","ESC","DISCARD");else footer("\1\2","CHANGE","\3\4","MENU");
  done();
 }
 
@@ -335,7 +335,7 @@ static constexpr KeyHelp helpWifi[]={{"ENTER","SCAN NETWORKS"},{"C","CONNECT SAV
 static constexpr KeyHelp helpSurvey[]={{"\3\4","CHOOSE"},{"\2","DETAILS"},{"\1","BACK TO LIST"},{"C","JOIN (DETAILS)"},{"ENTER","SCAN AGAIN"},{"S","CLOSE LIST"},{"ESC","CLOSE LIST"}};
 static constexpr KeyHelp helpWeb[]={{"ENTER","START OR STOP"},{"\3\4","ACCESS, TIME"},{"\1\2","WI-FI PAGE"},{"ESC","STOP, WI-FI"}};
 static constexpr KeyHelp helpSystem[]={{"\1\2","OTHER PAGES"},{"\3\4","MORE DETAIL"},{"ENTER","PAGE ACTION"},{"E","ECO MODE"},{"N","NORMAL MODE"},{"C","CHARGE ONLY"},{"R","RESET MIN/MAX"},{"ESC","GO HOME"}};
-static constexpr KeyHelp helpNfc[]={{"ENTER","ARM, THEN READ"},{"W","WRITE TEST TAG"},{"X","CANCEL"},{"\3\4","TAG DETAIL"},{"ESC","GO HOME"}};
+static constexpr KeyHelp helpNfc[]={{"ENTER","ARM, THEN READ"},{"W","WRITE TEST TAG"},{"E","EMULATE A TAG"},{"S","SAVE READ TO SD"},{"X","CANCEL"},{"\3\4","TAG DETAIL"},{"ESC","GO HOME"}};
 static constexpr KeyHelp helpBle[]={{"ENTER","SCAN 5 s"},{"X","STOP"},{"\3\4","OTHER DEVICES"},{"ESC","GO HOME"}};
 static constexpr KeyHelp helpSettings[]={{"\3\4","CHOOSE"},{"\1\2","CHANGE VALUE"},{"ENTER","SAVE"},{"R","DEFAULT VALUES"},{"W","SET UP WI-FI"},{"ESC","HOME, NO SAVE"}};
 static constexpr KeyHelp helpDictionary[]={{"\3\4","CHOOSE"},{"\1\2","OTHER TABS"},{"ENTER","WHAT IT DOES"},{"N","NEW SHORTCUT"},{"E","CHANGE YOURS"},{"DEL","REMOVE YOURS"},{"Fn+\3\4","NEXT PAGE"},{"ESC","GO BACK"}};
