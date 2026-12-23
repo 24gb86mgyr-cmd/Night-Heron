@@ -1277,6 +1277,11 @@ static HelpList helpFor(){
   if(deck.extra==2)return NH_HELP("MESHCORE",helpMesh);
   if(MeshUi::view==MeshUi::View::List)return NH_HELP("LIST",helpList);
   if(MeshUi::view==MeshUi::View::Device)return NH_HELP("DEVICE",helpDevice);
+  if(!MeshUi::model.capsSeen || MeshUi::model.peer(millis())!=NH::Mesh::Peer::Online ||
+     !MeshUi::model.runs(MeshUi::threadTab?"th":"zb")){
+   static constexpr KeyHelp inactive[]={{"\1\2","CHANGE TAB"},{"R","REFRESH"},{"ESC","GO BACK"}};
+   return NH_HELP("C5 STATUS",inactive);
+  }
   return MeshUi::threadTab?NH_HELP("THREAD",helpThread):NH_HELP("ZIGBEE",helpZigbee);
  }
  if(!nav.inMode)return NH_HELP("NIGHT HERON",helpCarousel);
