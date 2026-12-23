@@ -9,14 +9,17 @@ LIMIT = 8192
 def history(db, name, ttl, now):
     """One bounded read per table. Never select payloads, addresses or diagnostics."""
     start = now - DAY
-    params = (name, start, LIMIT + 1)
+    params = (name, start, now, LIMIT + 1)
+    latest = db.execute(
+        "SELECT received_at FROM observations WHERE source=? AND op='status' "
+        "ORDER BY id DESC LIMIT 1", (name,)).fetchone()
     status = db.execute(
         "SELECT received_at, boot_id, ok FROM observations "
-        "WHERE source=? AND received_at>=? AND op='status' "
+        "WHERE source=? AND received_at BETWEEN ? AND ? AND op='status' "
         "ORDER BY received_at DESC,id DESC LIMIT ?", params).fetchall()
     errors = db.execute(
         "SELECT at, NULL, 0 FROM transport_events "
-        "WHERE source=? AND at>=? AND command IN ('MESH CAPS','MESH STATUS') "
+        "WHERE source=? AND at BETWEEN ? AND ? AND command IN ('MESH CAPS','MESH STATUS') "
         "ORDER BY at DESC,id DESC LIMIT ?", params).fetchall()
     truncated = max(len(status), len(errors)) > LIMIT
     # A failure wins a timestamp tie. Do not join events across omitted rows.
@@ -26,12 +29,9 @@ def history(db, name, ttl, now):
     recent = deque(maxlen=6)
     last = failed = boot = None
     samples = failures = changes = recoveries = gaps = 0
-    uncertain = False
+    uncertain = latest is not None and latest[0] > now + 5
     for at, current, ok in events:
         if truncated and at <= cutoff:
-            continue
-        if at > now:
-            uncertain = True
             continue
         i = min(95, int((at - start) / 900))
         if not ok:
