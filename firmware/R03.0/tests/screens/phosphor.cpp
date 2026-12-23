@@ -39,7 +39,7 @@ static void quiet(){
  BenchRadio::fault=BenchRadio::listening=BenchRadio::transmitting=BenchRadio::attempted=BenchRadio::ready=false;BenchRadio::status="IDLE";BenchRadio::packets=BenchRadio::rxErrors=BenchRadio::txCount=0;BenchRadio::txGuard=NH::TxGuard{};BenchRadio::profile=NH::RadioProfile{};rawDraft=NH::RadioDraft{};BenchGps::active=false;BenchGps::hasLastFix=false;BenchGps::fix=BenchGps::lastFix=NH::GnssFix{};BenchGps::status="IDLE";waypoint=Waypoint{};
  settings=NH::UserSettings{};settings.idleSeconds=0;settingsDraft=settings;settingsRow=0;C5::phase=0;C5::heartbeatSeen=C5::heartbeatVerified=false;
  NHMesh::page=NHMesh::selected=NHMesh::count=NHMesh::first=NHMesh::inboxIndex=NHMesh::draftLen=NHMesh::simContacts=0;NHMesh::compose=NHMesh::simActive=NHMesh::lab=NHMesh::dm=false;NHMesh::notice="ENTER TO START RX";
- MeshUi::view=MeshUi::View::Status;MeshUi::threadTab=false;MeshUi::model=NH::Mesh::Model{};MeshUi::lastJobs.clear();MeshUi::want[0]=MeshUi::wantSigned[0]=MeshUi::jobToken[0]=MeshUi::listCmd[0]=0;MeshUi::sel=0;
+ MeshUi::view=MeshUi::View::Status;MeshUi::actionsOpen=false;MeshUi::threadTab=false;MeshUi::model=NH::Mesh::Model{};MeshUi::lastJobs.clear();MeshUi::want[0]=MeshUi::wantSigned[0]=MeshUi::jobToken[0]=MeshUi::listCmd[0]=0;MeshUi::sel=0;
  nav.activity=simNow;invalidate();dirty=true;run(3);nav.activity=simNow;
 }
 static void open(NH::Mode m){deck.reset();nav.selected=uint8_t(m);enterInstrument();}
@@ -185,6 +185,21 @@ static void draftRules(){
  quiet();radio(NH::RadioPage::Test);dirty=true;run(2);tap({"Fn+T","t",false,false,true});CHECK(commandOverlay&&!rawDraft.editing,"Fn+T still opens the Terminal");type("c5 ping 10.0.0.92;,/");CHECK(!strcmp(keyboard.draft,"c5 ping 10.0.0.92;,/"),"Terminal punctuation, got [%s]",keyboard.draft);
 }
 static void otherRules(){
+ {
+  where="mesh actions"; quiet(); openCard(NH::ZIGBEE_CARD);
+  auto& m=MeshUi::model; m.capsSeen=true; m.okAt=m.capsAt=simNow; strcpy(m.proto,"zb"); strcpy(m.profile,"zigbee");
+  Keyboard_Class::KeysState k{};
+  MeshUi::keys(k,0,0,true,false);
+  CHECK(MeshUi::actionsOpen,"enter opens actions");
+  MeshUi::keys(k,0,1,false,false);
+  CHECK(MeshUi::actionIndex==1,"down selects energy");
+  MeshUi::keys(k,0,0,false,true);
+  CHECK(!MeshUi::actionsOpen&&!MeshUi::want[0],"back sends nothing");
+  MeshUi::keys(k,1,0,false,false);
+  MeshUi::keys(k,0,0,true,false);
+  CHECK(!MeshUi::actionsOpen&&!MeshUi::want[0]&&!m.capsSeen,"inactive tab requests a refresh only");
+ }
+
  where="home shortcuts";for(char c='1';c<='8';++c){quiet();const char w[2]={c,0};tap({"",w});CHECK(nav.inMode&&nav.selected==c-'1',"%c",c);}
  quiet();type("9");CHECK(deck.open&&deck.extra==1,"9 opens ZIGBEE/THREAD");quiet();type("0");CHECK(deck.open&&deck.extra==2,"0 opens MESHCORE");quiet();type("m");CHECK(!deck.open&&deck.index(nav.selected)==NH::MESHCORE_CARD,"M finds MESHCORE");
  where="Terminal";quiet();open(NH::Mode::Standalone);type("MESH");tap(ENTER);CHECK(deck.open&&deck.extra==2,"MESH opens MESHCORE");
