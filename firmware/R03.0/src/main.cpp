@@ -586,11 +586,11 @@ static void meshCoreScreen(){
   done();return;
  }
  if(page==0){
-  screen(PG_MESH);header("MESHCORE","STATUS 1/3");
+  screen(PG_MESH);snprintf(c,sizeof c,"I INBOX %u NEW",unreadCount());header("MESHCORE",c);
   if(card()){
-   hero(active()?HL("LISTENING"):pendingField==FieldOp::Mesh?HL("STARTING"):HL("RX OFF"),active()?SIGNAL:AMBER);
+   hero(active()?(policy.pager?HL("PAGER RX"):HL("LISTENING")):pendingField==FieldOp::Mesh?HL("STARTING"):HL("RX OFF"),active()?SIGNAL:AMBER);
    if(lab)paint(0,L("LAB 915.000 MHz"),VIOLET,L("BW500"),MUTED);else paint(0,L("BOSTON 910.525"),VIOLET,L("RX ONLY"),MUTED);
-   if(armed)bar(1,L("TX ARMED"),L("LAB ONLY"),RED);else fact(1,"Transmit","LOCKED",MUTED);
+   if(armed)bar(1,L("TX ARMED"),L("LAB ONLY"),RED);else if(!active()&&!lab)text(1,"L Profile   P Draft",IVORY);else if(policy.pager)text(1,"TX LOCKED / WI-FI OFF",AMBER);else fact(1,"Transmit","LOCKED",MUTED);
    snprintf(b,sizeof b,"RX %lu TX %lu",(unsigned long)rxCount,(unsigned long)txCount);snprintf(c,sizeof c,"ERR %lu",(unsigned long)failCount);paint(2,b,rxCount?SIGNAL:IVORY,c,failCount?AMBER:MUTED);
   }
   if(card()){
@@ -598,7 +598,7 @@ static void meshCoreScreen(){
    if(rxCount){snprintf(b,sizeof b,"%.0f dBm",rssi);snprintf(c,sizeof c,"SNR %.1f",snr);paint(n,b,IVORY,c,IVORY);}else text(n,"NOTHING RECEIVED YET",MUTED);
    fact(n+1,"UTC clock",!clockOK()?"NOT SET":*clockFrom?clockFrom:"READY",clockOK()?SIGNAL:AMBER);
   }
-  if(active()||pendingField==FieldOp::Mesh)footer("ENTER","STOP","H","KEYS");else footer("ENTER","LISTEN","L","PROFILE");
+  if(active()||pendingField==FieldOp::Mesh)footer("ENTER","STOP","I","INBOX");else if(lab)footer("ENTER","LISTEN","L","PROFILE");else footer("ENTER","120s","G","PAGER");
  }else if(page==1){
   screen(PG_MESH+1);header("MESHCORE","CONTACTS 2/3");const unsigned total=contacts();
   if(!total){text(0,"NO CONTACTS HEARD YET",MUTED);text(1,"They appear when they",MUTED);text(2,"advertise on the air.",MUTED);}
@@ -606,7 +606,7 @@ static void meshCoreScreen(){
   for(unsigned i=first;i<total&&i<first+rows;++i){ContactInfo k;if(!contactAt(i,k))continue;snprintf(b,sizeof b,"%s",k.name);snprintf(c,sizeof c,"%02X%02X",k.id.pub_key[0],k.id.pub_key[1]);if(i==selected)bar(i-first,b,c);else paint(i-first,b,SIGNAL,c,MUTED);}
   pages((total+rows-1)/rows,first/rows);footer("D","MESSAGE","H","KEYS");
  }else{
-  const Msg* m=message();screen(PG_MESH+0x10+inboxIndex);header("MESHCORE","INBOX 3/3");
+  Msg* m=message();if(m)m->unread=false;screen(PG_MESH+0x10+inboxIndex);header("MESHCORE","INBOX 3/3");
   if(!m){text(0,"NO MESSAGES RECEIVED",MUTED);text(1,meshPublicDraft[0]?"P  Resume public draft":"P  Write public draft",IVORY);text(2,"Left/right changes tab",MUTED);}
   else{
    static char lines[12][COLS+1];const unsigned used=NH::Type::wrap(m->text,lines,12);snprintf(c,sizeof c,"%u/%u",inboxIndex+1,count);
@@ -639,16 +639,20 @@ static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy){
   else if(!cardStep(dy)){if(count>1)inboxIndex=unsigned((int(inboxIndex)+dy+int(count))%int(count));else toast("NO OTHER MESSAGES");} // read to the end, then the next one
   return;
  }
- if(enter){
+ const bool pagerKey=page==0&&!keys.fn&&!keys.ctrl&&keys.word.size()==1&&(keys.word[0]=='g'||keys.word[0]=='G');
+ if(enter||pagerKey){
   if(page!=0){page=0;return;}
+  if(pagerKey&&(lab||active()||pendingField==FieldOp::Mesh)){say(lab?"L FOR RX PROFILE":"ENTER STOPS RX");return;}
   if(active()||pendingField==FieldOp::Mesh){fieldCancel();return;}
   if(const char* why=busyWhy()){say(why);return;}
   if(!prepareIdentity(Net::station&&WiFi.status()==WL_CONNECTED)){toast(notice);return;}
+  pagerRequested=pagerKey;
   Reply out;if(!queueField(out,FieldOp::Mesh)){say("RADIO QUEUE FAILED");return;}say("STARTING / WIFI QUIET");return;
  }
  for(char ch:keys.word){
   const char c=char(toupper((unsigned char)ch));
-  if(c=='L'){if(const char* why=active()?"STOP LISTENING FIRST":fieldBusy()?busyWhy():nullptr)toast(why);else{lab=!lab;say(lab?"LAB PROFILE / TX LOCKED":"BOSTON RX ONLY");}}
+  if(c=='I'){if(page==2&&!unreadCount()){toast("NO UNREAD MESSAGES");return;}page=2;oldestUnread();cardSel=0;dirty=true;}
+  else if(c=='L'){if(const char* why=active()?"STOP LISTENING FIRST":fieldBusy()?busyWhy():nullptr)toast(why);else{lab=!lab;say(lab?"LAB PROFILE / TX LOCKED":"BOSTON RX ONLY");}}
   else if(c=='A')say(policy.arm(now,true,clockOK())?"TX ARMED / LAB ONLY":"ARM REFUSED / CHECK LAB UTC");
   else if(c=='V')say(canSend()&&chat->advert()?"ADVERT QUEUED":"ADVERT BLOCKED");
   else if(c=='P'){meshDraftOnly=!canSend();dm=false;compose=true;draftLen=strlen(meshPublicDraft);memcpy(draft,meshPublicDraft,draftLen+1);}
