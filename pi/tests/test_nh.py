@@ -382,6 +382,17 @@ class InsideSSH(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
+    def test_history_has_a_bounded_panel_view(self):
+        nh = load()
+        row = dict(state='Fresh status', age_s=4, samples=25, failures=1,
+                   boot_changes=2, recoveries=1, truncated=True)
+        with mock.patch.object(nh, 'read_nexus', return_value={'nodes': {'private': row}}) as fetch:
+            level, lines = nh.show_history()
+        fetch.assert_called_once_with('/api/atlas')
+        self.assertEqual(level, nh.OK)
+        self.assertEqual(lines, ['NEXUS 24H (PARTIAL)', 'Fresh 4s', 'OK 25 Fail 1', 'Boot 2 Back 1'])
+        self.assertTrue(all(len(line) <= 22 for line in lines))
+
     def test_overlap_takes_precedence(self):
         nh = load()
         u = {name: {'ActiveState': 'active'} for name in (nh.WATCH, nh.NEXUS)}
