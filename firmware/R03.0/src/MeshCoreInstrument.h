@@ -19,11 +19,8 @@ static float rssi=0,snr=0;
 static char draft[121]{},nodeName[24]="NH-PHOSPHOR";
 static uint8_t ackPeer[PUB_KEY_SIZE]{};
 static mesh::LocalIdentity identity;
-struct Msg{char from[32],text[161];};
-static Msg inbox[8]{};
 static void safeText(char* dst,size_t cap,const char* src){size_t i=0;while(*src&&i+1<cap){unsigned char c=*src++;dst[i++]=c>=32&&c<=126?char(c):'?';}dst[i]=0;}
-static void add(const char* from,const char* text){unsigned i=(first+count)%8;if(count==8){i=first;first=(first+1)%8;}else ++count;safeText(inbox[i].from,sizeof inbox[i].from,from);safeText(inbox[i].text,sizeof inbox[i].text,text);inboxIndex=count-1;dirty=true;}
-static const Msg* message(){return count?&inbox[(first+inboxIndex)%8]:nullptr;}
+#include "PagerInbox.h"
 class Clock:public mesh::RTCClock{public:
  uint32_t getCurrentTime()override{if(epoch)return epoch+uint32_t(millis()-epochAt)/1000;time_t t=time(nullptr);return t>=1704067200&&t<=2147483647?uint32_t(t):0;}
  void setCurrentTime(uint32_t t)override{if(t>=1704067200&&t<=2147483647){epoch=t;epochAt=millis();}}
@@ -132,9 +129,9 @@ static void start(){
  BenchRadio::code=BenchRadio::radio.begin(lab?915.f:910.525f,lab?500.f:62.5f,7,5,0x2B,2,32,3.f,true);
  if(BenchRadio::code!=RADIOLIB_ERR_NONE||BenchRadio::radio.setDio2AsRfSwitch(true)!=RADIOLIB_ERR_NONE){BenchRadio::fault=true;stop();notice="MESH INIT ERROR";return;}
  pool.reset();tables=SimpleMeshTables();rxCount=txCount=failCount=blocked=0;selected=0;ackPending=false;
- policy.begin(lab,millis());chat=new(storage) Chat();chat->begin();if(!cap.isInRecvMode()){stop();notice="MESH RX ERROR";return;}notice=lab?"LAB RX / TX LOCKED":"BOSTON RX ONLY";dirty=true;
+ policy.begin(lab,millis(),pagerRequested);chat=new(storage) Chat();chat->begin();if(!cap.isInRecvMode()){stop();notice="MESH RX ERROR";return;}notice=lab?"LAB RX / TX LOCKED":"BOSTON RX ONLY";dirty=true;
 }
 static void tick(uint32_t now,bool power){if(active()){if(!power||!policy.live(now)){stop();return;}chat->loop();}}
 static bool canSend(){return active()&&policy.allowed(millis())&&clockOK()&&!ackPending&&!cap.sending()&&pool.getOutboundTotal()==0;}
-static void sendDraft(){if(!canSend()||!draftLen){notice="TX LOCKED / EMPTY";return;}bool ok=false;if(dm){ContactInfo c;if(selectedContact(c))ok=chat->directSend(c,draft);}else ok=chat->publicSend(draft);if(ok){add(dm?"OUT / DM QUEUED":"OUT / PUBLIC QUEUED",draft);draftLen=0;draft[0]=0;compose=false;notice=dm?"DM QUEUED / WAIT ACK":"PUBLIC QUEUED";}else notice="QUEUE REJECTED";}
+static void sendDraft(){if(!canSend()||!draftLen){notice="TX LOCKED / EMPTY";return;}bool ok=false;if(dm){ContactInfo c;if(selectedContact(c))ok=chat->directSend(c,draft);}else ok=chat->publicSend(draft);if(ok){add(dm?"OUT / DM QUEUED":"OUT / PUBLIC QUEUED",draft,false);draftLen=0;draft[0]=0;compose=false;notice=dm?"DM QUEUED / WAIT ACK":"PUBLIC QUEUED";}else notice="QUEUE REJECTED";}
 }
