@@ -83,8 +83,8 @@ def watchtower(ch, names, ttl_by_node, now=None):
         row = ch.db.execute(
             "SELECT received_at,boot_id,sequence,mcu_uptime_ms,fw,profile,records "
             "FROM observations WHERE source=? AND op='status' AND ok=1 "
-            "AND boot_id=(SELECT boot_id FROM observations WHERE source=? ORDER BY received_at DESC,id DESC LIMIT 1) "
-            "ORDER BY received_at DESC,id DESC LIMIT 1", (node,node)).fetchone()
+            "AND boot_id=(SELECT boot_id FROM observations WHERE source=? ORDER BY id DESC LIMIT 1) "
+            "ORDER BY id DESC LIMIT 1", (node,node)).fetchone()
         if row:
             at, boot, seq, up, fw, profile, records = row
             records = privacy.records(json.loads(records))[0]
