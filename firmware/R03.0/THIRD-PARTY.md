@@ -4,7 +4,7 @@ Night Heron's own code is MIT (`LICENSE` at the repository root). The build also
 
 | Component | Version used | License | Where its text is |
 | --- | --- | --- | --- |
-| LibSSH-ESP32, a port of libssh | commit `343fce1c` | **LGPL-2.1**, parts BSD | `COPYING` and `BSD` in its repository |
+| LibSSH-ESP32, a port of libssh | commit `343fce1c` | **LGPL-2.1**, parts BSD | `licenses/LibSSH-ESP32-LGPL-2.1.txt`, `licenses/LibSSH-ESP32-BSD.txt` |
 | MeshCore, with ed25519 | pinned in `tools/prepare-meshcore.py` | MIT; zlib-style for ed25519 | copied next to the sources by that script |
 | ESP32 Bit Pirate (compatibility modes) | v1.8 | MIT | `UPSTREAM-LICENSE.txt` |
 | Adafruit GFX 5x7 letters | drawn into `src/PanelFont.h` | BSD | `assets/LICENSE-glcdfont.txt` |
