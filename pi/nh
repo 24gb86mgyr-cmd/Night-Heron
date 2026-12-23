@@ -4,6 +4,7 @@
   nh          the four lines that matter        nh c5     the C5 link
   nh check    preflight, worst first            nh pi     heat, memory, disk, Wi-Fi
   nh key      this Pi's SSH fingerprint         nh watch  nh again every 5 seconds
+  nh report   shareable local assessment        nh ask MODEL QUESTION
 
 One letter is enough: nh s, nh c, nh p, nh k, nh w. (nh ch is check.)
 
@@ -16,6 +17,7 @@ Exit code: 0 all OK, 1 something to look at, 2 something broken.
 """
 import base64
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -24,6 +26,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import textwrap
 import time
 import urllib.error
 import urllib.request
@@ -402,6 +405,72 @@ def show_check():
     count = [sum(l == k for l, _ in checks) for k in (OK, LOOK, BAD)]
     return checks[0][0], [fit(f'{count[0]} ok, {count[1]} look, {count[2]} bad')] + [row(*x) for x in checks]
 
+ 
+def show_report():
+    """Give the operator an assessment using observations from existing monitors."""
+    u = units()
+    h, n = heartbeat(), nexus()
+    c5_level, c5_status = c5(h, n)
+    pi_level, pi_status = pi_line()
+    pollers = sum(active(u, name) for name in (WATCH, NEXUS))
+    level = max(pi_level, c5_level)
+    if pollers > 1:
+        level = max(level, LOOK)
+        advice = 'Check which service owns C5 polling. Two monitors are active.'
+    elif pi_level != OK:
+        advice = 'Check Pi resources before adding workloads.'
+    elif c5_level != OK:
+        advice = 'Check the age of the last observation and the C5 link.'
+    elif n is None:
+        level = max(level, LOOK)
+        advice = 'NEXUS is unavailable. Chronicle continuity is unverified.'
+    elif n.get('ok') is not True:
+        level = max(level, LOOK)
+        advice = 'Review NEXUS worker health before trusting the snapshot.'
+    else:
+        advice = 'The Pi and C5 look healthy now. Use ATLAS to check continuity.'
+    return level, [f'NEXUS report ({MARK[level]})', pi_status, c5_status, advice]
+
+
+def ask(model, question):
+    """Ask a preinstalled model on this Pi. Its response is displayed as text."""
+    if not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,120}', model) or not 0 < len(question.strip()) <= 1000:
+        return 64, ['Use a local model and', 'a question (1-1000 chars).']
+    _, report = show_report()
+    body = json.dumps({
+        'model': model,
+        'stream': False,
+        'keep_alive': 0,
+        'options': {'num_predict': 160, 'num_ctx': 2048},
+        'messages': [
+            {'role': 'system', 'content': 'You advise on the Night Heron bench. Separate observations from suggestions. Use only the attached live report for device claims. Say what is unknown. You have no tools. Be concise.'},
+            {'role': 'user', 'content': '\n'.join(report) + '\n\nQuestion: ' + question},
+        ],
+    })
+    client = http.client.HTTPConnection('127.0.0.1', 11434, timeout=75)
+    try:
+        client.request('POST', '/api/chat', body, {'Content-Type': 'application/json'})
+        response = client.getresponse()
+        if response.status == 404:
+            return BAD, ['Model not found.', 'Check ollama list.', 'nh report still works.']
+        if response.status != 200:
+            return BAD, ['Ollama returned an error.', 'nh report still works.']
+        answer = json.loads(response.read(65537))['message']['content']
+        if not isinstance(answer, str) or not answer.strip():
+            return BAD, ['No answer from Ollama.', 'nh report still works.']
+        safe = ''.join(c if c.isprintable() or c == '\n' else ' ' for c in answer)
+        return OK, ['Ollama assessment', *safe.strip().splitlines()]
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return BAD, ['Ollama unavailable.', 'nh report still works.']
+    finally:
+        client.close()
+
+
+def report_pages(lines):
+    if sys.stdout.isatty() and shutil.get_terminal_size((80, 24)).columns <= 23:
+        lines = [part for line in lines for part in textwrap.wrap(line, WIDTH)]
+    pages(lines)
+
 
 def pages(lines):
     """Four rows, then wait for ENTER, on a small screen. All of it at once elsewhere."""
@@ -426,21 +495,25 @@ def watch():
         print()
 
 
-WORDS = {'status': status, 'c5': show_c5, 'pi': show_pi, 'key': show_key, 'check': show_check, 'watch': None}
+WORDS = {'status': status, 'c5': show_c5, 'pi': show_pi, 'key': show_key, 'check': show_check, 'report': show_report, 'watch': None}
 SHORT = {'': 'status', 's': 'status', 'c': 'c5', 'p': 'pi', 'k': 'key', 'w': 'watch', 'ch': 'check'}
-HELP = ['nh        nh c5  nh pi', 'nh check  nh key', 'nh watch', 'first letter will do']
+HELP = ['nh        nh c5  nh pi', 'nh check  nh key', 'nh watch  nh report', 'nh ask MODEL QUESTION']
 
 
 def main(argv):
     word = argv[0].lower().lstrip('-') if argv else ''
     word = SHORT.get(word, word)
+    if word == 'ask' and len(argv) >= 3:
+        level, lines = ask(argv[1], ' '.join(argv[2:]))
+        report_pages(lines)
+        return level
     if len(argv) > 1 or word not in WORDS:
         print('\n'.join(HELP))
         return 0 if word in ('h', 'help', '?') else 64
     if word == 'watch':
         return watch()
     level, lines = WORDS[word]()
-    pages(lines)
+    (report_pages if word == 'report' else pages)(lines)
     return level
 
 
