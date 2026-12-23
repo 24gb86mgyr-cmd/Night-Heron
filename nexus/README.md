@@ -96,3 +96,23 @@ python3 -I -m unittest discover -s nexus/tests -v
 ## Status
 
 Tested here against a fake SENTINEL and a real Mosquitto. Not yet deployed to the Orange Pi; acceptance gate D (three-node path) and G (24 h endurance) remain open.
+
+## ATLAS continuity console
+
+Open /atlas on the same loopback listener as WATCHTOWER. With the default port, run
+`ssh -N -L 127.0.0.1:18787:127.0.0.1:8787 user@pi-host` on your laptop and visit
+http://127.0.0.1:18787/atlas while connected. Substitute your Pi account and host.
+The Pi keeps recording through its existing observer when you close the tunnel.
+
+The local /api/atlas view uses only cached evidence. Each of 96 bins covers 15 minutes
+ending at the history timestamp. Green means at least one successful framed status,
+amber means a failed status or recorded CAPS/STATUS transport error, and violet marks
+a change between observed boot IDs. Gray indicates no matching records. A colored
+bin does not establish uninterrupted uptime. Boot changes do not identify a reset cause.
+
+History recomputes every 30 seconds from at most 8192 rows per source per table.
+Partial windows are flagged. A recovery requires a later successful status. Closed
+gaps count adjacent successful replies separated by more than the configured
+freshness threshold. Current status uses WATCHTOWER's latest boot and age checks.
+A degraded service or history older than 90 seconds takes precedence over a fresh label.
+No new polling, radio commands, MQTT publication or database migration is involved.
