@@ -287,7 +287,7 @@ static void blePanel(){
 
 // ---- SETTINGS ----
 static void settingsScreen(){
- static const char* const names[]={"Brightness","Boot splash","Idle timeout","Fault telemetry","Wi-Fi at boot","High contrast"};
+ static const char* const names[]={"Brightness","Boot splash","Idle timeout","Fault telemetry","Wi-Fi at boot","Neon glow"};
  const auto& s=settingsDraft;char v[NH::UserSettings::ROWS][8];
  snprintf(v[0],8,"%u/10",s.brightness);snprintf(v[1],8,"%u s",s.bootSeconds);snprintf(v[2],8,"%u s",s.idleSeconds);snprintf(v[3],8,"%s",s.logMode?"UDP":"OFF");snprintf(v[4],8,"%s",s.autoConnect?"ON":"OFF");snprintf(v[5],8,"%s",s.highContrast?"ON":"OFF");
  const bool changed=memcmp(&settingsDraft,&settings,sizeof settings)!=0;
@@ -296,20 +296,6 @@ static void settingsScreen(){
  for(unsigned i=first;i<NH::UserSettings::ROWS&&i<first+NH::Type::ROWS;++i){char value[16];snprintf(value,sizeof value,i==settingsRow?"\1 %s \2":"%s",v[i]);choice(i-first,names[i],value,i==settingsRow);}
  pages((NH::UserSettings::ROWS+NH::Type::ROWS-1)/NH::Type::ROWS,first/NH::Type::ROWS);
  if(changed)footer("ENTER","SAVE","ESC","DISCARD");else footer("\1\2","CHANGE","H","KEYS");
- done();
-}
-
-// ---- DICTIONARY (Fn+D in the Terminal) ----
-static void dictionaryScreen(){
- constexpr unsigned rows=NH::Type::ROWS;constexpr unsigned known=sizeof(NH::dictionary)/sizeof(NH::dictionary[0]);char b[48];
- const unsigned total=dictionaryCount();if(dictionarySelected>=total)dictionarySelected=total?total-1:0;dictionaryOffset=NH::Type::pageOf(dictionarySelected);
- auto entry=[&](unsigned i,const char*& name,const char*& alias){name=alias="";if(i<known){name=NH::dictionary[i].name;alias=NH::dictionary[i].alias;}else if(auto e=customAt(i)){name=e->target;alias=e->name;}return strlen(name)+1+strlen(alias)<=NH::Type::COLS;};
- const char *name,*alias;screen(PG_DICT);
- // An entry too wide for its row keeps its name; the title then shows its alias.
- const bool fits=entry(dictionarySelected,name,alias);char title[20];snprintf(title,sizeof title,fits?"DICTIONARY":"ALIAS %.8s",alias);snprintf(b,sizeof b,"%u/%u",total?dictionarySelected+1:0,total);header(title,b);
- for(unsigned i=0;i<rows&&dictionaryOffset+i<total;++i){const unsigned n=dictionaryOffset+i;const bool ok=entry(n,name,alias);if(n==dictionarySelected)bar(i,name,ok?alias:"");else paint(i,name,n<known?SIGNAL:VIOLET,ok?alias:"",IVORY);}
- pages((total+rows-1)/rows,dictionaryOffset/rows);
- if(dictionarySelected>=known)footer("E","EDIT","DEL","REMOVE");else footer("ENTER","EXPLAIN","H","KEYS");
  done();
 }
 
@@ -340,7 +326,7 @@ static void chargeScreen(uint32_t sample,uint8_t brightness){
 }
 
 // ---- H: the keys of whatever is on screen ----
-static constexpr KeyHelp helpCarousel[]={{"\1\2","CHOOSE A CARD"},{"ENTER","OPEN IT"},{"1 to 8","OPEN A MODULE"},{"9","ZIGBEE/THREAD"},{"0","MESHCORE"},{"G","GNSS"},{"M","FIND MESHCORE"},{"Fn+T","TERMINAL"}};
+static constexpr KeyHelp helpCarousel[]={{"\1\2","CHOOSE A CARD"},{"ENTER","OPEN IT"},{"1 to 8","OPEN A MODULE"},{"9","ZIGBEE/THREAD"},{"0","MESHCORE"},{"G","GNSS"},{"M","FIND MESHCORE"},{"D","DICTIONARY"},{"A","ADVian SSH"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpRx[]={{"ENTER","START OR STOP"},{"\1\2","OTHER PAGES"},{"\3\4","MESSAGE, DETAIL"},{"ESC","STOP, GO HOME"},{"S","STATUS TEXT"},{"V","VERSION TEXT"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpGnss[]={{"ENTER","START OR STOP"},{"\3\4","POSITION, HOME"},{"S","SAVE AS HOME"},{"\1\2","OTHER PAGES"},{"ESC","STOP, GO HOME"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpProfile[]={{"\3\4","CHOOSE A FIELD"},{"ENTER","NEXT VALUE"},{"\1\2","OTHER PAGES"},{"ESC","GO HOME"},{"Fn+T","TERMINAL"}};
@@ -352,7 +338,7 @@ static constexpr KeyHelp helpSystem[]={{"\1\2","OTHER PAGES"},{"\3\4","MORE DETA
 static constexpr KeyHelp helpNfc[]={{"ENTER","ARM, THEN READ"},{"W","WRITE TEST TAG"},{"X","CANCEL"},{"\3\4","TAG DETAIL"},{"ESC","GO HOME"}};
 static constexpr KeyHelp helpBle[]={{"ENTER","SCAN 5 s"},{"X","STOP"},{"\3\4","OTHER DEVICES"},{"ESC","GO HOME"}};
 static constexpr KeyHelp helpSettings[]={{"\3\4","CHOOSE"},{"\1\2","CHANGE VALUE"},{"ENTER","SAVE"},{"R","DEFAULT VALUES"},{"W","SET UP WI-FI"},{"ESC","HOME, NO SAVE"}};
-static constexpr KeyHelp helpDictionary[]={{"\3\4","CHOOSE"},{"\1\2","PREV/NEXT PAGE"},{"ENTER","EXPLAIN OR EDIT"},{"N","NEW ALIAS"},{"E","EDIT AN ALIAS"},{"DEL","REMOVE ALIAS"},{"ESC","TERMINAL"}};
+static constexpr KeyHelp helpDictionary[]={{"\3\4","CHOOSE"},{"\1\2","OTHER TABS"},{"ENTER","WHAT IT DOES"},{"N","NEW SHORTCUT"},{"E","CHANGE YOURS"},{"DEL","REMOVE YOURS"},{"Fn+\3\4","NEXT PAGE"},{"ESC","GO BACK"}};
 static constexpr KeyHelp helpMesh[]={{"G","PAGER RX ONLY"},{"I","FIRST UNREAD"},{"ENTER","START/STOP RX"},{"L","SWITCH PROFILE"},{"\1\2","CONTACTS, INBOX"},{"\3\4","CHOOSE OR READ"},{"P","PUBLIC MESSAGE"},{"D","DIRECT MESSAGE"},{"A","ARM TX (LAB)"},{"V","SEND ADVERT"},{"USB","MESH TIME <utc>"},{"ESC","STOP, GO BACK"}};
 static constexpr KeyHelp helpZigbee[]={{"\1\2","THREAD TAB"},{"\3\4","JOB, FIRMWARE"},{"R","REFRESH"},{"S","SCAN"},{"E","ENERGY SCAN"},{"D","DEVICES"},{"N","NEIGHBORS"},{"A","REPORTS"},{"J","JOB RESULTS"},{"X","CANCEL JOB"},{"F","FORM NETWORK"},{"P","OPEN JOINING"},{"C","CLOSE JOINING"},{"L","LEAVE NETWORK"},{"ESC","GO BACK"}};
 static constexpr KeyHelp helpThread[]={{"\1\2","ZIGBEE TAB"},{"\3\4","JOB, FIRMWARE"},{"R","REFRESH"},{"S","SCAN"},{"E","ENERGY SCAN"},{"D","NEIGHBORS"},{"N","ROUTERS"},{"A","ADDRESSES"},{"J","JOB RESULTS"},{"X","CANCEL JOB"},{"F","FORM NETWORK"},{"K","JOIN NETWORK"},{"L","LEAVE NETWORK"},{"ESC","GO BACK"}};

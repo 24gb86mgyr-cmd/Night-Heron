@@ -157,15 +157,18 @@ class State:
     def __init__(self):
         self.lock = threading.Lock()
         self.workers = {}
+        self.continuity = (None, {})
         self.view = {"schema":"NH-WATCHTOWER-1","generated_at":None,"nodes":{}}
 
     def beat(self,name,phase,limit,error=None):
         with self.lock:
             self.workers[name] = (time.monotonic(),phase,limit,error)
 
-    def set_view(self,view):
+    def set_view(self,view,continuity=None):
         with self.lock:
             self.view = view
+            if continuity is not None:
+                self.continuity = continuity
 
     def snapshot(self,include_device_health=True):
         with self.lock:
@@ -214,7 +217,17 @@ def http_server(state, bind, port, health_ingest=None):
             except (OSError,sqlite3.Error):status=503
             reply(self,status)
         def do_GET(self):
-            if self.path in ("/","/watchtower"):
+            if self.path == "/atlas":
+                body = Path(__file__).with_name("atlas.html").read_bytes()
+                code, mime = 200, "text/html; charset=utf-8"
+            elif self.path == "/api/atlas":
+                from .continuity import project
+                with state.lock:
+                    cached = state.continuity
+                summary = project(cached, state.snapshot(include_device_health=False), time.time())
+                body = json.dumps(summary, allow_nan=False).encode()
+                code, mime = 200, "application/json"
+            elif self.path in ("/","/watchtower"):
                 body = Path(__file__).with_name("watchtower.html").read_bytes()
                 code, mime = 200,"text/html; charset=utf-8"
             elif self.path in ("/healthz","/status","/api/watchtower"):
@@ -333,6 +346,8 @@ def run_supervised(cfg, once=False):
                 return
             stop.wait(2)
     def snapshots(ch,beat):
+        from .continuity import history
+        next_history = 0.0
         if once:
             for event in initial_inputs:
                 while not event.wait(0.1):
@@ -348,7 +363,15 @@ def run_supervised(cfg, once=False):
                 view["device_health"]=health_view(path.with_name("device-health.sqlite"),hi.get("key_files",{}).keys())
             if budget.enabled:
                 view["storage"]=budget.status(ch.db,path)
-            state.set_view(view)
+            cache = None
+            if time.monotonic() >= next_history:
+                wall = time.time()
+                try:
+                    cache = (wall, {n: history(ch.db, n, ttl[n], wall) for n in sorted(ttl)})
+                except sqlite3.Error:
+                    log.exception("Continuity unavailable, retaining prior history")
+                next_history = time.monotonic() + 30
+            state.set_view(view, cache)
             snapshot_ready.set()
             if once:
                 return

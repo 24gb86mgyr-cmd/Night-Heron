@@ -9,7 +9,20 @@ It takes the radio profile, the transmit rule and the arm / single use / 10 s pa
 ## Before power-on
 
 - Use the **902-928 MHz** version of the board.
-- Never transmit with nothing on the LoRa connector. Follow the bench rule: a 50 ohm dummy load on the unit that is transmitting, an antenna on the one that is listening, about a meter apart.
+- Never transmit with nothing on the LoRa connector.
+- The unit that **transmits** wears the 50 ohm dummy load. The unit that **listens** wears the antenna. About a meter apart.
+- The two tests send in opposite directions, so the load and the antenna **change places** between them. Swap them with both units unplugged.
+
+| | PHOSPHOR | BEACON |
+|---|---|---|
+| Test 1: PHOSPHOR transmits | dummy load | antenna |
+| Test 2: BEACON transmits | antenna | dummy load |
+
+## What counts as proof
+
+- **Pass:** the receiving unit shows the same text that was sent. Nothing else counts.
+- `TX DONE` or a rising sent counter only says the sender finished. It is not proof.
+- **Nothing received is inconclusive, not a failure.** A dummy load is built to radiate almost nothing, so a good radio can go unheard. Move the units closer and repeat before suspecting hardware.
 
 ## Flash (HERON)
 
@@ -27,16 +40,18 @@ esptool --chip esp32s3 write-flash 0x0 beacon-heltec-v3.bin
 
 ## Test 1: PHOSPHOR transmits
 
+0. Dummy load on PHOSPHOR, antenna on BEACON.
 1. BEACON shows `LISTENING`, `915.0 MHz`, `BW500 SF9`.
 2. On PHOSPHOR: RADIO, PROFILE, Preset, press ENTER until it reads BENCH TX.
 3. TEXT: press T, type a message, ENTER to review, ENTER to arm, Y to send.
-4. **Pass:** BEACON shows the same text, and its count goes up by one.
+4. **Pass:** BEACON shows the same text.
 
 ## Test 2: PHOSPHOR receives
 
+0. Unplug both. Move the dummy load to BEACON and the antenna to PHOSPHOR. Plug both in.
 1. On PHOSPHOR: RADIO, RX, ENTER. It listens for 120 s.
 2. On BEACON: press the PRG button once. It shows `TX ARMED`. Press again to send.
-3. **Pass:** PHOSPHOR's packet count goes up, and its second card shows `BEACON 1 / ...`.
+3. **Pass:** PHOSPHOR's second card shows `BEACON 1 / ...`.
 
 BEACON waits 10 s between packets. An armed button lapses after 30 s.
 

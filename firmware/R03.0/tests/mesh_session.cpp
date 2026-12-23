@@ -1,7 +1,14 @@
 #include "../src/MeshSessionPolicy.h"
 #include <cassert>
 #include <cstdio>
-int main(){NH::MeshSessionPolicy p;
+#include <fstream>
+#include <sstream>
+#include <string>
+static void hearsMeshCore(){ // the radio is opened on MeshCore's own channel, and the value is not typed twice
+ assert(NH::MESHCORE_SYNC==0x12);std::ifstream f("src/MeshCoreInstrument.h");std::stringstream s;s<<f.rdbuf();const std::string t=s.str();
+ assert(t.find("7,5,NH::MESHCORE_SYNC,2,32,")!=std::string::npos);assert(t.find("0x2B")==std::string::npos&&t.find("0x2b")==std::string::npos);
+}
+int main(){hearsMeshCore();NH::MeshSessionPolicy p;
 p.begin(false,0xfffffff0u,true);assert(p.live(180000)&&p.pager);assert(!p.arm(180001,true,true)&&!p.reserve(180002,1));
 p.stop();assert(!p.live(180003)&&!p.pager);
 p.begin(true,0,true);assert(!p.pager&&!p.live(120000));

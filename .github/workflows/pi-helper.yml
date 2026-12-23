@@ -1,0 +1,27 @@
+name: Pi helper
+on:
+  pull_request:
+    branches: [main]
+    paths: ['pi/**', '.github/workflows/pi-helper.yml']
+  push:
+    branches: [main]
+    paths: ['pi/**', '.github/workflows/pi-helper.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: OpenSSH for the real 23x5 session
+        run: sudo apt-get update -q && sudo apt-get install -y -q openssh-server
+      - name: Test on 64-bit ARM, like the Pi
+        run: |
+          python3 --version
+          set -o pipefail
+          python3 -m unittest discover -s pi/tests -v 2>&1 | tee result.txt
+          ! grep -q skipped result.txt
+      - name: Look at this machine
+        run: |
+          for w in s c5 pi check; do echo "--- nh $w"; python3 pi/nh $w </dev/null || test $? -le 2; done

@@ -1,0 +1,9 @@
+{
+  "name": "ed25519",
+  "version": "0.0.0",
+  "description": "MeshCore's own ed25519 sources, from the pinned MeshCore checkout (its library.json does not export them)",
+  "build": {
+    "srcDir": "../../.pio/libdeps/meshcore-pager/MeshCore/lib/ed25519",
+    "includeDir": "../../.pio/libdeps/meshcore-pager/MeshCore/lib/ed25519"
+  }
+}
