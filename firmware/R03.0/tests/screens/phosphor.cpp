@@ -186,6 +186,15 @@ static void draftRules(){
 }
 static void otherRules(){
  {
+  where="pager inbox";quiet();openCard(NH::MESHCORE_CARD);
+  for(unsigned i=0;i<30;i++){char b[12];snprintf(b,sizeof b,"Note %u",i);NHMesh::add("LOCAL",b);}
+  CHECK(NHMesh::count==24&&NHMesh::unreadCount()==24,"bounded unread ring");
+  type("i");CHECK(NHMesh::page==2&&!strcmp(NHMesh::message()->text,"Note 6"),"oldest retained message");
+  CHECK(NHMesh::unreadCount()==23,"only the visible message was read");
+  NHMesh::add("OUT","own message",false);CHECK(NHMesh::unreadCount()==23,"outgoing messages are read");
+ }
+
+ {
   where="public draft"; quiet(); openCard(NH::MESHCORE_CARD); NHMesh::page=2; meshPublicDraft[0]=0;
   type("p");CHECK(NHMesh::compose&&!NHMesh::dm,"public draft opens offline");
   type("H.,;/");tap(ESC);type("p");
