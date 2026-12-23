@@ -26,6 +26,17 @@ static Model model;
 static View view = View::Status, returnView = View::Status;
 static bool actionsOpen = false;
 static uint8_t actionIndex = 0;
+struct MeshAction { char key; const char* label; };
+static constexpr MeshAction zbActions[] = {
+  {'S',"S  Scan"}, {'E',"E  Energy scan"}, {'D',"D  Devices"}, {'J',"J  Results"},
+  {'N',"N  Neighbors"}, {'A',"A  Reports"}, {'R',"R  Refresh"}, {'X',"X  Cancel job"},
+  {'P',"P  Open joining"}, {'C',"C  Close joining"}, {'F',"F  Form network"}, {'L',"L  Leave network"}
+};
+static constexpr MeshAction thActions[] = {
+  {'S',"S  Scan"}, {'E',"E  Energy scan"}, {'D',"D  Neighbors"}, {'J',"J  Results"},
+  {'N',"N  Routers"}, {'A',"A  Addresses"}, {'R',"R  Refresh"}, {'X',"X  Cancel job"},
+  {'K',"K  Join network"}, {'F',"F  Form network"}, {'L',"L  Leave network"}
+};
 static bool threadTab = false, tabChosen = false;
 static uint8_t sel = 0;
 static bool inflight = false; static uint32_t inflightId = 0, observedId = 0;
@@ -87,6 +98,8 @@ static bool issue(const char* cmd, uint32_t now) {
   return true;
 }
 
+static int actionCount() { return threadTab ? int(sizeof thActions / sizeof *thActions) : int(sizeof zbActions / sizeof *zbActions); }
+static const MeshAction* actions() { return threadTab ? thActions : zbActions; }
 static const char* proto() { return threadTab ? "TH" : "ZB"; }
 
 static void startList(const char* cmd, uint32_t page) {
@@ -232,9 +245,8 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
   }
   if (view == View::Status && actionsOpen) {
     if (escape || k.del || dx) { actionsOpen = false; dirty = true; return true; }
-    if (dy) { actionIndex = uint8_t((actionIndex + 4 + dy) % 4); dirty = true; return true; }
-    if (enter) c = "SEDJ"[actionIndex];
-    else if (c && !strchr("SEDJR", c)) { toast("ESC TO RETURN"); return true; }
+    if (dy) { actionIndex = uint8_t((actionIndex + actionCount() + dy) % actionCount()); dirty = true; return true; }
+    if (enter) c = actions()[actionIndex].key;
     if (!c) return true;
     actionsOpen = false; dirty = true;
     if (!model.capsSeen || model.peer(now) != NH::Mesh::Peer::Online ||
@@ -254,7 +266,11 @@ bool keys(const Keyboard_Class::KeysState& k, int dx, int dy, bool enter, bool e
       if (model.capsSeen && model.peer(now) == NH::Mesh::Peer::Online && model.runs(zb ? "zb" : "th")) {
         actionsOpen = true; actionIndex = 0; dirty = true; return true;
       }
+      if (!model.capsSeen) { toast("R TO REFRESH"); return true; }
       c = 'R';
+    }
+    if (c && c != 'R' && model.capsSeen && model.peer(now) != NH::Mesh::Peer::Online) {
+      toast("C5 UNKNOWN / R REFRESH"); return true;
     }
     // This tab's stack is not in the running C5 image: every action would only be refused.
     if (c && c != 'R' && !model.runs(zb ? "zb" : "th")) {
@@ -376,11 +392,13 @@ void draw() {
   const bool current = model.capsSeen && peer == P::Online;
   if (view == View::Status && actionsOpen && current && live) {
     screen(PG_ZT + 0x12); header(zb ? "ZIGBEE" : "THREAD", "ACTIONS");
-    const char* labels[] = {"S  Scan", "E  Energy scan", zb ? "D  Devices" : "D  Neighbors", "J  Results"};
-    for (unsigned i = 0; i < 4; ++i) {
-      if (i == actionIndex) paint(i, labels[i], BG, "", 0, AMBER);
-      else paint(i, labels[i], IVORY);
+    const unsigned firstAction = (actionIndex / 4) * 4;
+    for (unsigned i = 0; i < 4 && firstAction + i < unsigned(actionCount()); ++i) {
+      const char* label = actions()[firstAction+i].label;
+      if (firstAction+i == actionIndex) paint(i, label, BG, "", 0, AMBER);
+      else paint(i, label, IVORY);
     }
+    pages((actionCount()+3)/4, firstAction/4);
     footer("ENTER", "SELECT", "ESC", "BACK"); done(); return;
   }
   if (view == View::Status && actionsOpen) actionsOpen = false;
