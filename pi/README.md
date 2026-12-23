@@ -19,6 +19,7 @@ pi>
 | `nh check` | `nh ch` | Preflight, worst first. ENTER for more, `q` to stop |
 | `nh key` | `nh k` | This Pi's SSH fingerprint, broken as the Cardputer breaks it |
 | `nh watch` | `nh w` | `nh` every 5 seconds. Ctrl+C ends it, or 10 minutes |
+| `nh history` | | Four rows of persisted C5 freshness and 24-hour totals from ATLAS |
 | `nh report` | | A shareable assessment of Pi health, C5 freshness and overlapping pollers |
 | `nh ask MODEL QUESTION` | | A local Ollama assessment using the same report |
 
