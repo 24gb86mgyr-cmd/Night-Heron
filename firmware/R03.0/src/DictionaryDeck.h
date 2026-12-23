@@ -17,7 +17,7 @@ static void enter(){tab=Basics;sel=0;detail=false;}
 static void draw(){
  constexpr unsigned rows=NH::Type::ROWS;const unsigned n=count(tab);if(sel>=n)sel=n?n-1:0;char b[24];
  if(detail&&n){
-  const char *name,*about,*right="";
+  const char *name,*about,*right;
   if(tab==Basics){const auto& e=NH::basics[sel];name=e.what;about=e.detail;right=e.key;}
   else if(tab==All){const auto& e=NH::dictionary[sel];name=e.name;about=e.detail;right=e.alias;}
   else{const auto* e=mine(sel);name=e->name;about=e->target;right="YOURS";}

@@ -1,3 +1,20 @@
+# PHOSPHOR, the Cardputer ADV firmware
+
+Current source: **NH-1.2-RC1** (`src/Release.h`). Release notes and the bench checklist: [`releases/NH-1.2-RC1/RELEASE.md`](../../releases/NH-1.2-RC1/RELEASE.md). The folder and the binary keep the R03.0 name so that the installer and its backups keep working.
+
+| To | Run |
+| --- | --- |
+| Test without hardware | `bash test-native.sh` |
+| Build | `bash build-only.sh` |
+| Save what is installed (G0 mode) | `bash update-app.sh --backup` |
+| Install (G0 mode again) | `bash flash.command` |
+| Put a saved copy back (G0 mode) | `bash update-app.sh --restore FOLDER` |
+| Open the Lab | `bash "lab/sync/Start Lab.command"` |
+
+The screens: [look](docs/NEON-14-DECEMBER.md), [commands and dictionary](docs/NEON-AND-DICTIONARY.md). Licenses: [`THIRD-PARTY.md`](THIRD-PARTY.md). Older notes are kept below and in `docs/`.
+
+---
+
 # R03.0 Sync candidate
 
 See RELEASE-R030.md for scope and the matched Lab in `lab/sync/`. ESP32 target compilation and hardware acceptance remain pending.

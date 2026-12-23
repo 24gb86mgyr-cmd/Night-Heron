@@ -27,5 +27,5 @@ Two new allowlisted verbs, `ZB STATUS` and `ZB SCAN`, follow the exact transport
 
 - `src/C5Frame.h`'s `allowedC5()` and `src/BitPirateModes.h`'s `scopedDiagnostic()` gained matching entries so the S3 is willing to frame and dispatch these two verbs. This does not claim the attached C5 understands them.
 - The C5 side is implemented, documented and explicitly **not validated on hardware**, in `BitPirateC5WirelessExpander` `experimental/v69/` (see that repo's `docs/EXPERIMENTAL-v6.9-ZIGBEE-THREAD.md`).
-- `src/ZbPeer.h` is a new, standalone, read-only status-text parser mirroring `C5Peer.h`'s pattern, for a future passive status header. It is not wired into `main.cpp` or `Navigation.h` by this change — see `docs/ZIGBEE-THREAD-PROPOSAL.md` for what that would require and why it's deferred.
+- Zigbee and Thread status on the Cardputer now comes from the NH-MESH client (`src/MeshProtocol.h`, `src/MeshDeck.h`). The early status-text parser `ZbPeer.h` was never wired in and has been removed.
 - Correction to the historical record: earlier guidance assumed Zigbee/Thread would need a second chip (ESP32-C6/H2) alongside the C5. That's incorrect — the ESP32-C5 already on this board has its own native IEEE 802.15.4 radio (Zigbee 3.0, Thread 1.4). No second board, no new wiring.

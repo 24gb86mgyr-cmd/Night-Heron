@@ -30,6 +30,7 @@
 #include "ScopedList.h"
 #include "LabContract.h"
 #include "BootArt.h"
+#include "Release.h"
 #include "NeonIcons.h"
 #include "Universal.h"
 #include "LabSurvey.h"
@@ -89,7 +90,7 @@ static NH::LargeScrollback scrollback;
 static NH::KeyboardLine keyboard;
 static bool localError=false;
 static bool commandOverlay=false;
-// Stage 5: Network card is showing its CONSOLE page (the former CONSOLE card, isolated local web).
+// NETWORK is showing its CONSOLE page (isolated local web).
 static bool consolePage=false;
 static unsigned compatMode=1;
 static bool choosingMode=false;
@@ -152,10 +153,7 @@ static bool beginNfc(Reply& out,Nfc::Operation op=Nfc::READ_TAG){
 }
 static NH::PanelScrollback modeScroll;
 static NH::RadioPage radioPage=NH::RadioPage::Receive;
-// Stage 3: CENTINEL's old live health/peer dashboard, folded into WEXP as a toggled overlay
-// (Fn+C) rather than a separate carousel card -- WEXP is a terminal mode (statusScreen()),
-// not a tabbed instrument panel, so there was no hidden page to reveal the way Radio's
-// Position tab was in Stage 2.
+// Fn+C in WEXP: the live C5 health and peer screen over the terminal.
 static bool wexpStatus=false;
 static uint8_t radioProfileRow=0;
 static char radioNotice[40]{};
@@ -215,7 +213,7 @@ void nfcResult(Reply& out,bool includeNdef){
   out.add("%s\n",Nfc::message);if(Nfc::state==Nfc::RESULT){out.add("UID=%s\nType=%s ATQA=%04X SAK=%02X\nCapacity=%u/%u B\n%s\n",Nfc::uid,Nfc::type,Nfc::atqa,Nfc::sak,Nfc::userBytes,Nfc::totalBytes,Nfc::ndefStatus);if(includeNdef)for(unsigned i=0;i<Nfc::shownCount;i++){const auto& r=Nfc::records[i];out.add("%u TNF=%u type=%s bytes=%u %s%s\n",i+1,r.tnf,r.type,r.bytes,r.preview,r.clipped?" [truncated]":"");}}out.add("RF shutdown warning=%s\nI2C last code=%d attempts=%u\n",Nfc::rfWarning?"YES":"NO",Nfc::lastAck,Nfc::attempts);
 }
 static bool healthCommand(const char* raw){while(*raw==' ')++raw;return !strncasecmp(raw,"HP",2)&&(raw[2]==0||raw[2]==' ');}
-// 21 Dec: the 4CAST card is gone; command()/ageText()/currentNotice() are the Terminal path now.
+// 4CAST has no card; the Terminal's 4CAST commands use these.
 namespace FourCastUi { const NHWeather::Settings& config(); bool configSaved(); void command(const char* c,uint32_t now); void ageText(char* out,size_t n,uint32_t s); const char* currentNotice(); }
 void dispatch(const char* raw,Reply& out,bool scoped=true){
  if(healthCommand(raw)){out.add("ERR health provisioning is USB only\n");return;}
@@ -307,7 +305,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("SURVEY START")){if(startSharedSurvey(millis()))out.add("SURVEY STARTED\n");else out.add("ERR survey not started / power, link or busy guard\n");surveySnapshot(out);}
  else if(is("SURVEY CANCEL")){Survey::stop();surveySnapshot(out);}
  else if(!strncmp(cmd,"SURVEY PAGE ",12)){unsigned page=0;if(!NHLab::pageNumber(cmd+12,page))out.add("ERR page 1-4\n");else surveySnapshot(out,page);}
- else if(is("BUILD"))out.add("Unified %s; CLI4 USB protocol; PHOSPHOR NH-CORE-03 power candidate; NH-MESH v1 client\n",NH::EDGE_VERSION);
+ else if(is("BUILD"))out.add("PHOSPHOR %s\nUnified %s; CLI4 USB protocol; NH-MESH v1 client\n",NH::RELEASE,NH::EDGE_VERSION);
  else if(is("VERSION"))out.add("Night Heron ADV %s / CLI4\n",NH::EDGE_VERSION);
  else if(is("PING"))out.add("PONG\n");
  else if(is("CHRONOS"))out.add("MONOTONIC_US=%llu\nC5_LAST_MS=%lu\nC5_FRAME=%s\nClock is boot-relative; not UTC or exchange latency.\n",(unsigned long long)esp_timer_get_time(),(unsigned long)C5::elapsed,C5::frame.done?"COMPLETE":"UNVERIFIED");
@@ -334,8 +332,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(is("C5 RESULT")||is("C5 RESULT 1")||is("C5 RESULT 2")||is("C5 RESULT 3")){unsigned page=is("C5 RESULT 2")?1:is("C5 RESULT 3")?2:0;out.add("%s: %s (%lu ms)\n",C5::last,C5::status,(unsigned long)C5::elapsed);if(C5::why[0])out.add("WHY: %s\n",C5::why);if(C5::frame.stray[0]&&!C5::frame.done)out.add("STRAY: %s\n",C5::frame.stray);if(C5::frame.done){unsigned offset=page*1400;out.add("Page %u/3; %u retained bytes%s\n",page+1,C5::frame.used,C5::frame.truncated?" / TRUNCATED":"");if(offset<C5::frame.used){unsigned limit=offset+1400;if(limit>C5::frame.used)limit=C5::frame.used;out.add("| ");for(unsigned i=offset;i<limit;++i){char c=C5::frame.text[i];out.add("%c",c);if(c=='\n'&&i+4<limit&&!strncmp(C5::frame.text+i+1,"NH> ",4))out.add("| ");}out.add("\n");}}}
  else if(is("C5 CANCEL")){if(Survey::running){Survey::stop();out.add("%s\n",Survey::message);}else{C5::cancel();out.add("%s\n",C5::status);}}
  else if(NH::weatherRequest(cmd)){
-  // 21 Dec: no more 4CAST card: HOST/ZIP/UNITS/REFRESH/STATUS run here, same gateway client and
-  // config as before (FourCastUi::command/config), one foreground request per explicit REFRESH.
+  // HOST, ZIP, UNITS, REFRESH and STATUS. One foreground request for each explicit REFRESH.
   if(cmd[5])FourCastUi::command(cmd+6,millis());
   const auto& c=FourCastUi::config();const auto& v=wx.view;uint32_t now=millis();
   out.add("NEXUS %s / ZIP %s / %c / config %s\n",c.host[0]?c.host:"NOT SET",c.zip,c.units,FourCastUi::configSaved()?"SAVED":"NOT SAVED");
@@ -1081,28 +1078,14 @@ void keyboardTick(){
  }
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;wexpStatus=false;
   }else commandOverlay=!commandOverlay;return;}}
- // Stage 3: CENTINEL's live health/peer view, now reached from inside WEXP instead of its own
- // carousel card. Fn+C toggles it as a full-screen overlay; scoped to WEXP so it can't collide
- // with Fn+T's terminal-overlay toggle used from every other mode.
+ // Fn+C toggles the live C5 screen, in WEXP only, so it cannot collide with Fn+T in other modes.
  if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Wexp){for(char c:keys.word)if(c=='c'||c=='C'){wexpStatus=!wexpStatus;terminalValid=false;dirty=true;return;}}
  // Fn+D opens the DICTIONARY card from the Terminal and comes back to it.
  if(!deck.extra&&keys.fn&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){DictUi::fromTerminal=true;openCard(NH::DICTIONARY_CARD);return;}}
  // M5Cardputer 1.1.1 exposes Fn plus ordinary key characters, not arrow flags.
  int dx=0,dy=0;bool escape=false;
- // Cardputer ADV prints arrows on ',' '.' ';' '/' (see Navigation.h::arrowFor). That overload
- // only makes sense outside free-text entry: while a command is being typed (Standalone/Wexp
- // terminal, or any commandOverlay editor such as a dictionary alias), those keys must type
- // their literal character instead, or a dotted address (e.g. "C5 PING 10.0.0.92") can never
- // be entered. Fn still forces arrow behavior everywhere, so Fn+period/semicolon keeps working
- // as command-history navigation inside the terminal -- see the dy branch below. MeshCore and
- // the mode carousel are untouched: neither can have `typing` true (MeshCore runs only with
- // deck.open, which forces typing=false unless commandOverlay is also set, and the carousel/mode
- // screens require nav.mode() outside Standalone/Wexp). 4CAST has no card anymore (21 Dec) -- its
- // Terminal commands go through Standalone/Wexp typing like any other command. Stage 4: the Dictionary
- // overlay is a browsable list, not free text, while it's just showing (commandOverlay false) --
- // same as the old dedicated Dictionary mode (neither Standalone nor Wexp) used bare punctuation
- // to move its selection; once Enter/+/e hand off into an alias edit, commandOverlay flips true
- // and the OR up front already makes typing true for that part, matching the old behavior exactly.
+ // The ADV prints its arrows on , . ; and / (Navigation.h, arrowFor). While a command is being typed they must be
+ // the characters themselves, or an address like 10.0.0.92 cannot be entered. Fn makes them arrows everywhere.
  bool typing=commandOverlay||((!deck.open&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp))&&!(wexpStatus&&nav.mode()==NH::Mode::Wexp));
  for(char c:keys.word){if(escEdge)escape=true;auto a=NH::arrowIntent(c,keys.fn,keys.shift,keys.ctrl,typing);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}
  trace.decided=true;trace.typing=typing;trace.dx=dx;trace.dy=dy;
@@ -1132,12 +1115,8 @@ void keyboardTick(){
  }
  // Standalone preserves draft and history when returning to the carousel.
  if(!escape)escPending=false;
- // CENTINEL overlay (Fn+C, Stage 3): swallow every key here so nothing leaks into the typed
- // draft underneath while it's shown; ESC closes it back to the terminal instead of the usual
- // double-ESC-to-exit-mode behavior below. Stage 3 corrective (ARGUS review of #38): explicitly
- // scoped to Wexp, not just gated on the flag -- Fn+T above can leave Wexp while the overlay is
- // still open (now also cleared there), but scoping the guard itself means a missed clear on some
- // future exit path can never again swallow input in Standalone or anywhere else.
+ // The live C5 screen takes every key, so nothing reaches the draft under it; ESC closes it. Checked against
+ // the mode as well as the flag: a flag left set on some other exit must never swallow keys elsewhere.
  if(wexpStatus&&nav.mode()==NH::Mode::Wexp){if(escape||keys.del){wexpStatus=false;terminalValid=false;dirty=true;}else if(dx||dy)cardMove(dx?dx:dy);else if(pressed)unused();return;}
  if(escape&&dictionaryEdit){keyboard.reset();commandOverlay=false;dictionaryEdit=false;terminalValid=false;return;}
  if(escape){if(keys.fn||(escPending&&now-escAt<=ESC_AGAIN_MS)){choosingMode=false;keyboard.reset();commandOverlay=false;nav.home();terminalValid=false;escPending=false;}else{keyboard.reset();choosingMode=false;escPending=true;escAt=now;}return;}
@@ -1337,13 +1316,11 @@ void setup(){
  Console::displayOK=d.width()==240&&d.height()==135;
  // Physical opt-in after any reboot: brownouts may appear as a subsequent software reset.
  Console::nfcGuard.begin(true);
- // 21 Dec: dropped the stale "K: MESHCORE" claim -- K's shortcut pointed at 4CAST's now-removed
- // carousel slot and never actually jumped to MESHCORE (M did). See LocalDeck.h / neonExtra().
  Console::evidence.boot=esp_random();
  if(!setCpuFrequencyMhz(NH::powerClock(false))||ESP.getCpuFreqMHz()!=NH::powerClock(false))Console::powerNotice="CPU CHANGE FAILED";
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();Console::loadWaypoint();Console::FourCastUi::load();Console::MeshUi::loadKey();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::activeBrightness());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
- Console::usbReply.begin("Night Heron R03.2-EDGE-WEXP / CLI4 / NH-CORE-03 + 4CAST CANDIDATE / HELP\n");
+ static char hello[80];snprintf(hello,sizeof hello,"Night Heron %s / %s / CLI4 / HELP\n",NH::EDGE_VERSION,NH::RELEASE);Console::usbReply.begin(hello);
 }
 void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/24gb86mgyr-cmd/Night-Heron/actions/workflows/night-heron-compatibility.yml"><img src="https://github.com/24gb86mgyr-cmd/Night-Heron/actions/workflows/night-heron-compatibility.yml/badge.svg?branch=main" alt="Main branch CI"></a>
-  <a href="firmware/R03.0/docs/EDGE-R032.md"><img src="https://img.shields.io/badge/firmware-R03.2%20EDGE%20WEXP-9bff5c?style=flat-square&amp;labelColor=16101e" alt="R03.2 Edge WEXP"></a>
+  <a href="releases/NH-1.2-RC1/RELEASE.md"><img src="https://img.shields.io/badge/firmware-NH--1.2--RC1-9bff5c?style=flat-square&amp;labelColor=16101e" alt="NH-1.2-RC1"></a>
   <img src="https://img.shields.io/badge/protocol-CLI4-c28aff?style=flat-square&amp;labelColor=16101e" alt="CLI4 protocol">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e7b451?style=flat-square&amp;labelColor=16101e" alt="MIT license"></a>
   <a href="https://24gb86mgyr-cmd.github.io/Night-Heron/"><img src="https://img.shields.io/badge/%E2%9A%A1-Flash%20NH--1.1%20in%20your%20browser-39ff7a?style=flat-square&amp;labelColor=0d140e" alt="One-click browser flasher for NH-1.1"></a>
@@ -26,14 +26,17 @@ The project emphasizes reproducible builds, explicit instrument control, recover
 
 | Component | Current position |
 | --- | --- |
-| **Edge firmware** | R03.5.2 PHOSPHOR merged into main; actual Cardputer ADV build passed |
-| **WEXP** | Existing C5 v6.7 bridge-safe protocol retained; no C5 reflash |
-| **Operations Lab** | R03.0 synchronized interface plus R03.1 Evidence Workbench |
-| **Hardware acceptance** | NH-1.0 browser installation reported complete by owner; R03.5.2 physical acceptance outstanding |
+| **PHOSPHOR** (Cardputer ADV) | NH-1.2-RC1: the 14 December look at a readable size, console Terminal, DICTIONARY, SSH to the Pi, MeshCore pager. Compiled and tested in CI |
+| **SENTINEL** (ESP32-C5) | Unchanged by this release; no C5 reflash |
+| **Operations Lab** | Eight instruments, Evidence Workbench, and FLASH over the Mac's USB port (not yet used on hardware) |
+| **NEXUS** (Orange Pi) | Unchanged. New: [`pi/nh`](pi/README.md), a read-only status and preflight helper for a 23x5 SSH screen |
+| **Hardware acceptance** | **NH-1.2-RC1 has not run on hardware.** NH-1.0 browser installation reported complete by owner. The browser installer stays on NH-1.1 |
+
+**NH-1.2-RC1 — December 23, 2026:** [Release notes and bench checklist](releases/NH-1.2-RC1/RELEASE.md). Release candidate, not a final release.
 
 **December 10, 2026 — R03.2 qualification:** [PR #3](https://github.com/24gb86mgyr-cmd/Night-Heron/pull/3) · [Passing CI run #5](https://github.com/24gb86mgyr-cmd/Night-Heron/actions/runs/48499662144) · [Source at tested commit](https://github.com/24gb86mgyr-cmd/Night-Heron/tree/d7dbb61523aa751a49e75df517a36777e8d7f500) · [Build artifact](https://github.com/24gb86mgyr-cmd/Night-Heron/actions/runs/48499662144/artifacts/16378964886) (GitHub sign-in and retention apply).
 
-This is a compiled development candidate, not a hardware-qualified production release. The source directory and archived binary retain the R03.0 name for installer compatibility; the PHOSPHOR R03.5.2 build identity is reported by BUILD and the boot banner; the legacy EDGE_VERSION string may remain R03.2 for compatibility.
+This is a compiled development candidate, not a hardware-qualified production release. The source directory and archived binary retain the R03.0 name for installer compatibility; BUILD and the USB greeting report the release name; VERSION keeps the older R03.2 name, because the Lab and saved sessions match on it.
 
 **NH-1.1 / R03.5.2 PHOSPHOR — December 14, 2026:** [PR #11](https://github.com/24gb86mgyr-cmd/Night-Heron/pull/11) · [Passing CI](https://github.com/24gb86mgyr-cmd/Night-Heron/actions/runs/49260072510) · [Pinned source](https://github.com/24gb86mgyr-cmd/Night-Heron/tree/20f1d808de0a8c80f0679632b8a70426617e1f7c) · [Instrument changes](firmware/R03.0/docs/PHOSPHOR-R0352.md). The 16-card carousel includes Zigbee/Thread status, SENTINEL, Evidence and NEXUS. Thread/NEXUS capabilities remain unverified or planned. No C5 firmware change. Physical qualification outstanding.
 
