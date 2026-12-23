@@ -37,6 +37,7 @@ public:
  // cannot widen anything: only the profiles above are tuned, and there is no power to set.
  void setParams(float,float,uint8_t,uint8_t){if(ready&&!paused)tune();}
  void setTxPower(int8_t){}
+ void powerOff(){pause(true);} // MeshCore's board file, unused here, wants to be able to say this
  bool setRxBoostedGainMode(bool on);bool getRxBoostedGainMode()const{return boosted;}
  uint32_t getPacketsRecv()const{return received;}uint32_t getPacketsRecvErrors()const{return damaged;}uint32_t getPacketsSent()const{return 0;}
 };
