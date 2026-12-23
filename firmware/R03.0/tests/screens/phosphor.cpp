@@ -101,6 +101,9 @@ static void look(const std::string& name,bool longNames=false){
   const Run& a=*v[i];const char* s=a.s.c_str();const double x=light(a.fg),y=light(a.bg),contrast=(std::max(x,y)+0.05)/(std::min(x,y)+0.05);
   CHECK(a.cap>=15,"[%s] capitals are %d px",s,a.cap);CHECK(contrast>=4.5,"[%s] contrast is only %.1f:1",s,contrast);CHECK(!a.clipped,"[%s] loses the tail of a letter",s);
   CHECK(a.s.back()!='~'||longNames,"[%s] is cut",s);CHECK(a.left==a.w*a.cap,"[%s] is partly covered or off the panel",s);
+  // What the panel really shows: each stroke in its own color, and every pixel beside it dark enough against it.
+  {const size_t size=(a.cw*a.ch+1u)/2;double worst=99;bool solid=true;for(size_t k=0;k<a.s.size();++k){const uint8_t* g=a.bits+NH::Type::glyph(a.s[k])*size;for(int q=a.capTop*a.cw;q<(a.capTop+a.cap)*a.cw;++q){const unsigned c=(g[q>>1]>>((q&1)?0:4))&15;const uint16_t p=panel.px[a.y+q/a.cw][a.x+int(k)*a.cw+q%a.cw];if(c==15&&p!=a.fg)solid=false;if(!c&&a.left==a.w*a.cap){const double z=light(p);worst=std::min(worst,(std::max(x,z)+0.05)/(std::min(x,z)+0.05));}}}
+   CHECK(solid||a.left!=a.w*a.cap,"[%s] is not drawn in its own color",s);CHECK(worst>=4.5,"[%s] is only %.1f:1 against its glow",s,worst);}
   for(size_t j=i+1;j<v.size();++j){const Run& b=*v[j];const int at=a.y+a.capTop,bt=b.y+b.capTop;CHECK(a.x>=b.x+b.w||b.x>=a.x+a.w||at>=bt+b.cap+4||bt>=at+a.cap+4,"[%s] and [%s] are less than 4 px apart",s,b.s.c_str());}
  }
 }

@@ -29,6 +29,7 @@
 #include "ScopedList.h"
 #include "LabContract.h"
 #include "BootArt.h"
+#include "NeonIcons.h"
 #include "LabSurvey.h"
 #include "EdgeEvidence.h"
 
@@ -496,8 +497,6 @@ void art(uint8_t brightness){
  if(d.width()==240&&d.height()==135)d.pushImage(0,0,240,135,reinterpret_cast<const lgfx::rgb565_t*>(bootArt));
  else{d.fillScreen(BG);put(NH::Type::Hero,4,30,"NIGHT HERON",11,SIGNAL,BG);}
 }
-constexpr uint8_t cardGlyphs[]={9,10,2,3,4,5,1,8}; // glyph() ids in NH::Mode order
-static_assert(sizeof cardGlyphs==NH::MODE_COUNT&&NHLab::COUNT==NH::MODE_COUNT,"carousel icon mapping");
 void loadMode(const char* cmd){
  auto& result=panelReply;result.len=0;result.text[0]=0;dispatch(cmd,result,false);
  modeScroll.clear();modeScroll.append(result.text);dirty=true;
@@ -514,54 +513,27 @@ void modeRefresh(bool /*advance*/){
  }
  dirty=true;
 }
-void glyph(int id,int x,int y,uint16_t c,int scale=2){auto& d=M5Cardputer.Display;
- auto l=[&](int a,int b,int e,int f){d.drawLine(x+a*scale,y+b*scale,x+e*scale,y+f*scale,c);};
- auto r=[&](int a,int b,int w,int h){d.drawRect(x+a*scale,y+b*scale,w*scale,h*scale,c);};
- auto dot=[&](int a,int b){d.fillCircle(x+a*scale,y+b*scale,scale,c);};
- switch(id){
- case 0: l(-9,7,9,7);l(-9,7,-9,-7);l(-7,4,-3,-1);l(-3,-1,1,2);l(1,2,8,-7);l(4,-7,8,-7);l(8,-7,8,-3);break;
- case 1: for(int i=1;i<=3;i++){int t=i*3;l(-t,-t+1,0,-t-2);l(0,-t-2,t,-t+1);}dot(0,3);break;
- case 2: r(-10,-6,9,12);for(int i=0;i<3;i++){int a=1+i*3;l(a,-4-i,a+2,0);l(a+2,0,a,4+i);}break;
- case 3: l(0,-5,-6,8);l(0,-5,6,8);l(-4,4,4,4);dot(0,-5);l(-4,-8,-7,-5);l(-7,-5,-4,-2);l(4,-8,7,-5);l(7,-5,4,-2);break;
- case 4: l(0,-10,0,10);l(0,-10,6,-5);l(6,-5,-6,5);l(-6,-5,6,5);l(6,5,0,10);break;
- case 5: r(-6,-6,12,12);r(-2,-2,4,4);for(int i=-4;i<=4;i+=4){l(-9,i,-6,i);l(6,i,9,i);l(i,-9,i,-6);l(i,6,i,9);}break;
- case 6: r(-9,-5,16,10);r(7,-2,2,4);l(0,-4,-3,1);l(-3,1,2,1);l(2,1,-1,4);break;
- case 9: r(-10,-7,20,14);l(-6,-3,-2,0);l(-2,0,-6,3);l(1,4,6,4);break;
- case 10: r(-10,-6,8,12);r(3,-6,8,12);l(-2,-3,3,-3);l(-2,3,3,3);l(-8,-2,-4,-2);l(5,2,9,2);break;
- case 11: l(-9,-6,9,-6);l(-9,0,9,0);l(-9,6,9,6);for(int i=-6;i<=6;i+=6){dot(i,-6);dot(i,0);dot(i,6);}break;
- case 7: l(-9,-5,-3,-5);l(-3,-5,-1,-2);l(-1,-2,9,-2);l(9,-2,9,7);l(9,7,-9,7);l(-9,7,-9,-5);break;
- default: d.drawCircle(x,y,7*scale,c);d.drawCircle(x,y,2*scale,c);l(-10,0,-7,0);l(7,0,10,0);l(0,-10,0,-7);l(0,7,0,10);break;
- }}
-static_assert(NH::BASE_CARDS==NH::MODE_COUNT,"local deck must preserve shared module count");
-// Original RGB565 artwork and distinct neon signs; no canvas allocation.
-void neonExtra(unsigned n){
- // n is 0-indexed into NH::extraNames (ZIGBEE/THREAD, MESHCORE). CENTINEL's old hex-star shape
- // is gone with it -- Stage 3 folded CENTINEL into WEXP instead of the carousel. Stage 6 removed
- // NEXUS's placeholder ladder shape the same way. Stage 7 (21 Dec) removed 4CAST's cloud shape
- // (was n==2) along with its carousel card -- only n==0/n==1 (ZIGBEE/THREAD, MESHCORE) exist now.
- auto& d=M5Cardputer.Display;
- const uint16_t colors[]={rgb565(240,70,255),rgb565(205,95,255)};
- const uint16_t glow[]={rgb565(64,12,65),rgb565(51,14,75)};
- auto seg=[&](int x,int y,int a,int b){for(int j=-2;j<=2;j++){d.drawLine(x+j,y,a+j,b,glow[n]);d.drawLine(x,y+j,a,b+j,glow[n]);}d.drawLine(x,y,a,b,colors[n]);d.drawLine(x,y+1,a,b+1,colors[n]);};
- auto ring=[&](int x,int y,int r){for(int j=-2;j<=2;j++)d.drawCircle(x,y,r+j,glow[n]);d.drawCircle(x,y,r,colors[n]);d.drawCircle(x,y,r-1,colors[n]);};
- if(n==1){
- seg(84,28,156,28);seg(156,28,156,65);seg(156,65,117,65);seg(117,65,101,79);seg(101,79,101,65);seg(101,65,84,65);seg(84,65,84,28);
- ring(102,46,4);ring(120,46,4);ring(138,46,4);
- }else{
- const int x[]={120,145,145,120,95,95},y[]={24,38,66,80,66,38};
- for(int k=0;k<6;k++){seg(x[k],y[k],x[(k+1)%6],y[(k+1)%6]);seg(120,52,x[k],y[k]);}
- for(int k=0;k<6;k++)ring(x[k],y[k],4);ring(120,52,6);
- }
+static const uint16_t* cardArt(unsigned card){
+ static constexpr uint8_t base[]={0,1,2,3,4,5,8,10}; // terminal, wexp, nfc, radio, ble, system, wifi, settings
+ static_assert(sizeof base==NH::BASE_CARDS,"every base card has its sign");
+ return card<NH::BASE_CARDS?NHCarousel::artwork[base[card]]:NHCarousel::icons[card-NH::BASE_CARDS];
 }
+static uint16_t cardTube(unsigned card){
+ static constexpr uint16_t tube[]={SIGNAL,VIOLET,TUBE_CYAN,VIOLET,TUBE_CYAN,VIOLET,VIOLET,AMBER,NEON,TUBE_CYAN};
+ static_assert(sizeof tube/sizeof tube[0]==NH::DECK_CARDS,"every card has its tube color");return tube[card];
+}
+// A lit arrow: three strokes of halo, one of tube.
+static void chevron(int x,int y,int dir){auto& d=M5Cardputer.Display;for(int w=3;w>=0;--w){const uint16_t c=w==3?mix(AMBER,BG,38):w==2?mix(AMBER,BG,96):w?AMBER:HOT;if(!glow&&w>1)continue;for(int o=-w;o<=w;++o){d.drawLine(x+o,y-9,x+dir*8+o,y,c);d.drawLine(x+dir*8+o,y,x+o,y+9,c);}}}
 void carouselScreen(){
- const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%u/%u",i+1,unsigned(NH::DECK_CARDS));
- screen(PG_CAROUSEL+i);header("NIGHT HERON",b);
- if(!frame.once){ // the icon is drawn once per card
-  frame.once=true;const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;auto& d=M5Cardputer.Display;
-  if(!extra)glyph(cardGlyphs[i],120,cardGlyphs[i]==1?62:54,SIGNAL,3);else neonExtra(n);
-  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const int len=int(strlen(title));
-  put(NH::Type::Hero,(NH::Type::W-len*NH::Type::Hero.w)/2,86,title,size_t(len),extra?(n?VIOLET:NEON):SIGNAL,BG,28);
-  d.fillTriangle(18,44,18,64,6,54,AMBER);d.fillTriangle(221,44,221,64,233,54,AMBER);
+ constexpr unsigned SKIP=4,ROWS=64;constexpr int TOP=22,NAME=86; // the art's own margin gives way to the large name
+ const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%02u/%u",i+1,unsigned(NH::DECK_CARDS));
+ accent=VIOLET;screen(PG_CAROUSEL+i,0,false);header("NIGHT HERON",b);
+ if(!frame.once){ // the sign is drawn once per card
+  frame.once=true;auto& d=M5Cardputer.Display;
+  d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
+  const char* title=i>=NH::BASE_CARDS?NH::extraNames[i-NH::BASE_CARDS]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
+  const Ink k{title,len,(NH::Type::W-int(len)*NH::Type::Hero.w)/2,rgb565(167,255,210),rgb565(0,255,117)};strip(NH::Type::Hero,0,NAME,NH::Type::W,28,NAME,&k,1);
+  chevron(18,54,-1);chevron(221,54,1);
  }
  footer("ENTER","OPEN","H","KEYS");done();
 }
@@ -1324,6 +1296,7 @@ void displayTick(uint32_t now){
  if(!changed && next!=NH::Screen::Status){dirty=false;return;}
  if(!(next==NH::Screen::Status&&(commandOverlay||(nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)))))terminalValid=false;
  if(next==NH::Screen::Status&&radioNotice[0]){toast(radioNotice);radioNotice[0]=0;} // TEXT: why nothing was armed or sent
+ accent=commandOverlay?NEON:cardTube(deck.index(nav.selected));
  if(next==NH::Screen::Idle){NHMesh::policy.armed=false;BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
  else if(helpOpen)helpScreen(helpFor());
