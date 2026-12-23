@@ -32,8 +32,8 @@ template<size_t R=96,size_t V=13,size_t C=37> struct BasicScrollback {
  const char* at(size_t i)const{return i<count?rows[(first+i)%ROWS]:"";}
 };
 using Scrollback=BasicScrollback<>;
-// Views match PanelText.h: 5 terminal rows and 4 panel rows of 23 columns.
-using LargeScrollback=BasicScrollback<128,5,23>;
+// Views match PanelText.h: 6 terminal rows above the prompt, and 4 panel rows, of 23 columns.
+using LargeScrollback=BasicScrollback<128,6,23>;
 using PanelScrollback=BasicScrollback<48,4,23>;
 struct KeyboardLine {
  static constexpr size_t LIMIT=127, HISTORY=12;

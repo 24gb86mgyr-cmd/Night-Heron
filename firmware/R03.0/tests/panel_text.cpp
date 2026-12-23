@@ -14,12 +14,16 @@ static void rows(const Face& f,char c,int& top,int& bottom){top=f.h;bottom=-1;fo
 static int differ(const Face& f,char a,char b){int n=0;for(int y=0;y<f.h;++y)for(int x=0;x<f.w;++x)n+=std::abs(ink(f,a,x,y)-ink(f,b,x,y));return n/15;}
 int main(){
  // Release requirement: capitals of at least 15 px (1.65 mm) everywhere, twice that apart from the large face.
- assert(Body.cap>=15&&Hero.cap>=21);
- for(const Face& f:{Body,Hero}){
+ assert(Body.cap>=15&&Term.cap>=15&&Hero.cap>=21);
+ for(const Face& f:{Body,Wide,Title,Hero,Term}){
   int top,bottom;
   for(char c:{'H','E','T','8','5'}){rows(f,c,top,bottom);assert(top>=capTop(f)-1&&top<=capTop(f)+1&&bottom>=f.base-2&&bottom<=f.base);} // cap and base describe the drawn shapes
   for(int c=33;c<127;++c){rows(f,char(c),top,bottom);assert(bottom>=0);}                    // every printable character draws something
   for(char c:{LEFT_KEY,RIGHT_KEY,UP_KEY,DOWN_KEY,DEGREE}){rows(f,c,top,bottom);assert(bottom>=0);}
+  // No letter is wider than its cell, so 23 of any of them fit; digits share one width, so a live value stands still.
+  for(int c=32;c<128;++c)assert(f.adv[c-32]>0&&f.adv[c-32]<=f.w);
+  for(char c='0';c<='9';++c)assert(f.adv[c-32]==f.adv['0'-32]);
+  for(int c=33;c<127;++c)for(int y=0;y<f.h;++y)for(int x=f.adv[c-32]+1;x<f.w;++x)assert(!ink(f,char(c),x,y)); // and none leans on the next
   // Characters that are easily confused in addresses, keys and frequencies stay clearly apart.
   for(const char* p:{"0O","0D","1l","1I","lI","5S","8B","2Z","6b","9g","uv","rn","cl","0Q","VY","69","38"})assert(differ(f,p[0],p[1])>=8);
  }

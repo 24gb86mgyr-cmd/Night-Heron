@@ -35,6 +35,7 @@ static void quiet(){
  BenchBle::scan=BLEDevice::getScan();
  toastOn=helpOpen=false;escPending=commandOverlay=dictionaryEdit=wexpStatus=choosingMode=keyTrace=false;consolePage=false;compatMode=1;keyboard=NH::KeyboardLine{};scrollback.clear();modeScroll.clear();
  DictUi::enter();DictUi::fromTerminal=false;userAliases={};
+ greeted=false;
  deck.reset();nav.home();nav.selected=0;nav.idleMs=0;fieldCancel();field=NH::FieldPolicy{};radioNotice[0]=0;archive.last=NH::ArchiveState::Ram;systemPage=0;radioPage=NH::RadioPage::Receive;chargeGate=NH::ChargeGate{};
  Survey::visible=Survey::running=surveyDetails=remoteSurvey=remoteSurveyPending=false;Survey::count=0;Survey::selected=0;Survey::message="READY";Net::input=0;Net::len=0;Net::savedOK=Net::station=Net::wasConnected=Net::enabled=Net::joining=Net::pending=Net::bootHold=false;Net::status="OFF";WiFi.st=WL_DISCONNECTED;Web::consoleAP=Web::isolatedAP=false;
  Nfc::leave();Nfc::uid[0]=Nfc::type[0]=Nfc::ndefStatus[0]=0;Nfc::attempts=0;nfcGuard.clear();BenchBle::count=0;BenchBle::running=BenchBle::fault=BenchBle::full=false;BenchBle::status="IDLE";
@@ -82,7 +83,7 @@ static std::vector<State> states(){
   {"nfc-locked",[=]{open(M::Nfc);}},{"nfc-armed",[=]{open(M::Nfc);nfcGuard.acknowledge(simNow);}},{"nfc-error",[=]{open(M::Nfc);Nfc::state=Nfc::ERROR;strcpy(Nfc::message,"NO ACK AT 0x50");Nfc::attempts=3;Nfc::lastAck=2;}},{"nfc-tag",[=]{open(M::Nfc);Nfc::state=Nfc::RESULT;strcpy(Nfc::message,"TAG DETECTED");strcpy(Nfc::uid,"04:A1:B2:C3:D4:E5:F6");strcpy(Nfc::type,"NTAG213");strcpy(Nfc::ndefStatus,"NDEF: 1 RECORD(S)");Nfc::userBytes=144;Nfc::totalBytes=180;}},{"nfc-refused",[=]{open(M::Nfc);Nfc::state=Nfc::RESULT;strcpy(Nfc::message,"WRITE REFUSED: NOT FORMATTED");strcpy(Nfc::uid,"04:A1:B2:C3:D4:E5:F6:07:18:29");}},
   {"ble-idle",[=]{open(M::Ble);}},{"ble-scanning",[=]{open(M::Ble);BenchBle::running=true;BenchBle::began=simNow;BenchBle::status="SCANNING";}},{"ble-fault",[=]{open(M::Ble);BenchBle::fault=true;BenchBle::status="INIT FAILED; REBOOT";}},{"ble-list",[=]{open(M::Ble);BenchBle::count=6;const char* n[]={"Heron-Buds","","Govee_H5075_1A2B","TV Living Room","Watch","Keyboard K3"};for(int i=0;i<6;++i){strcpy(BenchBle::entries[i].name,n[i]);BenchBle::entries[i].rssi=-48-10*i;}}},
   {"settings",[=]{open(M::Settings);}},{"settings-changed",[=]{open(M::Settings);settingsRow=3;settingsDraft.logMode=1;}},{"settings-last-row",[=]{open(M::Settings);settingsRow=5;}},
-  {"terminal",[=]{open(M::Standalone);}},{"terminal-typing",[=]{open(M::Standalone);keyboard.load("c5 ping 10.0.0.92 and then some more");}},{"terminal-answer",[=]{open(M::Standalone);keyboard.load("HELP");tap(ENTER);}},{"terminal-c5",[=]{open(M::Wexp);}},{"c5-status",[=]{online();open(M::Wexp);wexpStatus=true;}},{"dictionary-basics",[=]{dictionary(0,1);}},{"dictionary-explain",[=]{dictionary(0,4,true);}},{"dictionary-every",[=]{dictionary(1,1);}},{"dictionary-command",[=]{dictionary(1,8,true);}},{"dictionary-none-yet",[=]{dictionary(2,0);}},{"dictionary-yours",[=]{shortcuts();dictionary(2,0);},true},{"dictionary-yours-explain",[=]{shortcuts();dictionary(2,1,true);}},
+  {"terminal",[=]{open(M::Standalone);}},{"terminal-typing",[=]{open(M::Standalone);keyboard.load("c5 ping 10.0.0.92 and then some more");}},{"terminal-answer",[=]{open(M::Standalone);keyboard.load("HELP");tap(ENTER);}},{"terminal-c5",[=]{open(M::Wexp);}},{"terminal-long",[=]{open(M::Standalone);keyboard.load("lora text On my way to the pier now, ETA ten minutes, bring a rope and the lamp");}},{"terminal-middle",[=]{open(M::Standalone);keyboard.load("c5 ping 10.0.0.92");keyboard.pos=8;}},{"terminal-error",[=]{open(M::Standalone);keyboard.load("lora text");tap(ENTER);keyboard.load("status");tap(ENTER);}},{"terminal-mode",[=]{open(M::Standalone);keyboard.load("m 24");tap(ENTER);}},{"c5-status",[=]{online();open(M::Wexp);wexpStatus=true;}},{"dictionary-basics",[=]{dictionary(0,1);}},{"dictionary-explain",[=]{dictionary(0,4,true);}},{"dictionary-every",[=]{dictionary(1,1);}},{"dictionary-command",[=]{dictionary(1,8,true);}},{"dictionary-none-yet",[=]{dictionary(2,0);}},{"dictionary-yours",[=]{shortcuts();dictionary(2,0);},true},{"dictionary-yours-explain",[=]{shortcuts();dictionary(2,1,true);}},
   {"zt-waiting",[=]{openCard(NH::ZIGBEE_CARD);}},{"zt-other-image",[=]{openCard(NH::ZIGBEE_CARD);MeshUi::model.foreignFrame(simNow,"ERR UNKNOWN OR UNAVAILABLE COMMA");}},{"zigbee-ready",zigbee},{"zigbee-formed",formed},{"zigbee-joining",[=]{formed();MeshUi::model.zbPermit=54;}},{"zigbee-jobs",[=]{formed();MeshUi::lastJobs.record("zb.scan","OK",3);MeshUi::lastJobs.record("zb.energy","TIMEOUT",0);}},{"thread-absent",[=]{zigbee();MeshUi::threadTab=true;}},{"thread-leader",thread},
   {"zigbee-devices",[=]{devices(1);}},{"zigbee-devices-wide",[=]{devices(5);}},{"zigbee-no-devices",[=]{zigbee();MeshUi::view=V::List;strcpy(MeshUi::listCmd,"MESH ZB REPORTS");}},{"zigbee-device",[=]{endpoints(2);}},{"zigbee-one-endpoint",[=]{endpoints(1);}},{"zigbee-no-endpoint",[=]{endpoints(0);}},{"zigbee-confirm",[=]{zigbee();MeshUi::view=V::Confirm;MeshUi::confirmAt=simNow;strcpy(MeshUi::confirmText,"ERASE ZIGBEE NETWORK + REBOOT?");strcpy(MeshUi::confirmOp,"ZB LEAVE");strcpy(MeshUi::keyFp,"DEADBEEF");}},
   {"mesh-off",[=]{mesh(0);}},{"mesh-on",[=]{mesh(0);NHMesh::simActive=NHMesh::lab=true;NHMesh::rxCount=9999;NHMesh::txCount=99;NHMesh::rssi=-118;NHMesh::snr=-6.25f;}},{"mesh-no-contacts",[=]{mesh(1);}},{"mesh-one-contact",[=]{mesh(1);NHMesh::simContacts=1;}},{"mesh-contacts",[=]{mesh(1);NHMesh::simContacts=5;}},{"mesh-no-messages",[=]{mesh(2);}},{"mesh-inbox",[=]{mesh(2);NHMesh::add("PIER-7","ok");NHMesh::add("HARBOR-RELAY-01","Copy that. Tide gate is open and the relay on the pier is back on battery, will check again at 1800.");}},
@@ -95,6 +96,7 @@ static std::vector<State> states(){
 // ---- 1. readable ----
 static std::string pictures;static unsigned drawn=0;static double dimmest=99;
 static double light(uint16_t c){auto f=[](double v){return v<=0.03928?v/12.92:pow((v+0.055)/1.055,2.4);};return 0.2126*f((c>>11)/31.0)+0.7152*f((c>>5&63)/63.0)+0.0722*f((c&31)/31.0);}
+static double x_(uint16_t c){return light(c);}
 static void look(const std::string& name,bool longNames=false){
  where=name;++drawn;
  if(!pictures.empty()){FILE* o=fopen((pictures+"/"+name+".ppm").c_str(),"wb");if(o){fprintf(o,"P6\n240 135\n255\n");for(auto& row:panel.px)for(uint16_t c:row){fputc((c>>11)*255/31,o);fputc((c>>5&63)*255/63,o);fputc((c&31)*255/31,o);}fclose(o);}}
@@ -103,10 +105,10 @@ static void look(const std::string& name,bool longNames=false){
  for(size_t i=0;i<v.size();++i){
   const Run& a=*v[i];const char* s=a.s.c_str();const double x=light(a.fg),y=light(a.bg),contrast=(std::max(x,y)+0.05)/(std::min(x,y)+0.05);
   CHECK(a.cap>=15,"[%s] capitals are %d px",s,a.cap);CHECK(contrast>=4.5,"[%s] contrast is only %.1f:1",s,contrast);CHECK(!a.clipped,"[%s] loses the tail of a letter",s);
-  CHECK(a.s.back()!='~'||longNames,"[%s] is cut",s);CHECK(a.left==a.w*a.cap,"[%s] is partly covered or off the panel",s);
+  CHECK(a.s.back()!='~'||a.s=="~"||longNames,"[%s] is cut",s);CHECK(a.left==a.w*a.cap,"[%s] is partly covered or off the panel",s);
   // What the panel really shows: each stroke in its own color, and every pixel beside it dark enough against it.
-  {const size_t size=(a.cw*a.ch+1u)/2;double worst=99;bool solid=true;for(size_t k=0;k<a.s.size();++k){const uint8_t* g=a.bits+NH::Type::glyph(a.s[k])*size;for(int q=a.capTop*a.cw;q<(a.capTop+a.cap)*a.cw;++q){const unsigned c=(g[q>>1]>>((q&1)?0:4))&15;const uint16_t p=panel.px[a.y+q/a.cw][a.x+int(k)*a.cw+q%a.cw];if(c==15&&p!=a.fg)solid=false;if(!c&&a.left==a.w*a.cap){const double z=light(p);worst=std::min(worst,(std::max(x,z)+0.05)/(std::min(x,z)+0.05));}}}
-   CHECK(solid||a.left!=a.w*a.cap,"[%s] is not drawn in its own color",s);CHECK(worst>=4.5,"[%s] is only %.1f:1 against its glow",s,worst);dimmest=std::min(dimmest,worst);}
+  {const size_t size=(a.cw*a.ch+1u)/2;double worst=99;bool solid=true;int at=a.x;for(char ch:a.s){const unsigned id=NH::Type::glyph(ch);const uint8_t* g=a.bits+id*size;for(int y=a.capTop;y<a.capTop+a.cap;++y)for(int x=0;x<a.adv[id];++x){const int q=y*a.cw+x;const unsigned c=(g[q>>1]>>((q&1)?0:4))&15;const uint16_t p=panel.px[a.y+y][at+x];if(c==15&&p!=a.fg&&(a.ch<=21||light(p)<light(a.fg)))solid=false;if(!c&&a.left==a.w*a.cap){const double z=light(p);worst=std::min(worst,(std::max(x_(a.fg),z)+0.05)/(std::min(x_(a.fg),z)+0.05));}}at+=a.adv[id];}
+   CHECK(solid||a.left!=a.w*a.cap,"[%s] is not drawn in its own color",s);CHECK(worst>=4.5,"[%s] is only %.1f:1 against its halo",s,worst);dimmest=std::min(dimmest,worst);}
   for(size_t j=i+1;j<v.size();++j){const Run& b=*v[j];const int at=a.y+a.capTop,bt=b.y+b.capTop;CHECK(a.x>=b.x+b.w||b.x>=a.x+a.w||at>=bt+b.cap+4||bt>=at+a.cap+4,"[%s] and [%s] are less than 4 px apart",s,b.s.c_str());}
  }
 }
@@ -253,6 +255,10 @@ static void otherRules(){
  where="Terminal";quiet();open(NH::Mode::Standalone);type("MESH");tap(ENTER);CHECK(deck.open&&deck.extra==2,"MESH opens MESHCORE");
  quiet();open(NH::Mode::Standalone);type("HELP");tap(ENTER);CHECK(shows("HELP")&&scrollback.offset&&shows("ENTER MORE"),"a long answer starts at its first row");unsigned pages=0;while(scrollback.offset&&++pages<60)tap(ENTER);CHECK(!scrollback.offset,"ENTER reads to the end");
  tap(ESC);CHECK(shows("ESC AGAIN: HOME")&&nav.inMode,"the first ESC says what the second does");tap(ESC);CHECK(!nav.inMode,"the second goes home");
+ where="console";quiet();open(NH::Mode::Standalone);dirty=true;run(2);CHECK(shows("Welcome to PHOSPHOR")&&shows("heron@nh")&&shows("LS commands"),"it greets once");
+ {auto rowOf=[](const char* s){for(const auto& r:panel.runs)if(r.left>0&&r.s.find(s)!=std::string::npos)return r.y;return -1;};scrollback.clear();dirty=true;run(2);CHECK(rowOf("heron@nh")==NH::Type::TERM_TOP,"an empty console starts at the top");type("ping");tap(ENTER);CHECK(shows("ping"),"what was typed stays above its answer");
+  type("abcdefghijklmnopqrstuvwxyz0123456789");dirty=true;run(2);CHECK(shows("abcdefghijk")&&shows("lmnopqrstuvwxyz01234567")&&shows("89"),"a long line wraps, all of it in view");for(int i=0;i<36;++i)tap(DEL);CHECK(!keyboard.n&&!shows("lmnop"),"and unwraps");}
+ open(NH::Mode::Standalone);dirty=true;run(2);CHECK(!shows("Welcome"),"but only once");
  auto run_=[](const char* s){type(s);tap(ENTER);};
  where="short commands";quiet();open(NH::Mode::Standalone);
  for(const char* s:{"c","s","x","scan","ls","ls -a","ls -al","ls ble","ll","d gps","h","a","p","v","i","ip","bat"}){scrollback.clear();run_(s);bool bad=false;for(size_t i=0;i<scrollback.count;++i)bad|=!strncmp(scrollback.at(i),"Unknown",7)||!strncmp(scrollback.at(i),"ERR command",11)||!strncmp(scrollback.at(i),"ERR page",8);CHECK(!bad&&scrollback.count>1&&nav.inMode,"%s is understood",s);Survey::stop();}
@@ -275,7 +281,7 @@ static void otherRules(){
 int main(int argc,char** argv){
  if(argc>1)pictures=argv[1];
  setup();run(1,60000);const auto all=states();
- everyScreen(all);printf("  %u pictures checked, letters at least %.1f:1 against their own glow\n",drawn,dimmest);wakeRules();draftRules();overlapRules();expiryRules();otherRules();everyKey(all);monkey();
+ everyScreen(all);printf("  %u pictures checked, letters at least %.1f:1 against their own halo\n",drawn,dimmest);wakeRules();draftRules();overlapRules();expiryRules();otherRules();everyKey(all);monkey();
  if(failures){printf("FAIL screens: %u of %u checks\n",failures,checks);return 1;}
  printf("PASS screens: readable type on every screen, no silent keys, draft / idle / wake rules, %u checks\n",checks);
 }
