@@ -95,8 +95,8 @@ static void key(const Keys& k,bool enter,bool escape){
  }
 }
 static void draw(){
- const auto state=Lk::stage.load();accent=TUBE_CYAN;
- screen(0xd00+int(view)*16+int(state),0,state!=Lk::Live);
+ const auto state=Lk::stage.load();
+ screen(0xd00+int(view)*16+int(state));
  if(view==Home){
   header("ADVian",Net::station&&WiFi.status()==WL_CONNECTED?"WI-FI":"OFFLINE");
   bar(0,"S  PI / SSH","ENTER");text(1,"C  C5       Z  ZIGBEE",SIGNAL);
@@ -104,7 +104,7 @@ static void draw(){
   footer("W","WI-FI","ESC","BACK");
  }else if(view==Host||view==User||state==Lk::Password){
   header("ADVian","SSH");
-  text(0,view==Host?"PI HOST / IPv4":view==User?"USERNAME":"PASSWORD",TUBE_CYAN);
+  text(0,view==Host?"PI HOST / IPv4":view==User?"USERNAME":"PASSWORD",VIOLET);
   char mask[24];memset(mask,'*',23);mask[len>23?23:len]=0;
   bar(1,len?(view==Session?mask:edit):"_");
   text(2,view==Session?"SESSION ONLY":"PORT 22",MUTED);
@@ -115,8 +115,11 @@ static void draw(){
   text(3,"CHECK ALL AGAINST PI",AMBER);footer("Y","MATCH","ESC","NO");
  }else if(state==Lk::Live){
   using namespace NH::Type;
-  for(unsigned i=0;i<5;++i)put(Body,LEFT,i*TERM_H,rows[i],23,i==4?SIGNAL:IVORY,BG);
-  M5Cardputer.Display.drawFastHLine(LEFT+int(x<23?x:22)*Body.w,4*TERM_H+20,9,AMBER);
+  // The same console type and block cursor as the Terminal.
+  for(unsigned i=0;i<4;++i)put(Term,LEFT,TERM_TOP+int(i)*TERM_H,rows[i],23,IVORY,BG);
+  const unsigned at=x<23?x:22;const int cx=LEFT+int(at)*Term.w,cy=TERM_TOP+4*TERM_H; // the last row leaves the cursor its cell
+  put(Term,LEFT,cy,rows[4],at,IVORY,BG);put(Term,cx+Term.w,cy,rows[4]+at+1,22-at,IVORY,BG);
+  M5Cardputer.Display.fillRect(cx,cy,Term.w,TERM_H,BG);M5Cardputer.Display.fillRect(cx,cy,Term.w,Term.base+2,NEON);if(rows[4][at]!=' ')put(Term,cx,cy,rows[4]+at,1,BG,NEON,Term.base+2);
   footer("SSH","ADVian","Fn+ESC","EXIT");return;
  }else{
   header("ADVian","SSH");text(0,state==Lk::Failed?Lk::error:state==Lk::Dial?"CONNECTING":state==Lk::Authenticate?"SIGNING IN":"CLOSING",AMBER);footer("ESC","BACK");

@@ -1,17 +1,12 @@
-# The neon look, and the DICTIONARY card
+# Short words, and the DICTIONARY card
 
 ![Screens drawn by the firmware](../assets/neon-preview.png)
 
 ## Look
 
-Colored tubes and a soft halo on black, in the palette of the original carousel art. The type sizes of RC1 did not change.
+HERON chose the 14 December look on 23 December: see [NEON-14-DECEMBER.md](NEON-14-DECEMBER.md). It replaces the violet headers and outlined rows this page used to describe.
 
-- **Home screen:** the original twelve signs (`src/CarouselArt.h`) are drawn again, full size. They were still in the source, but nothing had drawn them since 15 December. `tools/neon-icons.py` adds the two they do not cover, ZIGBEE/THREAD and MESHCORE.
-- **Every screen:** `src/PanelDraw.h` paints each row as one strip: field, halo, letters, outline. There are no filled bars left except TX ARMED and other states that must not be missed, which stay solid red.
-- **Selection** is a lit amber outline. **Terminal** answers are phosphor green, what was typed is pink, errors are amber.
-- **SETTINGS / Neon glow** switches the halo off. It uses the byte that was "High contrast", with the same default, so saved settings carry over.
-- **Legibility is measured.** `tests/screens` still requires 15 px capitals and 4.5:1 contrast. It now also compares every letter with the pixels beside it as drawn, halo included, with the glow on and off.
-- The startup picture is unchanged. The MeshCore pager uses the same drawing code and gets the same look.
+**SETTINGS / Neon glow** switches the halo off. It uses the byte that was "High contrast", with the same default, so saved settings carry over. `tests/screens` checks every screen with the glow on and off.
 
 ## Words that work everywhere
 

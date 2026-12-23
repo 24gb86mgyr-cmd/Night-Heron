@@ -1,90 +1,109 @@
 #!/usr/bin/env python3
-"""Generate src/PanelFont.h from M PLUS 1 Code Bold (SIL OFL 1.1, assets/OFL-MPLUS1Code.txt).
+"""Generate src/PanelFont.h: the classic 5x7 letters of the Cardputer's display library, bent into neon tubes.
 
-Usage: python3 tools/generate-panel-font.py <MPLUS1Code-Bold.ttf>
-Needs Pillow and fontTools. The header is committed, so building the firmware needs neither.
+Usage: python3 tools/generate-panel-font.py <glcdfont.c> [preview.png]
+Needs Pillow. The header is committed, so building the firmware needs neither.
 
-Source used: npm @fontsource/m-plus-1-code 5.3.2, files/m-plus-1-code-latin-700-normal.woff2,
-converted to TTF with fontTools.
+Source used: github.com/adafruit/Adafruit-GFX-Library, src/glcdfont.c (BSD, assets/LICENSE-glcdfont.txt). It is
+the font M5GFX draws with when none is chosen: PHOSPHOR did on 14 December, and ESP32 Bit Pirate does today.
 
-Each glyph is a fixed cell of 4-bit coverage, high nibble first, rows packed without padding.
-Letters are scaled so capitals are a whole number of pixels tall and sit exactly on the baseline.
+Each letter is a path over its 5x7 dots: neighbors are joined, diagonals only where no straight way leads round
+the corner. One round pen follows the path. Stems, and the top, middle and bottom strokes, sit on whole pixels.
+Every glyph is a cell of 4-bit coverage, high nibble first, rows packed without padding, plus its width.
 """
+import re
 import sys
 from pathlib import Path
-from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
-FACES = [  # name, cell width, cell height, baseline row, capital height
-    ("Body", 10, 21, 16, 15),
-    ("Hero", 15, 30, 23, 22),
+# name, cell width, cell height, baseline row, capital height, tube, x of the five dot columns
+FACES = [
+    ("Body", 10, 21, 16, 15, 2, (2, 3.5, 5, 6.5, 8)),          # 23 columns
+    ("Wide", 12, 21, 16, 15, 2, (2, 4, 6, 8, 10)),              # the letters' own proportions, where there is room
+    ("Title", 14, 25, 19, 18, 3, (2.5, 4.5, 6.5, 8.5, 10.5)),
+    ("Hero", 15, 30, 23, 22, 3, (2.5, 5, 7.5, 10, 12.5)),
+    ("Term", 10, 19, 15, 15, 2, (2, 3.5, 5, 6.5, 8)),          # the console: Body on tighter lines
 ]
 # Index = char - 32 for 32-126, then 95 = degree sign (char 127), 96-99 = arrows (chars 1-4).
 CHARS = [chr(c) for c in range(32, 127)] + ["\u00b0", "LEFT", "RIGHT", "UP", "DOWN"]
-SS = 16  # supersampling
-
+SS = 16
 root = Path(__file__).resolve().parents[1]
-path = sys.argv[1]
-font = TTFont(path)
-upm = font["head"].unitsPerEm
-advance = font["hmtx"][font.getBestCmap()[ord("A")]][0]
-cap = font["OS/2"].sCapHeight
+source = Path(sys.argv[1]).read_text()
+table = [int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", source[source.index("font[]"):])]
+
+
+def dots(ch):
+    if ch == "\u00b0":
+        return {(2, 0), (1, 1), (3, 1), (2, 2)}
+    if ch == "l":                                                # the original is a twin of 1; this one ends in a foot
+        return {(1, 0), (3, 6), (4, 6)} | {(2, y) for y in range(6)}
+    columns = table[ord(ch) * 5:ord(ch) * 5 + 5]
+    return {(x, y) for x in range(5) for y in range(8) if columns[x] >> y & 1}
 
 
 def arrow(name, w, h, base, caps):
-    # Solid triangles, centred on the capitals. The typeface has no arrows.
-    k = 16
-    im = Image.new("L", (w * k, h * k), 0)
-    cx, cy = w / 2, base - caps / 2
-    long, short = w * 0.46, w * 0.40
-    pts = {
-        "LEFT": [(cx - short, cy), (cx + short, cy - long), (cx + short, cy + long)],
-        "RIGHT": [(cx + short, cy), (cx - short, cy - long), (cx - short, cy + long)],
-        "UP": [(cx, cy - short), (cx - long, cy + short), (cx + long, cy + short)],
-        "DOWN": [(cx, cy + short), (cx - long, cy - short), (cx + long, cy - short)],
-    }[name]
-    ImageDraw.Draw(im).polygon([(x * k, y * k) for x, y in pts], fill=255)
+    im = Image.new("L", (w * SS, h * SS), 0)                    # solid triangles, centred on the capitals
+    cx, cy, long, short = w / 2, base - caps / 2, min(w, 11) * 0.46, min(w, 11) * 0.40
+    pts = {"LEFT": [(cx - short, cy), (cx + short, cy - long), (cx + short, cy + long)],
+           "RIGHT": [(cx + short, cy), (cx - short, cy - long), (cx - short, cy + long)],
+           "UP": [(cx, cy - short), (cx - long, cy + short), (cx + long, cy + short)],
+           "DOWN": [(cx, cy + short), (cx - long, cy - short), (cx + long, cy - short)]}[name]
+    ImageDraw.Draw(im).polygon([(x * SS, y * SS) for x, y in pts], fill=255)
     return [round(15 * v / 255) for v in im.resize((w, h), Image.BOX).tobytes()]
 
 
-def cell(ch, w, h, base, caps):
+def cell(ch, w, h, base, caps, tube, xs):
     if len(ch) > 1:
         return arrow(ch, w, h, base, caps)
-    # Draw large at a uniform scale, then shrink each axis by its own factor.
-    em = 1000
-    big = ImageFont.truetype(path, em)
-    sx, sy = w / (advance / upm * em), caps / (cap / upm * em)  # panel pixels per drawn pixel
-    pw, ph = round(w / sx), round(h / sy)
-    im = Image.new("L", (pw, ph), 0)
-    ImageDraw.Draw(im).text((0, round(base / sy)), ch, font=big, fill=255, anchor="ls")
+    on = dots(ch)
+    top, r = base - caps, tube / 2
+    first, last = top + r, base - r
+    middle = round((first + last) / 2 + (0 if tube % 2 else 0.01) - (0.5 if tube % 2 else 0)) + (0.5 if tube % 2 else 0)
+    ys = [first, first + (middle - first) / 3, first + (middle - first) * 2 / 3, middle,
+          middle + (last - middle) / 3, middle + (last - middle) * 2 / 3, last, last + (last - middle) / 3 + 0.15]
+    im = Image.new("L", (w * SS, h * SS), 0)
+    d = ImageDraw.Draw(im)
+    at = lambda p: (xs[p[0]] * SS, ys[p[1]] * SS)
+
+    def tube_to(a, b):
+        d.line((*at(a), *at(b)), fill=255, width=round(tube * SS))
+
+    for x, y in on:
+        cx, cy = at((x, y))
+        d.ellipse((cx - r * SS, cy - r * SS, cx + r * SS, cy + r * SS), fill=255)
+        for dx, dy in ((1, 0), (0, 1)):
+            if (x + dx, y + dy) in on:
+                tube_to((x, y), (x + dx, y + dy))
+        for dx in (1, -1):
+            if (x + dx, y + 1) in on and (x + dx, y) not in on and (x, y + 1) not in on:
+                tube_to((x, y), (x + dx, y + 1))
     small = im.resize((w, h), Image.BOX)
-    # Slightly heavier edges: light text on black looks thinner than its coverage.
-    return [min(15, round(15 * (v / 255) ** 0.8)) for v in small.tobytes()]
+    return [min(15, round(15 * (v / 255) ** 0.85)) for v in small.tobytes()]
 
 
 out = [
     "#pragma once",
     "// Generated by tools/generate-panel-font.py. Do not edit.",
-    "// M PLUS 1 Code Bold, Copyright 2021 The M+ FONTS Project Authors, SIL Open Font License 1.1",
-    "// (assets/OFL-MPLUS1Code.txt). 4-bit coverage, high nibble first; index = char - 32 for 32-127",
-    "// (127 is the degree sign), 96-99 for chars 1-4 (left, right, up, down).",
+    "// The classic 5x7 letters of Adafruit GFX and M5GFX, drawn as tubes. Copyright 2012 Adafruit Industries, BSD",
+    "// license (assets/LICENSE-glcdfont.txt). 4-bit coverage, high nibble first; index = char - 32 for 32-127",
+    "// (127 is the degree sign), 96-99 for chars 1-4 (left, right, up, down). adv is each glyph's width.",
     "#include <stdint.h>",
     "#ifndef PROGMEM",
     "#define PROGMEM",
     "#endif",
     "namespace NH { namespace Type {",
-    "struct Face { uint8_t w, h, base, cap; const uint8_t* bits; };",
+    "struct Face { uint8_t w, h, base, cap; const uint8_t* bits; const uint8_t* adv; };",
 ]
-for name, w, h, base, caps in FACES:
+for name, w, h, base, caps, tube, xs in FACES:
     size = (w * h + 1) // 2
     out.append(f"static const uint8_t {name}Bits[{len(CHARS)}*{size}] PROGMEM = {{")
     for ch in CHARS:
-        px = cell(ch, w, h, base, caps) + [0]
-        data = [(px[i] << 4) | px[i + 1] for i in range(0, w * h, 2)]
+        px = cell(ch, w, h, base, caps, tube, xs) + [0]
         label = {" ": "space", "\\": "backslash", "\u00b0": "degree"}.get(ch, ch)
-        out.append(" " + ",".join(str(b) for b in data) + f", // {label}")
+        out.append(" " + ",".join(str((px[i] << 4) | px[i + 1]) for i in range(0, w * h, 2)) + f", // {label}")
     out.append("};")
-    out.append(f"constexpr Face {name}{{{w},{h},{base},{caps},{name}Bits}};")
+    out.append(f"static const uint8_t {name}Adv[{len(CHARS)}] PROGMEM = {{" + ",".join([str(w)] * len(CHARS)) + "};")
+    out.append(f"constexpr Face {name}{{{w},{h},{base},{caps},{name}Bits,{name}Adv}};")
 out.append("}}")
 (root / "src" / "PanelFont.h").write_text("\n".join(out) + "\n")
 print("wrote src/PanelFont.h")

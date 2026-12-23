@@ -20,20 +20,21 @@ constexpr int ROW_TOP=22,ROW_H=23,ROW_TEXT=2;constexpr unsigned ROWS=4;
 constexpr int HERO_TOP=22,HERO_H=27,HERO_TEXT=1;           // one large value, then three rows
 constexpr int UNDER_TOP=49,UNDER_H=22,UNDER_TEXT=1;constexpr unsigned UNDER_ROWS=3;
 constexpr int FOOT_TOP=115,FOOT_Y=116;
-constexpr int TERM_H=22;constexpr unsigned TERM_ROWS=5;constexpr int TERM_RULE=111,TERM_PROMPT=113;
+constexpr int TERM_TOP=1,TERM_H=Term.h;constexpr unsigned TERM_ROWS=6,TERM_LINES=TERM_ROWS+1; // a console: seven lines, the last of them for the prompt
 constexpr char LEFT_KEY='\1',RIGHT_KEY='\2',UP_KEY='\3',DOWN_KEY='\4',DEGREE='\x7f';
 
 constexpr int capTop(const Face& f){return f.base-f.cap;}
 static_assert(Body.cap>=15,"body capitals below 15 px are not readable at 35 cm on this panel");
+static_assert(Title.cap>Body.cap&&int(HERO_COLS)*Title.w<=W,"a card name must fit");
 static_assert(Hero.cap*2>=Body.cap*2+12,"the large face must be clearly larger than the body face");
 static_assert(LEFT+int(COLS)*Body.w<=BODY_W&&LEFT+int(HERO_COLS)*Hero.w<=BODY_W,"columns must fit beside the page marks");
-static_assert(ROW_TEXT+Body.h<=ROW_H&&UNDER_TEXT+Body.h<=UNDER_H&&Body.h<=TERM_H,"a row must hold its descenders");
+static_assert(ROW_TEXT+Body.h<=ROW_H&&UNDER_TEXT+Body.h<=UNDER_H,"a row must hold its descenders");
 static_assert(ROW_H-Body.cap>=8&&UNDER_H-Body.cap>=7,"rows need air between capitals");
 static_assert(HEAD_Y+Body.base<=HEAD_H&&ROW_TOP>=HEAD_H,"header text must sit inside its bar");
 static_assert(ROW_TOP+int(ROWS)*ROW_H<=FOOT_TOP&&UNDER_TOP+int(UNDER_ROWS)*UNDER_H<=FOOT_TOP,"rows run into the footer");
 static_assert(HERO_TOP+HERO_TEXT+Hero.base<=UNDER_TOP&&HERO_TOP+HERO_H<=UNDER_TOP,"the large value runs into the rows");
 static_assert(FOOT_Y+Body.base+3<=H,"the footer needs room for tails such as Q and a comma");
-static_assert(int(TERM_ROWS)*TERM_H<=TERM_RULE&&TERM_PROMPT+Body.base+5<=H,"terminal rows collide");
+static_assert(TERM_TOP+int(TERM_LINES)*TERM_H<=H&&TERM_H-Term.cap>=4&&Term.cap>=15&&LEFT+int(COLS)*Term.w<=W,"the console does not fit");
 
 // A literal that is too wide fails the build instead of being cut on the device.
 template<size_t N> constexpr const char* L(const char (&s)[N]){static_assert(N-1<=COLS,"text is wider than 23 columns");return s;}
@@ -43,6 +44,8 @@ template<size_t N> constexpr const char* HL(const char (&s)[N]){static_assert(N-
 constexpr unsigned glyph(char c){unsigned u=(unsigned char)c;return u>=32&&u<=127?u-32:u>=1&&u<=4?95+u:unsigned('?'-32);}
 
 // Copy one row. Text that does not fit ends in '~', so a cut is visible, never silent.
+// Letters keep their own widths, none wider than its cell: whatever fits in COLS columns fits on the panel.
+inline int wide(const Face& f,const char* s,size_t n){int w=0;for(size_t i=0;i<n;++i)w+=f.adv[glyph(s[i])];return w;}
 inline size_t fit(const char* s,char* out,size_t cols){
  size_t n=0;if(!s)s="";while(s[n]&&n<cols){out[n]=s[n];++n;}if(s[n]&&n)out[n-1]='~';out[n]=0;return n;
 }

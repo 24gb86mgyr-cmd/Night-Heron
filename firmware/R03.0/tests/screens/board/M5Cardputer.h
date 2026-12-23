@@ -4,7 +4,7 @@
 #include <Arduino.h>
 #include <utility/PI4IOE5V6408_Class.hpp>
 namespace lgfx{struct rgb565_t{uint16_t raw;};}
-struct Run{int x,y,w,cap,capTop,left;uint16_t fg,bg;bool clipped;std::string s;const uint8_t* bits;int cw,ch;};
+struct Run{int x,y,w,cap,capTop,left;uint16_t fg,bg;bool clipped;std::string s;const uint8_t* bits;const uint8_t* adv;int cw,ch;};
 struct Panel{
  static constexpr int W=240,H=135;
  uint16_t px[H][W]{};int owner[H][W]{};uint8_t bright=0;unsigned clears=0;std::vector<Run> runs;
@@ -27,9 +27,9 @@ struct Panel{
  void pushImage(int x,int y,int w,int h,const lgfx::rgb565_t* p){for(int j=0;j<h;++j)for(int i=0;i<w;++i,++p)if(x+i>=0&&y+j>=0&&x+i<W&&y+j<H){px[y+j][x+i]=p->raw;own(x+i,y+j,0);}}
  // PanelDraw.h calls this for every run of text, just after it pushes the strip that holds it.
  template<class Face> void text(const Face& f,int x,int y,const char* s,size_t n,uint16_t fg,uint16_t bg,int rows){
-  if(!n)return;const int top=f.base-f.cap,w=int(n)*f.w;bool clipped=false;
+  if(!n)return;const int top=f.base-f.cap,w=NH::Type::wide(f,s,n);bool clipped=false;
   for(size_t i=0;i<n;++i){const uint8_t* g=f.bits+NH::Type::glyph(s[i])*((f.w*f.h+1u)/2);for(int q=0;q<f.w*f.h;++q)if(((g[q>>1]>>((q&1)?0:4))&15)>7&&(q/f.w>rows||y+q/f.w>H))clipped=true;} // one row of a comma's tail may go
-  runs.push_back({x,y,w,f.cap,top,w*f.cap,fg,bg,clipped,std::string(s,n),f.bits,f.w,f.h});const int current=int(runs.size());
+  runs.push_back({x,y,w,f.cap,top,w*f.cap,fg,bg,clipped,std::string(s,n),f.bits,f.adv,f.w,f.h});const int current=int(runs.size());
   for(int j=0;j<f.cap;++j)for(int i=0;i<w;++i)if(x+i>=0&&x+i<W&&y+top+j>=0&&y+top+j<H)own(x+i,y+top+j,current);else --runs.back().left;
  }
 };

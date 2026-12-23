@@ -117,8 +117,9 @@ static uint8_t settingsRow=0;static bool dictionaryEdit=false;static uint8_t sys
 static void applySettings(){nav.bootMs=uint32_t(settings.bootSeconds)*1000;nav.idleMs=uint32_t(settings.idleSeconds)*1000;dirty=true;}
 static void loadSettings(){Preferences p;NH::UserSettings v;NH::DeviceSettings old;if(p.begin("nh-ui",true)){if(p.getBytesLength("config2")==sizeof v&&p.getBytes("config2",&v,sizeof v)==sizeof v&&v.valid())settings=v;else if(p.getBytesLength("config")==sizeof old&&p.getBytes("config",&old,sizeof old)==sizeof old&&old.valid())settings.migrate(old);p.end();}applySettings();}
 static bool saveSettings(){if(!settingsDraft.valid()||!PowerStats::monitor.allow())return false;Preferences p;if(!p.begin("nh-ui",false))return false;bool ok=p.putBytes("config2",&settingsDraft,sizeof settingsDraft)==sizeof settingsDraft;p.end();if(ok){settings=settingsDraft;applySettings();}return ok;}
-static const char* promptName(){return compatMode==26?"C5":NH::compatModes[compatMode-1].name;}
 
+// user@host:path$, as on any Linux board; the path is the mode.
+static const char* promptText(){static char b[24];snprintf(b,sizeof b,"heron@nh:%s$ ",compatMode==1?"~":compatMode==26?"/c5":compatMode==13?"/ble":compatMode==14?"/wifi":compatMode==24?"/lora":compatMode==5?"/i2c":"/mode");return choosingMode?"Mode number: ":b;}
 static NH::NfcGuard nfcGuard;
 // One bounded high-load instrument at a time. The stationary C5 is independent.
 using NH::FieldOp;
@@ -525,35 +526,26 @@ void modeRefresh(bool /*advance*/){
  dirty=true;
 }
 static_assert(NH::BASE_CARDS==NH::MODE_COUNT,"local deck must preserve shared module count");
-// The neon signs: the original twelve-piece RGB565 artwork, plus two in the same style for the cards it
-// does not cover. Drawn full size from flash, no canvas.
+// The neon signs: the original RGB565 artwork, plus two in the same style for the cards it does not cover.
+// Drawn full size from flash, no canvas.
 static const uint16_t* cardArt(unsigned card){
  static constexpr uint8_t base[]={0,1,2,3,4,5,8,10}; // terminal, wexp, nfc, radio, ble, system, wifi, settings
- static_assert(sizeof base==NH::BASE_CARDS,"every base card has its sign");
+ static_assert(sizeof base==NH::BASE_CARDS&&NH::BASE_CARDS+NHCarousel::ICONS==NH::DICTIONARY_CARD,"every card has its sign");
  return card<NH::BASE_CARDS?NHCarousel::artwork[base[card]]:card==NH::DICTIONARY_CARD?NHCarousel::artwork[11]:NHCarousel::icons[card-NH::BASE_CARDS];
 }
-static uint16_t cardTube(unsigned card){
- static constexpr uint16_t tube[]={SIGNAL,VIOLET,TUBE_CYAN,VIOLET,TUBE_CYAN,VIOLET,VIOLET,AMBER,NEON,TUBE_CYAN,VIOLET};
- static_assert(sizeof tube/sizeof tube[0]==NH::DECK_CARDS,"every card has its tube color");return tube[card];
-}
-// A lit arrow: three strokes of halo, one of tube.
-static void chevron(int x,int y,int dir){auto& d=M5Cardputer.Display;for(int w=3;w>=0;--w){const uint16_t c=w==3?mix(AMBER,BG,38):w==2?mix(AMBER,BG,76):w?mix(AMBER,BG,138):AMBER;if(!glow&&w>1)continue;for(int o=-w;o<=w;++o){d.drawLine(x+o,y-9,x+dir*8+o,y,c);d.drawLine(x+dir*8+o,y,x+o,y+9,c);}}}
 void carouselScreen(){
- constexpr unsigned SKIP=4,ROWS=64;constexpr int TOP=22,NAME=87; // the art's own margin gives way to the large name
- const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%02u/%u",i+1,unsigned(NH::DECK_CARDS));
- accent=NEON;screen(PG_CAROUSEL+i);header("NIGHT HERON",b,AMBER,BG,SIGNAL);
+ constexpr int TOP=22,NAME=87,DOTS=111;constexpr unsigned SKIP=4,ROWS=64; // rows of the art that carry light
+ const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%02u/%02u",i+1,unsigned(NH::DECK_CARDS));
+ footPlate=BG;screen(PG_CAROUSEL+i);header("NIGHT HERON",b);
  if(!frame.once){ // the sign is drawn once per card
-  frame.once=true;auto& d=M5Cardputer.Display;
+  frame.once=true;const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;const uint16_t accent=i==NH::ZIGBEE_CARD?NEON:i==NH::MESHCORE_CARD?VIOLET:SIGNAL;auto& d=M5Cardputer.Display;
   d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
-  const char* title=i>=NH::BASE_CARDS?NH::extraNames[i-NH::BASE_CARDS]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
-  const Ink k{title,len,(NH::Type::W-int(len)*NH::Type::Hero.w)/2,rgb565(167,255,210),rgb565(0,255,117)};strip(NH::Type::Hero,0,NAME,NH::Type::W,24,NAME,&k,1);
-  chevron(16,54,-1);chevron(223,54,1);
-  // R03.5.2 page marks, centered for the current deck size.
-  constexpr int step=220/int(NH::DECK_CARDS);
-  for(unsigned j=0;j<NH::DECK_CARDS;++j)
-   d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,111,step-4,3,j==i?SIGNAL:RULE);
+  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
+  const Ink k{title,len,(NH::Type::W-NH::Type::wide(NH::Type::Title,title,len))/2,accent,accent};strip(NH::Type::Title,0,NAME,NH::Type::W,DOTS-NAME,NAME,&k,1);
+  for(int w=0;w<2;++w){d.drawLine(15+w,46,8+w,54,AMBER);d.drawLine(8+w,54,15+w,62,AMBER);d.drawLine(224+w,46,231+w,54,AMBER);d.drawLine(231+w,54,224+w,62,AMBER);}
+  constexpr int step=224/int(NH::DECK_CARDS);for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==i?accent:RULE);
  }
- footer("ENTER","OPEN","A","ADVian H ?");done();
+ footer("ENTER","OPEN","A","ADVian H ?");done();footPlate=PAPER;
 }
 }
 #include "MeshDeck.h"
@@ -818,7 +810,7 @@ void enterInstrument(){
  if(nav.mode()==NH::Mode::Network&&!fieldBusy()&&!Web::active()&&PowerStats::monitor.allow())Net::requestSavedNow(millis());
  if(nav.mode()==NH::Mode::Settings){settingsDraft=settings;settingsRow=0;}
  if(nav.mode()==NH::Mode::System){systemPage=0;if(!fieldBusy()&&!Survey::running)PowerStats::readings(millis());}
- if(nav.mode()==NH::Mode::Standalone){compatMode=1;choosingMode=false;scrollback.append("C connect  S status\nLS commands  H help");scrollback.offset=0;}
+ if(nav.mode()==NH::Mode::Standalone){compatMode=1;choosingMode=false;scrollback.offset=0;}
  if(nav.mode()==NH::Mode::Wexp){compatMode=26;choosingMode=false;wexpStatus=false;scrollback.append("ESP32-C5 BRIDGE\nC connect  S status\nLS commands  H help");}
  modeRefresh(false);dirty=true;
 }
@@ -1159,7 +1151,7 @@ void keyboardTick(){
  if(enterEdge){
   if(!keyboard.n){ // Enter on an empty line: the next page of a long answer, else a fresh prompt line
    constexpr size_t step=NH::LargeScrollback::VIEW-1;
-   if(scrollback.offset)scrollback.offset=scrollback.offset>step?scrollback.offset-step:0;else{char blank[24];snprintf(blank,sizeof blank,"%s>",choosingMode?"MODE":promptName());scrollback.append(blank,true);}
+   if(scrollback.offset)scrollback.offset=scrollback.offset>step?scrollback.offset-step:0;else{scrollback.append(promptText(),true);}
    return;
   }
   char cmd[MAX_CMD+1];snprintf(cmd,sizeof cmd,"%s",keyboard.draft);char normalized[MAX_CMD+1];snprintf(normalized,sizeof normalized,"%s",cmd);for(char* p=normalized;*p;++p)*p=toupper((unsigned char)*p);
@@ -1194,7 +1186,7 @@ void keyboardTick(){
   else if(!strcmp(normalized,"BLE")){snprintf(cmd,sizeof cmd,"MODE 13");snprintf(normalized,sizeof normalized,"MODE 13");}
   else if(!strcmp(normalized,"LORA")){snprintf(cmd,sizeof cmd,"MODE 24");snprintf(normalized,sizeof normalized,"MODE 24");}
   {char probe[MAX_CMD+1]{};if(healthCommand(cmd)||(NH::normalize(cmd,probe,sizeof probe)&&NH::expand(probe,sizeof probe)&&userAliases.resolve(probe,sizeof probe)&&(healthCommand(probe)||!strncmp(probe,"ZT KEY SET",10)))){memset(keyboard.draft,0,sizeof keyboard.draft);memset(keyboard.saved,0,sizeof keyboard.saved);keyboard.reset();memset(cmd,0,sizeof cmd);memset(normalized,0,sizeof normalized);memset(probe,0,sizeof probe);scrollback.offset=0;scrollback.append("> SECRET COMMAND [withheld]",true);scrollback.append("ERR provisioning is USB only; nothing stored");localError=true;return;}memset(probe,0,sizeof probe);}
-  char echo[MAX_CMD+24];snprintf(echo,sizeof echo,"%s> %s",promptName(),cmd);const uint32_t before=scrollback.appended;scrollback.append(echo,true);keyboard.remember();auto& result=panelReply;result.len=0;result.text[0]=0;dispatch(cmd,result);if(!strncmp(result.text,"C5 request started",18)){localC5Pending=true;localC5Started=C5::started;scrollback.append("C5 request sent / waiting for frame...");}else scrollback.append(result.text);showFrom(before);localError=!strncmp(result.text,"ERR",3)||!strncmp(result.text,"Unknown",7);return;
+  char echo[MAX_CMD+24];snprintf(echo,sizeof echo,"%s%s",promptText(),cmd);const uint32_t before=scrollback.appended;scrollback.append(echo,true);keyboard.remember();auto& result=panelReply;result.len=0;result.text[0]=0;dispatch(cmd,result);if(!strncmp(result.text,"C5 request started",18)){localC5Pending=true;localC5Started=C5::started;scrollback.append("C5 request sent / waiting for frame...");}else scrollback.append(result.text);showFrom(before);localError=!strncmp(result.text,"ERR",3)||!strncmp(result.text,"Unknown",7);return;
  }
  for(char c:keys.word){keyboard.add(c);scrollback.offset=0;}
 
@@ -1244,29 +1236,53 @@ void localC5Tick(){
  if(C5::phase&&!C5::automatic)return;
  localC5Pending=false;char summary[180];snprintf(summary,sizeof summary,"%s: %s (%lu ms)",C5::last,C5::status,(unsigned long)C5::elapsed);const uint32_t before=scrollback.appended;scrollback.append(summary);if(C5::why[0])scrollback.append(C5::why);if(C5::frame.done){scrollback.append(C5::frame.text);if(C5::frame.truncated)scrollback.append("C5 response truncated");}showFrom(before);dirty=true;
 }
-// The Terminal. Rows do not overlap, so only the ones that changed are painted.
+// The Terminal is laid out like a Linux console: fixed-width type, answers in order, the prompt on the line
+// after the last of them, long commands wrapping onto the next line, and a block cursor.
+struct TermLine{char s[NH::Type::COLS+1];uint8_t kind;int8_t cursor;};
+enum:uint8_t{T_BLANK,T_OUT,T_IN,T_HINT};
+static void termPaint(int r,const TermLine& l){
+ using namespace NH::Type;const int y=TERM_TOP+r*TERM_H;const size_t n=strlen(l.s);uint16_t color[COLS+1];for(auto& c:color)c=IVORY;
+ if(l.kind==T_IN&&!strncmp(l.s,"heron@",6)){ // green user@host, blue path
+  const char* colon=strchr(l.s,':');const char* end=strchr(l.s,'$');
+  if(colon&&end&&end>colon){for(const char* p=l.s;p<colon;++p)color[p-l.s]=SIGNAL;for(const char* p=colon+1;p<end;++p)color[p-l.s]=VIOLET;}
+ }else if(l.kind==T_HINT)for(auto& c:color)c=AMBER;
+ else if(l.kind==T_OUT){
+  if(!strncmp(l.s,"ERR",3)||!strncmp(l.s,"BUSY",4)||!strncmp(l.s,"Unknown",7))for(auto& c:color)c=AMBER;
+  else for(size_t i=1;i+1<n;++i)if(l.s[i]=='='||(l.s[i]==':'&&l.s[i+1]==' ')){for(size_t j=i+1;j<n;++j)color[j]=SIGNAL;break;} // Label: value
+ }
+ Ink k[COLS];unsigned inks=0;
+ for(size_t a=0;a<n;){ // runs of one color, leaving the cursor's own cell free
+  if(int(a)==l.cursor){++a;continue;}
+  size_t b=a+1;while(b<n&&color[b]==color[a]&&int(b)!=l.cursor)++b;k[inks++]={l.s+a,b-a,LEFT+int(a)*Term.w,color[a],color[a]};a=b;
+ }
+ strip(Term,0,y,W,TERM_H,y,k,inks);
+ if(l.cursor>=0){const int x=LEFT+int(l.cursor)*Term.w;M5Cardputer.Display.fillRect(x,y,Term.w,Term.base+2,NEON);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(Term,x,y,l.s+l.cursor,1,BG,NEON,Term.base+2);}
+}
+// What a board tells you when you log in.
+static void motd(){
+ char b[168];const unsigned long up=millis()/60000;char ip[20]="none";if(WiFi.status()==WL_CONNECTED)snprintf(ip,sizeof ip,"%s",WiFi.localIP().toString().c_str());
+ int n=snprintf(b,sizeof b,"Welcome to PHOSPHOR\n");
+ n+=snprintf(b+n,sizeof b-size_t(n),up<120?"Up time: %lu min\n":"Up time: %lu h\n",up<120?up:up/60);
+ if(PowerStats::mv>0)n+=snprintf(b+n,sizeof b-size_t(n),"Battery: %d mV\n",PowerStats::mv);
+ snprintf(b+n,sizeof b-size_t(n),"IP: %s\nC connect  S status\nLS commands  H help",ip);scrollback.append(b);
+}
+static bool greeted=false;
 void statusScreen(){
- using namespace NH::Type;using SB=NH::LargeScrollback;
+ using namespace NH::Type;using SB=NH::LargeScrollback;static_assert(COLS==SB::COLS,"one line of text, one line of console");
  if(nav.mode()==NH::Mode::Wexp&&wexpStatus){wexpStatusScreen();return;}
- auto& d=M5Cardputer.Display;accent=NEON;ruleTop=-1;ruleFoot=TERM_RULE;footTube=NEON;
- static char previous[SB::VIEW][SB::COLS+1]{};static uint16_t colors[SB::VIEW]{};static char oldPrompt[48]{};static size_t oldCursor=99;static const char* oldHint=nullptr;static uint8_t oldBright=0;
- const uint8_t light=activeBrightness();
- if(!terminalValid||frame.page!=PG_TEXT){frame=Frame{};frame.page=PG_TEXT;d.setBrightness(oldBright=light);d.fillScreen(BG);memset(previous,0,sizeof previous);oldPrompt[0]=0;oldCursor=99;oldHint=nullptr;wash(0,TERM_RULE-HALO,W,HALO);d.drawFastHLine(0,TERM_RULE,W,NEON);terminalValid=true;}
+ if(!greeted){greeted=true;if(!scrollback.count)motd();}
+ auto& d=M5Cardputer.Display;static TermLine shownLines[TERM_LINES];static uint8_t oldBright=0;const uint8_t light=activeBrightness();
+ if(!terminalValid||frame.page!=PG_TEXT){frame=Frame{};frame.page=PG_TEXT;d.setBrightness(oldBright=light);d.fillScreen(BG);memset(shownLines,0,sizeof shownLines);for(auto& l:shownLines)l.cursor=-1;terminalValid=true;}
  if(oldBright!=light)d.setBrightness(oldBright=light);
- const size_t first=scrollback.start();
- for(size_t i=0;i<SB::VIEW;++i){
-  // Phosphor green for answers, pink for what was typed, amber for what went wrong.
-  const char* r=scrollback.at(first+i);const uint16_t color=scrollback.isInput(first+i)?NEON:!strncmp(r,"ERR",3)||!strncmp(r,"BUSY",4)?AMBER:PHOSPHOR;if(!strcmp(previous[i],r)&&colors[i]==color)continue;
-  const int y=int(i)*TERM_H;const Ink k{r,strlen(r),LEFT,color,color};strip(Body,0,y,W,TERM_H,y,&k,1);
-  snprintf(previous[i],sizeof previous[i],"%s",r);colors[i]=color;
- }
- char prompt[48];const char* name=choosingMode?"MODE":promptName();const size_t prefix=strlen(name)+2,cap=SB::COLS-prefix,tail=keyboard.pos>=cap?keyboard.pos-cap+1:0,cursor=prefix+keyboard.pos-tail;
- snprintf(prompt,sizeof prompt,"%s> %.*s",name,int(cap),keyboard.draft+tail);const char* hint=keyboard.n?nullptr:escPending?L("ESC AGAIN: HOME"):scrollback.offset?L("ENTER MORE"):nullptr;
- if(strcmp(oldPrompt,prompt)||oldCursor!=cursor||oldHint!=hint){
-  const size_t hinted=hint?strlen(hint):0;const Ink k[2]={{prompt,strlen(prompt),LEFT,NEON,NEON},{hint,hinted,LEFT+int(COLS-hinted)*Body.w,AMBER,AMBER}};
-  strip(Body,0,TERM_RULE+1,W,H-TERM_RULE-1,TERM_PROMPT,k,2);
-  d.fillRect(LEFT+int(cursor)*Body.w,H-4,Body.w-1,3,NEON);d.drawFastHLine(LEFT+int(cursor)*Body.w+1,H-3,Body.w-3,HOT);snprintf(oldPrompt,sizeof oldPrompt,"%s",prompt);oldCursor=cursor;oldHint=hint;
- }
+ TermLine want[TERM_LINES];memset(want,0,sizeof want);for(auto& l:want)l.cursor=-1;
+ const char* hint=keyboard.n?nullptr:escPending?L("ESC AGAIN: HOME"):scrollback.offset?L("--More--   ENTER MORE"):nullptr;const bool reading=scrollback.offset&&!keyboard.n;
+ char in[NH::KeyboardLine::LIMIT+32];const size_t lead=size_t(snprintf(in,sizeof in,"%s",promptText()));snprintf(in+lead,sizeof in-lead,"%s",keyboard.draft);
+ const size_t len=strlen(in),cursor=lead+keyboard.pos;size_t lines=reading?0:(len>cursor?len-1:cursor)/COLS+1;const size_t room=TERM_LINES-(hint?1:0);if(lines>room)lines=room;
+ const size_t first=scrollback.start(),held=scrollback.count-first<SB::VIEW?scrollback.count-first:SB::VIEW,most=room-lines,rows=held<most?held:most,skip=held-rows;size_t r=0;
+ for(;r<rows;++r){const size_t at=first+skip+r;snprintf(want[r].s,sizeof want[r].s,"%s",scrollback.at(at));want[r].kind=scrollback.isInput(at)?T_IN:T_OUT;}
+ for(size_t i=0;i<lines;++i,++r){const size_t a=i*COLS,m=a<len?(len-a<COLS?len-a:COLS):0;memcpy(want[r].s,in+(m?a:0),m);want[r].kind=T_IN;if(cursor/COLS==i)want[r].cursor=int8_t(cursor%COLS);}
+ if(hint){snprintf(want[TERM_LINES-1].s,sizeof want[0].s,"%s",hint);want[TERM_LINES-1].kind=T_HINT;}
+ for(unsigned i=0;i<TERM_LINES;++i)if(memcmp(&want[i],&shownLines[i],sizeof want[i])){termPaint(int(i),want[i]);shownLines[i]=want[i];}
 }
 // The help list for whatever is on screen.
 static HelpList helpFor(){
@@ -1302,7 +1318,7 @@ void displayTick(uint32_t now){
  lastDraw=now;
  if(!changed && next!=NH::Screen::Status){dirty=false;return;}
  if(!(next==NH::Screen::Status&&(commandOverlay||(nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)))))terminalValid=false;
- glow=settings.highContrast;accent=cardTube(deck.index(nav.selected));if(commandOverlay)accent=NEON;
+ glow=settings.highContrast;
  if(next==NH::Screen::Status&&radioNotice[0]){toast(radioNotice);radioNotice[0]=0;} // TEXT: why nothing was armed or sent
  if(next==NH::Screen::Idle){NHMesh::policy.armed=false;BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
@@ -1323,7 +1339,7 @@ void setup(){
  Console::nfcGuard.begin(true);
  // 21 Dec: dropped the stale "K: MESHCORE" claim -- K's shortcut pointed at 4CAST's now-removed
  // carousel slot and never actually jumped to MESHCORE (M did). See LocalDeck.h / neonExtra().
- Console::scrollback.append("NIGHT HERON / CORE-03 candidate");Console::evidence.boot=esp_random();
+ Console::evidence.boot=esp_random();
  if(!setCpuFrequencyMhz(NH::powerClock(false))||ESP.getCpuFreqMHz()!=NH::powerClock(false))Console::powerNotice="CPU CHANGE FAILED";
  Console::nav.begin(millis());Console::loadSettings();Console::loadAliases();Console::loadWaypoint();Console::FourCastUi::load();Console::MeshUi::loadKey();if(Console::displayOK&&Console::settings.bootSeconds)Console::art(Console::activeBrightness());Net::load(millis());Net::bootAuto(Console::settings.autoConnect);PowerStats::record(1,esp_reset_reason());
  // No blocking splash delay, no Wi-Fi or external reader initialization at boot.
