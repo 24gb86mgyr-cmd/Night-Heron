@@ -326,7 +326,7 @@ static void chargeScreen(uint32_t sample,uint8_t brightness){
 }
 
 // ---- H: the keys of whatever is on screen ----
-static constexpr KeyHelp helpCarousel[]={{"\1\2","CHOOSE A CARD"},{"ENTER","OPEN IT"},{"1 to 8","OPEN A MODULE"},{"9","ZIGBEE/THREAD"},{"0","MESHCORE"},{"G","GNSS"},{"M","FIND MESHCORE"},{"D","DICTIONARY"},{"Fn+T","TERMINAL"}};
+static constexpr KeyHelp helpCarousel[]={{"\1\2","CHOOSE A CARD"},{"ENTER","OPEN IT"},{"1 to 8","OPEN A MODULE"},{"9","ZIGBEE/THREAD"},{"0","MESHCORE"},{"G","GNSS"},{"M","FIND MESHCORE"},{"D","DICTIONARY"},{"A","ADVian SSH"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpRx[]={{"ENTER","START OR STOP"},{"\1\2","OTHER PAGES"},{"\3\4","MESSAGE, DETAIL"},{"ESC","STOP, GO HOME"},{"S","STATUS TEXT"},{"V","VERSION TEXT"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpGnss[]={{"ENTER","START OR STOP"},{"\3\4","POSITION, HOME"},{"S","SAVE AS HOME"},{"\1\2","OTHER PAGES"},{"ESC","STOP, GO HOME"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpProfile[]={{"\3\4","CHOOSE A FIELD"},{"ENTER","NEXT VALUE"},{"\1\2","OTHER PAGES"},{"ESC","GO HOME"},{"Fn+T","TERMINAL"}};

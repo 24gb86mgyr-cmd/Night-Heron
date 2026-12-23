@@ -69,7 +69,7 @@ static void strip(const NH::Type::Face& f,int x0,int y,int w,int h,int ty,const 
    const unsigned k=who[x];uint16_t c=base;
    if(k){
     const unsigned a=s[x];
-    if(a<15&&lit){unsigned v=0;for(int r=-HALO;r<=HALO;++r)v+=bell[r+HALO]*soft[unsigned(g+r+SPAN)%SPAN][x];v>>=5;if(v)c=mix(ink[k-1].halo,base,v>76?76:v);}
+    if(a<15&&lit){unsigned v=0;for(int r=-HALO;r<=HALO;++r)v+=bell[r+HALO]*soft[unsigned(g+r+SPAN)%SPAN][x];v>>=(f.w==15?4:5);if(v)c=mix(ink[k-1].halo,base,v>76?76:v);}
     if(a)c=a==15?ink[k-1].c:blend(ink[k-1].c,c,a);
    }
    line[x]=c;
@@ -192,7 +192,7 @@ static void hero2(const char* s,uint16_t c){
 }
 // The title is a sign in the color of its module, over a lit line.
 static void header(const char* title,const char* right,uint16_t rc=AMBER,uint16_t bg=BG,uint16_t tc=0){
- using namespace NH::Type;char a[COLS+1],b[COLS+1];const size_t nb=fit(right,b,COLS),na=fit(title,a,nb?COLS-nb-1:COLS);if(!tc)tc=accent==AMBER&&bg==BG?VIOLET:accent;
+ using namespace NH::Type;char a[COLS+1],b[COLS+1];const size_t nb=fit(right,b,COLS),na=fit(title,a,nb?COLS-nb-1:COLS);if(!tc&&bg==BG)tc=accent==AMBER?VIOLET:accent;
  const Ink k[2]={{a,na,LEFT,tc,tc},{b,nb,LEFT+int(COLS-nb)*Body.w,rc,rc}};strip(Body,0,0,W,HEAD_H,HEAD_Y,k,2,bg);
  if(ruleTop>=0)M5Cardputer.Display.drawFastHLine(0,ruleTop,W,accent);
 }

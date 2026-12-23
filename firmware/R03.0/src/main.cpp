@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <M5Cardputer.h>
+#include "AdvianSSH.h"
 #include <esp_system.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
@@ -545,10 +546,10 @@ void carouselScreen(){
   frame.once=true;auto& d=M5Cardputer.Display;
   d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
   const char* title=i>=NH::BASE_CARDS?NH::extraNames[i-NH::BASE_CARDS]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
-  const Ink k{title,len,(NH::Type::W-int(len)*NH::Type::Hero.w)/2,SIGNAL,SIGNAL};strip(NH::Type::Hero,0,NAME,NH::Type::W,28,NAME,&k,1);
+  const Ink k{title,len,(NH::Type::W-int(len)*NH::Type::Hero.w)/2,rgb565(167,255,210),rgb565(0,255,117)};strip(NH::Type::Hero,0,NAME,NH::Type::W,28,NAME,&k,1);
   chevron(18,54,-1);chevron(221,54,1);
  }
- footer("ENTER","OPEN","H","KEYS");done();
+ footer("ENTER","OPEN","A","ADVian H ?");done();
 }
 }
 #include "MeshDeck.h"
@@ -866,7 +867,9 @@ static bool terminalShortcut(char c){
  commandOverlay=true;compatMode=1;choosingMode=false;const char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);return true;
 }
 static void openCard(uint8_t card){deck.select(card,nav.selected);if(deck.extra){nav.home();deck.enter();if(card==NH::DICTIONARY_CARD)DictUi::enter();}else enterInstrument();}
+#include "Advian.h"
 static void carouselKeys(char c,bool enter,int dx,int dy){
+ if(c=='A'){ADVian::home();return;}
  if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
  if(enter){openCard(uint8_t(deck.index(nav.selected)));return;}
  if(c=='G'){openCard(uint8_t(NH::Mode::Radio));radioPage=NH::RadioPage::Position;return;}
@@ -1040,10 +1043,11 @@ void keyboardTick(){
    if(added>>(pos.y*14+pos.x)&1)continue;
    if(pos.x==13&&pos.y==0){state.del=false;continue;}
    const auto held=std::find(state.word.begin(),state.word.end(),second?value.value_second:value.value_first);if(held!=state.word.end())state.word.erase(held);}}
- KeyTraceScope trace;if(keyTrace){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;trace.secretBefore=Net::input==2;}
+ KeyTraceScope trace;if(keyTrace&&!ADVian::active){trace.on=true;trace.added=added;trace.keys=&keys;trace.d0=keyboard.n;trace.w0=Net::len;trace.secretBefore=Net::input==2;}
  const uint32_t now=millis();dirty=true;
  // The key that wakes the display does nothing else, and TX armed before the sleep does not stay armed.
  if(!nav.acceptKey(now)){BenchRadio::txGuard.clear();trace.note="WAKE/SPLASH";return;}
+ if(ADVian::active){toastEnd();ADVian::key(keys,enterEdge,escDown);return;}
  toastEnd(); // the answer to the previous key
  if(helpOpen){
   // Help covers the screen, so no key may act on what is hidden behind it.
@@ -1294,6 +1298,7 @@ void displayTick(uint32_t now){
  if(next==NH::Screen::Status&&radioNotice[0]){toast(radioNotice);radioNotice[0]=0;} // TEXT: why nothing was armed or sent
  if(next==NH::Screen::Idle){NHMesh::policy.armed=false;BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
+ else if(ADVian::active)ADVian::draw();
  else if(helpOpen)helpScreen(helpFor());
  else if(commandOverlay)statusScreen();
  else if(deck.open)localDeckScreen();
@@ -1318,7 +1323,7 @@ void setup(){
 }
 void loop(){
  M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
- Console::localC5Tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
+ Console::localC5Tick();Console::ADVian::tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
  Console::serialTick();uint32_t now=millis();
  if(Console::nfcGuard.expire(now)||BenchRadio::txGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now);Console::healthTick(now);Console::timeTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
  static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;

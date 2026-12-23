@@ -31,6 +31,7 @@ static bool sending(){return BenchRadio::transmitting||BenchRadio::txLen||pendin
 
 // ---- a quiet unit on the home screen ----
 static void quiet(){
+ ADVian::leave();AdvianLink::stage=AdvianLink::Off;
  BenchBle::scan=BLEDevice::getScan();
  toastOn=helpOpen=false;escPending=commandOverlay=dictionaryEdit=wexpStatus=choosingMode=keyTrace=false;consolePage=false;compatMode=1;keyboard=NH::KeyboardLine{};scrollback.clear();modeScroll.clear();
  DictUi::enter();DictUi::fromTerminal=false;userAliases={};
@@ -206,6 +207,22 @@ static void expiryRules(){
  simNow+=0u-30000u;CHECK(!BenchRadio::txGuard.available(simNow),"and not back when the clock has gone all the way round");
 }
 static void otherRules(){
+ quiet();type("a");look("advian");CHECK(ADVian::active&&shows("ADVian"),"ADVian opens");
+ type("g");CHECK(!ADVian::active&&radioPage==NH::RadioPage::Position,"GNSS route");
+ quiet();Net::station=true;WiFi.st=WL_CONNECTED;type("as");type("pi.local");tap(ENTER);type("test");tap(ENTER);
+ CHECK(AdvianLink::stage==AdvianLink::Dial&&!strcmp(AdvianLink::host,"pi.local"),"host entry");
+ strcpy(AdvianLink::fingerprint,"SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG");
+ AdvianLink::stage=AdvianLink::Verify;run(3);look("advian-verify");type("n");
+ CHECK(AdvianLink::stage==AdvianLink::Verify,"unknown key accepted");type("y");type("mock");run(2);
+ CHECK(shows("****")&&!shows("mock"),"masked input");tap(ESC);CHECK(!ADVian::active&&!ADVian::edit[0],"cancel clears draft");
+ quiet();type("ad");CHECK(deck.open&&deck.extra==3,"Dictionary route");
+ quiet();type("a");tap(ESC);CHECK(!ADVian::active,"ADVian closes");
+ quiet();type("a");ADVian::view=ADVian::Session;AdvianLink::stage=AdvianLink::Live;
+ ADVian::resetRows();for(char c:"pwd\r\n/home/pi")ADVian::feed(c);
+ run(2);look("advian-shell");tap({"exit","`",false,false,true});CHECK(!ADVian::active,"SSH escape");
+ ADVian::resetRows();for(char c:"pwd\r\n/home/pi")ADVian::feed(c);
+ CHECK(!strncmp(ADVian::rows[3],"pwd",3)&&!strncmp(ADVian::rows[4],"/home/pi",8),"SSH output");
+
  {
   where="public draft"; quiet(); openCard(NH::MESHCORE_CARD); NHMesh::page=2; meshPublicDraft[0]=0;
   type("p");CHECK(NHMesh::compose&&!NHMesh::dm,"public draft opens offline");
