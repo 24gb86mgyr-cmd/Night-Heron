@@ -1,0 +1,46 @@
+name: MeshCore pager
+on:
+  pull_request:
+    branches: [main]
+    paths: ['firmware/pager/**', 'firmware/R03.0/src/Panel*.h', 'firmware/R03.0/src/LabContract.h', 'firmware/R03.0/src/MeshSessionPolicy.h', 'firmware/R03.0/tests/screens/board/**', 'firmware/R03.0/partitions/**', '.github/workflows/pager.yml']
+  push:
+    branches: [main]
+    paths: ['firmware/pager/**', 'firmware/R03.0/src/Panel*.h', 'firmware/R03.0/src/LabContract.h', 'firmware/R03.0/src/MeshSessionPolicy.h', 'firmware/R03.0/tests/screens/board/**', 'firmware/R03.0/partitions/**', '.github/workflows/pager.yml']
+permissions:
+  contents: read
+jobs:
+  meshcore-pager:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: firmware/pager
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: No transmit call
+        run: |
+          ! grep -rnEi 'startTransmit|\btransmit\(|setOutputPower|transmitDirect' src
+      - name: Test with the real engine on a simulated Cardputer, radio and phone
+        run: bash tests/run.sh
+      - name: Compile for the Cardputer ADV
+        run: |
+          python -m pip install platformio==6.1.18 esptool==5.1.0
+          pio run
+      - name: Files and hashes
+        run: |
+          mkdir -p out
+          b=.pio/build/meshcore-pager
+          cp "$b/firmware.bin" out/meshcore-pager-app-0x10000.bin
+          cp "$b/firmware.elf" out/
+          size="$(stat -c %s out/meshcore-pager-app-0x10000.bin)"
+          echo "app $size of 4194304 bytes"
+          test "$size" -le 2097152
+          cd out && sha256sum *.bin | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshcore-pager
+          path: firmware/pager/out/
+          if-no-files-found: error
