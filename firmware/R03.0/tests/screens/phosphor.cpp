@@ -291,12 +291,27 @@ static void otherRules(){
  for(unsigned i=0;i<menuCount;i++){openMenu();menuSel=uint8_t(i);tap(ENTER);CHECK(!sending(),"a SENTINEL entry never transmits");if(!nav.inMode||nav.mode()!=NH::Mode::Wexp){open(NH::Mode::Wexp);wexpStatus=true;run(1);}}
  where="C5 history";quiet();open(NH::Mode::Wexp);wexpStatus=true;run(2);type("h");CHECK(!ADVian::active&&shows("NO WI-FI"),"history needs the link");
  Net::station=true;WiFi.st=WL_CONNECTED;type("h");CHECK(ADVian::active&&ADVian::view==ADVian::Host&&ADVian::wantHistory,"history asks for the Pi");look("c5-history-host");
- ADVian::view=ADVian::Session;AdvianLink::stage=AdvianLink::Live;run(20);CHECK(ADVian::wantHistory,"nothing is typed before the prompt");
- ADVian::heard=true;ADVian::heardAt=simNow;run(12);CHECK(!ADVian::wantHistory,"then the command goes once");
+ auto sent=[]{return std::string(AdvianLink::typed,AdvianLink::typedN);};auto reset=[]{AdvianLink::typedN=0;AdvianLink::typed[0]=0;};
+ AdvianLink::accept=true;reset();ADVian::view=ADVian::Session;AdvianLink::stage=AdvianLink::Live;for(char c:"Welcome banner\r\n")if(c)ADVian::feed(c);run(200);
+ CHECK(ADVian::wantHistory&&sent().empty(),"a banner and a long silence send nothing");look("c5-history-ready");CHECK(shows("RUN nh history"),"it says what ENTER will do");
+ tap(ENTER);CHECK(sent()=="nh history\r"&&!ADVian::wantHistory,"ENTER sends exactly the one command");
+ tap(ENTER);CHECK(sent()=="nh history\r\r","and only once");reset();
+ ADVian::wantHistory=true;type("x");CHECK(sent()=="x"&&!ADVian::wantHistory,"another key drops the offer");AdvianLink::accept=false;
  tap({"exit","`",false,false,true});CHECK(!ADVian::active&&wexpStatus,"and leaving returns to the C5 screen");
  type("h");tap(ESC);type("s");ADVian::leave();CHECK(!ADVian::wantHistory,"cancelling drops the request");
- where="SD after radio fault";quiet();open(NH::Mode::System);systemPage=4;BenchRadio::fault=true;run(2);tap(ENTER);
- CHECK(shows("RADIO FAULT")&&archive.last==NH::ArchiveState::Busy,"the SD card is left alone");BenchRadio::fault=false;
+ where="SD and the radio"; // 0: clean and idle, 1: latched fault, 2: RF switch left on
+ for(int bad=0;bad<3;++bad){
+  quiet();open(NH::Mode::System);systemPage=4;BenchRadio::fault=bad==1;BenchRadio::switchEnabled=bad==2;run(2);
+  CHECK(!fieldBusy(),"the session itself has ended");
+  tap(ENTER);CHECK((archive.last==NH::ArchiveState::Busy)==(bad!=0),"evidence save, case %d",bad);
+  if(bad)CHECK(shows(bad==1?"RADIO FAULT":"RF SWITCH"),"and says why, case %d",bad);
+  Reply sd;dispatch("ARCHIVE STORAGE",sd,false);CHECK(!!strstr(sd.text,"SD not touched")==(bad!=0),"storage query, case %d",bad);
+  Reply st;dispatch("ARCHIVE STATUS",st,false);CHECK(!strncmp(st.text,"STATE=",6),"status stays readable, case %d",bad);
+  Nfc::state=Nfc::RESULT;Nfc::operation=Nfc::READ_TAG;Nfc::identified=true;Nfc::rfWarning=false;archiveNfc();
+  CHECK(!!strstr(archiveNotice,"GUARD")==(bad!=0),"NFC save, case %d: %s",bad,archiveNotice);
+  BenchRadio::fault=BenchRadio::switchEnabled=false;
+ }
+ quiet();
  where="DICTIONARY";quiet();type("d");CHECK(shows("CONNECT WI-FI"),"opens on the basics");tap(DOWNK);tap(ENTER);CHECK(shows("STATUS")&&shows("USE IT"),"ENTER explains");tap(ENTER);CHECK(commandOverlay&&!strcmp(keyboard.draft,"S"),"ENTER again types it, not run yet: [%s]",keyboard.draft);tap(ESC);CHECK(!commandOverlay&&deck.open&&shows("BASICS"),"ESC returns to the list");
  tap(RIGHTK);CHECK(shows("ALL 1/"),"every command");tap(RIGHTK);CHECK(shows("NONE YET"),"yours is empty");type("n");CHECK(commandOverlay,"N starts one");run_("w=c5 status");CHECK(DictUi::yours()==1,"typed there, saved");tap(ESC);CHECK(shows("YOURS 1/1"),"and listed");tap(DEL);CHECK(commandOverlay&&!strcmp(keyboard.draft,"UNALIAS W"),"DEL asks first");tap(ENTER);CHECK(!DictUi::yours(),"then removes it");tap(ESC);tap(ESC);CHECK(!deck.open&&!nav.inMode,"ESC goes home");
  quiet();open(NH::Mode::Standalone);type("half typed");tap({"Fn+D","d",false,false,true});CHECK(deck.open&&deck.extra==3,"Fn+D opens it from the Terminal");tap(ESC);CHECK(nav.inMode&&!deck.open&&!strcmp(keyboard.draft,"half typed"),"and comes back to the same line, got [%s]",keyboard.draft);

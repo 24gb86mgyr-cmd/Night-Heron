@@ -132,8 +132,8 @@ static NH::ArchiveStore archive;
 static bool fieldActive(){return Nfc::busy()||BenchBle::running||BenchRadio::active()||BenchGps::active||NHMesh::active()||archive.busy;}
 static bool fieldBusy(){return field.busy(fieldActive());}
 // The SD card shares the LoRa radio's SPI bus. After a radio fault the chip may still hold it.
-static bool sdBlocked(){return fieldBusy()||BenchRadio::fault||!PowerStats::monitor.allow();}
-static const char* sdFault(){return BenchRadio::fault?"RADIO FAULT: REBOOT":nullptr;}
+static bool sdBlocked(){return fieldBusy()||BenchRadio::fault||BenchRadio::switchEnabled||!PowerStats::monitor.allow();}
+static const char* sdFault(){return BenchRadio::fault?"RADIO FAULT: REBOOT":BenchRadio::switchEnabled&&!fieldBusy()?"RF SWITCH STILL ON":nullptr;}
 static bool competingNfc(){return fieldBusy()||Survey::running||Net::input||Net::joining||Net::pending||Web::active();}
 static bool fieldReady(Reply& out){if(competingNfc()||Survey::running||!PowerStats::monitor.allow()||ESP.getFreeHeap()<24000){out.add("BUSY / power or heap guard; finish field or network session\n");return false;}return true;}
 static bool queueField(Reply& out,FieldOp op){
@@ -296,11 +296,11 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(!strncmp(cmd,"LAB EVIDENCE PAGE ",18)){unsigned page=0;if(!NH::evidencePage(cmd+18,page))out.add("ERR evidence page 1-8\n");else evidencePageReply(out,page);}
  else if(is("ARCHIVE STATUS"))out.add("STATE=%s LAST_VERIFIED=%s ERROR=%s\n",NH::archiveStateName(archive.last),archive.lastPath[0]?archive.lastPath:"-",archive.lastError[0]?archive.lastError:"-");
  else if(is("ARCHIVE SAVE")){
-  if(sdBlocked()){archive.last=NH::ArchiveState::Busy;out.add(sdFault()?"ERR radio fault; reboot before using SD\n":"ERR archive busy; another instrument owns the shared bus\n");}
+  if(sdBlocked()){archive.last=NH::ArchiveState::Busy;out.add(sdFault()?"ERR radio fault or RF switch on; SD not touched\n":"ERR archive busy; another instrument owns the shared bus\n");}
   else{archive.save(evidence);out.add("STATE=%s LAST_VERIFIED=%s ERROR=%s\n",NH::archiveStateName(archive.last),archive.lastPath[0]?archive.lastPath:"-",archive.lastError[0]?archive.lastError:"-");}
  }
  else if(is("ARCHIVE STORAGE")){
-  if(sdBlocked())out.add(sdFault()?"ERR radio fault; reboot before using SD\n":"ERR archive busy; another instrument owns the shared bus\n");
+  if(sdBlocked())out.add(sdFault()?"ERR radio fault or RF switch on; SD not touched\n":"ERR archive busy; another instrument owns the shared bus\n");
   else{uint64_t total=0,used=0;if(archive.storage(total,used))out.add("TOTAL=%llu USED=%llu FREE=%llu\n",(unsigned long long)total,(unsigned long long)used,(unsigned long long)(total-used));else out.add("ERR SD MOUNT FAILED\n");}
  }
  else if(is("LAB STATUS")){const auto state=nav.state(millis());out.add("CONTRACT=%s\nVIEW=%s\nMODULE=%s\nFIELD_BUSY=%u\nSURVEY_RUNNING=%u\n",NHLab::ID,state==NH::Screen::Boot?"BOOT":state==NH::Screen::Idle?"IDLE":commandOverlay?"TERMINAL":nav.inMode?"INSTRUMENT":"CAROUSEL",NHLab::modules[nav.selected].id,unsigned(fieldBusy()),unsigned(Survey::running));if(deck.extra)out.add("LOCAL_CARD=%s\nLOCAL_VIEW=%s\n",NH::extraNames[deck.extra-1],deck.open?"OPEN":"SELECTED");}
