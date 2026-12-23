@@ -284,6 +284,19 @@ static void otherRules(){
  where="double ESC";quiet();open(NH::Mode::Nfc);tap(ESC);CHECK(nav.inMode&&nav.mode()==NH::Mode::Nfc&&shows("ESC AGAIN"),"one ESC only warns and stays in the module");tap(ESC);CHECK(!nav.inMode,"a second ESC leaves");
  quiet();open(NH::Mode::Nfc);tap(DEL);CHECK(nav.inMode&&nav.mode()==NH::Mode::Nfc,"DEL no longer leaves a module");
  quiet();open(NH::Mode::Radio);tap(ESC);CHECK(nav.inMode,"radio warns on the first ESC");tap(ESC);CHECK(!nav.inMode,"and leaves on the second");
+ where="SENTINEL menu";quiet();open(NH::Mode::Wexp);wexpStatus=true;run(2);
+ openMenu();CHECK(helpOpen&&shows("C5 BRIDGE")&&menuCount>=5,"the C5 BRIDGE menu opens with read-only actions");
+ bool sentinelMut=false;for(unsigned i=0;i<menuCount;i++)if(menuItems[i].send)sentinelMut=true;
+ CHECK(!sentinelMut,"no SENTINEL menu entry is a transmit");
+ for(unsigned i=0;i<menuCount;i++){openMenu();menuSel=uint8_t(i);tap(ENTER);CHECK(!sending(),"a SENTINEL entry never transmits");if(!nav.inMode||nav.mode()!=NH::Mode::Wexp){open(NH::Mode::Wexp);wexpStatus=true;run(1);}}
+ where="C5 history";quiet();open(NH::Mode::Wexp);wexpStatus=true;run(2);type("h");CHECK(!ADVian::active&&shows("NO WI-FI"),"history needs the link");
+ Net::station=true;WiFi.st=WL_CONNECTED;type("h");CHECK(ADVian::active&&ADVian::view==ADVian::Host&&ADVian::wantHistory,"history asks for the Pi");look("c5-history-host");
+ ADVian::view=ADVian::Session;AdvianLink::stage=AdvianLink::Live;run(20);CHECK(ADVian::wantHistory,"nothing is typed before the prompt");
+ ADVian::heard=true;ADVian::heardAt=simNow;run(12);CHECK(!ADVian::wantHistory,"then the command goes once");
+ tap({"exit","`",false,false,true});CHECK(!ADVian::active&&wexpStatus,"and leaving returns to the C5 screen");
+ type("h");tap(ESC);type("s");ADVian::leave();CHECK(!ADVian::wantHistory,"cancelling drops the request");
+ where="SD after radio fault";quiet();open(NH::Mode::System);systemPage=4;BenchRadio::fault=true;run(2);tap(ENTER);
+ CHECK(shows("RADIO FAULT")&&archive.last==NH::ArchiveState::Busy,"the SD card is left alone");BenchRadio::fault=false;
  where="DICTIONARY";quiet();type("d");CHECK(shows("CONNECT WI-FI"),"opens on the basics");tap(DOWNK);tap(ENTER);CHECK(shows("STATUS")&&shows("USE IT"),"ENTER explains");tap(ENTER);CHECK(commandOverlay&&!strcmp(keyboard.draft,"S"),"ENTER again types it, not run yet: [%s]",keyboard.draft);tap(ESC);CHECK(!commandOverlay&&deck.open&&shows("BASICS"),"ESC returns to the list");
  tap(RIGHTK);CHECK(shows("ALL 1/"),"every command");tap(RIGHTK);CHECK(shows("NONE YET"),"yours is empty");type("n");CHECK(commandOverlay,"N starts one");run_("w=c5 status");CHECK(DictUi::yours()==1,"typed there, saved");tap(ESC);CHECK(shows("YOURS 1/1"),"and listed");tap(DEL);CHECK(commandOverlay&&!strcmp(keyboard.draft,"UNALIAS W"),"DEL asks first");tap(ENTER);CHECK(!DictUi::yours(),"then removes it");tap(ESC);tap(ESC);CHECK(!deck.open&&!nav.inMode,"ESC goes home");
  quiet();open(NH::Mode::Standalone);type("half typed");tap({"Fn+D","d",false,false,true});CHECK(deck.open&&deck.extra==3,"Fn+D opens it from the Terminal");tap(ESC);CHECK(nav.inMode&&!deck.open&&!strcmp(keyboard.draft,"half typed"),"and comes back to the same line, got [%s]",keyboard.draft);

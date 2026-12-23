@@ -131,6 +131,9 @@ static bool& fieldHeld=field.held;
 static NH::ArchiveStore archive;
 static bool fieldActive(){return Nfc::busy()||BenchBle::running||BenchRadio::active()||BenchGps::active||NHMesh::active()||archive.busy;}
 static bool fieldBusy(){return field.busy(fieldActive());}
+// The SD card shares the LoRa radio's SPI bus. After a radio fault the chip may still hold it.
+static bool sdBlocked(){return fieldBusy()||BenchRadio::fault||!PowerStats::monitor.allow();}
+static const char* sdFault(){return BenchRadio::fault?"RADIO FAULT: REBOOT":nullptr;}
 static bool competingNfc(){return fieldBusy()||Survey::running||Net::input||Net::joining||Net::pending||Web::active();}
 static bool fieldReady(Reply& out){if(competingNfc()||Survey::running||!PowerStats::monitor.allow()||ESP.getFreeHeap()<24000){out.add("BUSY / power or heap guard; finish field or network session\n");return false;}return true;}
 static bool queueField(Reply& out,FieldOp op){
@@ -293,11 +296,11 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
  else if(!strncmp(cmd,"LAB EVIDENCE PAGE ",18)){unsigned page=0;if(!NH::evidencePage(cmd+18,page))out.add("ERR evidence page 1-8\n");else evidencePageReply(out,page);}
  else if(is("ARCHIVE STATUS"))out.add("STATE=%s LAST_VERIFIED=%s ERROR=%s\n",NH::archiveStateName(archive.last),archive.lastPath[0]?archive.lastPath:"-",archive.lastError[0]?archive.lastError:"-");
  else if(is("ARCHIVE SAVE")){
-  if(fieldBusy()||!PowerStats::monitor.allow()){archive.last=NH::ArchiveState::Busy;out.add("ERR archive busy; another instrument owns the shared bus\n");}
+  if(sdBlocked()){archive.last=NH::ArchiveState::Busy;out.add(sdFault()?"ERR radio fault; reboot before using SD\n":"ERR archive busy; another instrument owns the shared bus\n");}
   else{archive.save(evidence);out.add("STATE=%s LAST_VERIFIED=%s ERROR=%s\n",NH::archiveStateName(archive.last),archive.lastPath[0]?archive.lastPath:"-",archive.lastError[0]?archive.lastError:"-");}
  }
  else if(is("ARCHIVE STORAGE")){
-  if(fieldBusy()||!PowerStats::monitor.allow())out.add("ERR archive busy; another instrument owns the shared bus\n");
+  if(sdBlocked())out.add(sdFault()?"ERR radio fault; reboot before using SD\n":"ERR archive busy; another instrument owns the shared bus\n");
   else{uint64_t total=0,used=0;if(archive.storage(total,used))out.add("TOTAL=%llu USED=%llu FREE=%llu\n",(unsigned long long)total,(unsigned long long)used,(unsigned long long)(total-used));else out.add("ERR SD MOUNT FAILED\n");}
  }
  else if(is("LAB STATUS")){const auto state=nav.state(millis());out.add("CONTRACT=%s\nVIEW=%s\nMODULE=%s\nFIELD_BUSY=%u\nSURVEY_RUNNING=%u\n",NHLab::ID,state==NH::Screen::Boot?"BOOT":state==NH::Screen::Idle?"IDLE":commandOverlay?"TERMINAL":nav.inMode?"INSTRUMENT":"CAROUSEL",NHLab::modules[nav.selected].id,unsigned(fieldBusy()),unsigned(Survey::running));if(deck.extra)out.add("LOCAL_CARD=%s\nLOCAL_VIEW=%s\n",NH::extraNames[deck.extra-1],deck.open?"OPEN":"SELECTED");}
@@ -955,7 +958,7 @@ static void systemKeys(char c,bool enter,int dx,int dy,uint32_t now){
  if(dy){scrollOrMenu(dy);return;}
  if(enter){
   if(systemPage<2){commandOverlay=true;compatMode=1;auto& r=panelReply;r.len=0;r.text[0]=0;dispatch("FAULTS",r);const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);}
-  else if(systemPage==4){if(fieldBusy()||!PowerStats::monitor.allow()){archive.last=NH::ArchiveState::Busy;toast(busyWhy());return;}archive.save(evidence);const auto s=archive.last;toast(s==NH::ArchiveState::Verified?"SAVED AND VERIFIED":s==NH::ArchiveState::Error||s==NH::ArchiveState::NoCard?archive.lastError:NH::archiveStateName(s));}
+  else if(systemPage==4){if(sdBlocked()){archive.last=NH::ArchiveState::Busy;toast(sdFault()?sdFault():busyWhy());return;}archive.save(evidence);const auto s=archive.last;toast(s==NH::ArchiveState::Verified?"SAVED AND VERIFIED":s==NH::ArchiveState::Error||s==NH::ArchiveState::NoCard?archive.lastError:NH::archiveStateName(s));}
   else toast("REFRESHED");
   return;
  }
@@ -1033,10 +1036,23 @@ static void instrumentDispatch(char c,bool back,bool enter,int dx,int dy,uint32_
 }
 static void instrumentKeys(const Keys& keys,bool escape,bool enter,int dx,int dy,uint32_t now){instrumentDispatch(letter(keys),escape,enter,dx,dy,now);}
 // Runs a menu entry through the same handler its hotkey reaches, so there is one path, not two.
+// The C5 BRIDGE screen's read-only actions: pick a card, ping the link, or jump to the Zigbee/Thread status.
+static void wexpAct(char c){
+ switch(c){
+  case 'L':cardSel=0;dirty=true;toast("LINK HEALTH");break;
+  case 'I':cardSel=1;dirty=true;toast("C5 IDENTITY");break;
+  case 'B':cardSel=2;dirty=true;toast("BLE BEACON");break;
+  case 'H':ADVian::history();break;         // what NEXUS has stored, over SSH; the cards stay live
+  case 'P':if(run("C5 PING"))toast("PINGING C5");break;
+  case 'Z':wexpStatus=false;openCard(NH::ZIGBEE_CARD);break;
+  default:unused();break;
+ }
+}
 static void menuAct(char c,bool enter){
  const uint32_t now=millis();
  if(!nav.inMode&&!deck.open){carouselKeys(c,enter,0,0);return;}
  if(deck.open&&deck.extra==2){meshCoreKey(false,false,enter,0,0,c);return;}
+ if(nav.inMode&&nav.mode()==NH::Mode::Wexp&&wexpStatus){wexpAct(c);return;}
  if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp)instrumentDispatch(c,false,enter,0,0,now);
 }
 // A module's top level: the point at which an ESC would leave it for the home screen, rather than
@@ -1156,7 +1172,13 @@ void keyboardTick(){
  if(!escape)escPending=false;
  // The live C5 screen takes every key, so nothing reaches the draft under it; ESC closes it. Checked against
  // the mode as well as the flag: a flag left set on some other exit must never swallow keys elsewhere.
- if(wexpStatus&&nav.mode()==NH::Mode::Wexp){if(escape||keys.del){wexpStatus=false;terminalValid=false;dirty=true;}else if(dx||dy)cardMove(dx?dx:dy);else if(pressed)unused();return;}
+ if(wexpStatus&&nav.mode()==NH::Mode::Wexp){
+  if(escape){wexpStatus=false;terminalValid=false;dirty=true;}
+  else if(dx)cardMove(dx);              // left/right walk the C5 cards
+  else if(dy)scrollOrMenu(dy);          // up/down past the edge opens the read-only menu
+  else if(pressed){const char ch=letter(keys);if(ch)wexpAct(ch);else unused();}
+  return;
+ }
  if(escape&&dictionaryEdit){keyboard.reset();commandOverlay=false;dictionaryEdit=false;terminalValid=false;return;}
  if(escape){if(keys.fn||(escPending&&now-escAt<=ESC_AGAIN_MS)){choosingMode=false;keyboard.reset();commandOverlay=false;nav.home();terminalValid=false;escPending=false;}else{keyboard.reset();choosingMode=false;escPending=true;escAt=now;}return;}
  // With the fix above, dy can only be nonzero here via Fn (a bare period/semicolon now falls
@@ -1194,7 +1216,7 @@ void keyboardTick(){
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
   if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(NH::MESHCORE_CARD,nav.selected);deck.enter();return;}
   if(!strcmp(normalized,"ARCHIVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;return;}
-  if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;if(fieldBusy()||!PowerStats::monitor.allow())archive.last=NH::ArchiveState::Busy;else archive.save(evidence);return;}
+  if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;if(sdBlocked()){archive.last=NH::ArchiveState::Busy;if(sdFault())toast(sdFault());}else archive.save(evidence);return;}
   // WIFI/BLE/LORA: local-only shorthand for MODE 14/13/24, same no-op-radio semantics as
   // typing the number. Rewritten here (not in CommandDictionary::expand(), which dispatch()
   // also uses for USB) so these stay unreachable from scripted/USB automation -- finding #4
@@ -1318,6 +1340,7 @@ static HelpList helpFor(){
   return MeshUi::threadTab?NH_HELP("THREAD",helpThread):NH_HELP("ZIGBEE",helpZigbee);
  }
  if(!nav.inMode)return NH_HELP("NIGHT HERON",helpCarousel);
+ if(nav.mode()==NH::Mode::Wexp&&wexpStatus)return NH_HELP("C5 BRIDGE",helpWexp);
  switch(nav.mode()){
   case NH::Mode::Radio:switch(radioPage){case NH::RadioPage::Position:return NH_HELP("GNSS",helpGnss);case NH::RadioPage::Profile:return NH_HELP("PROFILE",helpProfile);case NH::RadioPage::Test:return NH_HELP("RADIO TEXT",helpText);default:return NH_HELP("RADIO RX",helpRx);}
   case NH::Mode::Network:if(consolePage)return NH_HELP("WEB CONSOLE",helpWeb);if(Survey::visible||remoteSurvey)return NH_HELP("NETWORKS",helpSurvey);return NH_HELP("NETWORK",helpWifi);
@@ -1330,12 +1353,14 @@ static HelpList helpFor(){
 // lists its own actions. The Terminal, the live C5 screen, the Zigbee/Thread card (its ENTER action list)
 // and the Dictionary (a browsable manual) have their own navigation and get no generic menu.
 static void openMenu(){
- if(helpOpen||wexpStatus)return;
- if(!nav.inMode&&!deck.open)menuCarousel();
+ if(helpOpen)return;
+ if(wexpStatus&&nav.mode()==NH::Mode::Wexp)menuFromList(helpFor());  // the C5 BRIDGE read-only menu
+ else if(wexpStatus)return;
+ else if(!nav.inMode&&!deck.open)menuCarousel();
  else if(deck.open&&deck.extra==2)menuFromList(helpFor());
  else if(nav.inMode&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp)menuFromList(helpFor());
  else return;
- if(!menuCount)return;
+ if(!menuCount){helpOpen=false;return;}
  menuSel=0;helpOpen=true;toastOn=false;invalidate();dirty=true;
 }
 static void scrollOrMenu(int dy){
