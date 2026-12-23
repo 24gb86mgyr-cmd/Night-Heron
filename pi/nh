@@ -5,6 +5,7 @@
   nh check    preflight, worst first            nh pi     heat, memory, disk, Wi-Fi
   nh key      this Pi's SSH fingerprint         nh watch  nh again every 5 seconds
   nh report   shareable local assessment        nh ask MODEL QUESTION
+  nh history  persisted C5 status and continuity
 
 One letter is enough: nh s, nh c, nh p, nh k, nh w. (nh ch is check.)
 
@@ -119,15 +120,20 @@ def heartbeat():
         return None
 
 
-def nexus():
-    """NEXUS /status over loopback. Its "ok" can stay true while the C5 is gone, so only ages count here."""
+def read_nexus(path):
     try:
         web = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with web.open(f'http://127.0.0.1:{NEXUS_PORT}/status', timeout=2) as r:
+        with web.open(f'http://127.0.0.1:{NEXUS_PORT}{path}', timeout=2) as r:
             d = json.loads(r.read(1 << 20))
-        return d if d.get('service') == 'nexus' else None
+        return d if isinstance(d, dict) else None
     except (OSError, ValueError, AttributeError):
         return None
+
+
+def nexus():
+    """NEXUS service health is separate from C5 freshness."""
+    d = read_nexus('/status')
+    return d if d and d.get('service') == 'nexus' else None
 
 
 def seen_by_nexus(n):
@@ -406,6 +412,33 @@ def show_check():
     return checks[0][0], [fit(f'{count[0]} ok, {count[1]} look, {count[2]} bad')] + [row(*x) for x in checks]
 
  
+def show_history():
+    """Four rows of cached ATLAS evidence for a one-C5 panel."""
+    atlas = read_nexus('/api/atlas')
+    nodes = (atlas or {}).get('nodes', {})
+    if not nodes or not isinstance(nodes, dict):
+        return LOOK, ['NEXUS HISTORY', 'No persisted status']
+    if len(nodes) != 1:
+        return LOOK, ['NEXUS HISTORY', 'Multiple C5 nodes', 'See ATLAS on the Mac']
+    item = next(iter(nodes.values()))
+    labels = {
+        'Fresh status': 'Fresh', 'Stale': 'Stale', 'Poll failed': 'Poll failed',
+        'Awaiting status': 'Awaiting status', 'Check NEXUS': 'Check NEXUS', 'Check clock': 'Check clock',
+    }
+    state = labels.get(item.get('state'), 'Unknown')
+    age = item.get('age_s')
+    stamp = f' {ago(age)}' if type(age) in (float, int) and 0 <= age < 10**12 else ''
+    counts = []
+    for key in ('samples', 'failures', 'boot_changes', 'recoveries'):
+        count = item.get(key)
+        counts.append(str(count) if type(count) is int and 0 <= count < 100000 else '?')
+    title = 'NEXUS 24H (PARTIAL)' if item.get('truncated') else 'NEXUS HISTORY 24H'
+    return (OK if state == 'Fresh' else LOOK), [
+        title, fit(state + stamp), fit(f'OK {counts[0]} Fail {counts[1]}'),
+        fit(f'Boot {counts[2]} Back {counts[3]}'),
+    ]
+
+
 def show_report():
     """Give the operator an assessment using observations from existing monitors."""
     u = units()
@@ -495,9 +528,9 @@ def watch():
         print()
 
 
-WORDS = {'status': status, 'c5': show_c5, 'pi': show_pi, 'key': show_key, 'check': show_check, 'report': show_report, 'watch': None}
+WORDS = {'status': status, 'c5': show_c5, 'pi': show_pi, 'key': show_key, 'check': show_check, 'report': show_report, 'history': show_history, 'watch': None}
 SHORT = {'': 'status', 's': 'status', 'c': 'c5', 'p': 'pi', 'k': 'key', 'w': 'watch', 'ch': 'check'}
-HELP = ['nh        nh c5  nh pi', 'nh check  nh key', 'nh watch  nh report', 'nh ask MODEL QUESTION']
+HELP = ['nh        nh c5  nh pi', 'nh check  nh key', 'nh watch  nh report', 'nh history  nh ask']
 
 
 def main(argv):
