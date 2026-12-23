@@ -32,7 +32,8 @@ MyMesh the_mesh(radio_driver,rng,rtc_clock,tables,store);
 static SerialBLEInterface bluetooth;
 
 namespace Pager {
-using namespace Console;using NH::Type::COLS;using NH::Type::ROWS;
+using namespace Console;using Console::BG;using Console::IVORY;using Console::MUTED;using Console::AMBER;using Console::SIGNAL;using Console::RED;using Console::VIOLET; // M5GFX has colors of the same names
+using NH::Type::COLS;using NH::Type::ROWS;
 static PhoneGate gate;static Log messages;
 static uint16_t bootId=0;static uint32_t upSeconds=0,bootClock=0;static unsigned forPhone=0;
 static uint32_t pin=0;static bool bluetoothUp=false,storageOK=false;
