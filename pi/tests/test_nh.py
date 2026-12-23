@@ -380,5 +380,49 @@ class InsideSSH(unittest.TestCase):
         self.type('\x03')
 
 
+
+class Report(unittest.TestCase):
+    def test_history_has_a_bounded_panel_view(self):
+        nh = load()
+        row = dict(state='Fresh status', age_s=4, samples=25, failures=1,
+                   boot_changes=2, recoveries=1, truncated=True)
+        with mock.patch.object(nh, 'read_nexus', return_value={'nodes': {'private': row}}) as fetch:
+            level, lines = nh.show_history()
+        fetch.assert_called_once_with('/api/atlas')
+        self.assertEqual(level, nh.OK)
+        self.assertEqual(lines, ['NEXUS 24H (PARTIAL)', 'Fresh 4s', 'OK 25 Fail 1', 'Boot 2 Back 1'])
+        self.assertTrue(all(len(line) <= 22 for line in lines))
+
+    def test_overlap_takes_precedence(self):
+        nh = load()
+        u = {name: {'ActiveState': 'active'} for name in (nh.WATCH, nh.NEXUS)}
+        with mock.patch.multiple(nh, units=mock.Mock(return_value=u),
+                                 heartbeat=mock.Mock(return_value=None),
+                                 nexus=mock.Mock(return_value={'ok': True}),
+                                 c5=mock.Mock(return_value=(nh.OK, 'C5 online 3s')),
+                                 pi_line=mock.Mock(return_value=(nh.OK, 'Pi 51C, 5.0G free'))):
+            level, lines = nh.show_report()
+        self.assertEqual(level, nh.LOOK)
+        self.assertIn('Two monitors are active.', lines[-1])
+
+    def test_ask_sends_only_report_and_question_to_loopback(self):
+        nh = load()
+        with mock.patch.object(nh, 'show_report', return_value=(nh.OK, ['safe report'])), \
+             mock.patch.object(nh.http.client, 'HTTPConnection') as connect:
+            client = connect.return_value
+            response = client.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"message":{"content":"Check history."}}'
+            self.assertEqual(nh.ask('small:1b', 'What next?'),
+                             (nh.OK, ['Ollama assessment', 'Check history.']))
+            connect.assert_called_once_with('127.0.0.1', 11434, timeout=75)
+            method, path, body, _ = client.request.call_args.args
+            self.assertEqual((method, path), ('POST', '/api/chat'))
+            request = json.loads(body)
+            self.assertEqual(request['messages'][1]['content'], 'safe report\n\nQuestion: What next?')
+            self.assertNotIn('tools', request)
+            client.close.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -124,3 +124,40 @@ class Continuity(unittest.TestCase):
                     self.assertNotIn(value,json.dumps(r))
             finally:
                 ch.close()
+
+    def test_watchtower_and_atlas_recover_after_backward_clock_step(self):
+        from tempfile import TemporaryDirectory
+        from nh_nexus.chronicle import Chronicle
+        from nh_nexus.convergence import watchtower
+
+        with TemporaryDirectory() as tmp:
+            ch = Chronicle(Path(tmp) / "history.sqlite")
+            try:
+                def record(boot, seq, at, heap):
+                    ch.record('node', 'MESH STATUS', [
+                        dict(v=1, t='hdr', op='status', ok=True, boot=boot,
+                             seq=seq, up=2000, profile='zigbee'),
+                        dict(t='status', heap=heap)], at)
+
+                record('aaaaaaaa', 1, 107200, 32000)
+                self.assertTrue(history(ch.db, 'node', 130, 100000)['clock_uncertain'])
+                record('aaaaaaaa', 2, 99990, 31000)
+                current = watchtower(ch, {'node'}, {'node': 130}, 100000)
+                channel = current['nodes']['node']['channels']['mesh_tcp']
+                self.assertEqual((channel['sequence'], channel['freshness']), (2, 'fresh'))
+                self.assertEqual(ch.latest('node')['status']['heap'], 31000)
+
+                record('bbbbbbbb', 1, 99995, 30000)
+                current = watchtower(ch, {'node'}, {'node': 130}, 100000)
+                channel = current['nodes']['node']['channels']['mesh_tcp']
+                self.assertEqual(channel['boot_id'], 'bbbbbbbb')
+                self.assertEqual(ch.latest('node')['boot_id'], 'bbbbbbbb')
+
+                current['ok'] = True
+                row = history(ch.db, 'node', 130, 100000)
+                self.assertEqual(row['samples'], 2)
+                self.assertFalse(row['clock_uncertain'])
+                atlas = project((100000, {'node': row}), current, 100000)
+                self.assertEqual(atlas['nodes']['node']['state'], 'Fresh status')
+            finally:
+                ch.close()

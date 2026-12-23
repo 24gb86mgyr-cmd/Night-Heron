@@ -241,8 +241,8 @@ class Chronicle:
         """Most recent caps/status/state records for a source (for retained status)."""
         out: dict = {}
         rows = self.db.execute("SELECT received_at,boot_id,records,fw,profile FROM observations WHERE source=? "
-                               "AND boot_id=(SELECT boot_id FROM observations WHERE source=? ORDER BY received_at DESC,id DESC LIMIT 1) "
-                               "ORDER BY received_at DESC,id DESC LIMIT 40", (source, source)).fetchall()
+                               "AND boot_id=(SELECT boot_id FROM observations WHERE source=? ORDER BY id DESC LIMIT 1) "
+                               "ORDER BY id DESC LIMIT 40", (source, source)).fetchall()
         for at, boot, records, fw, profile in rows:
             out.setdefault("observed_at", at)
             out.setdefault("boot_id", boot)
