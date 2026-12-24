@@ -1,0 +1,27 @@
+{
+  "schema": "NH-WATCHTOWER-1",
+  "generated_at": 1700000100,
+  "nodes": {
+    "sentinel": {
+      "state": "observed",
+      "channels": {
+        "mesh_tcp": {
+          "schema": "NH-OBSERVATION-1",
+          "node": "sentinel",
+          "transport": "mesh_tcp",
+          "received_at": 1699999900,
+          "age_s": 200.0,
+          "freshness": "stale",
+          "fresh_for_s": 120,
+          "device_uptime_ms": 323456,
+          "provenance": "unauthenticated_framed_reply",
+          "data": {
+            "firmware": "v7.1.1",
+            "profile": "thread",
+            "heap": 12000
+          }
+        }
+      }
+    }
+  }
+}

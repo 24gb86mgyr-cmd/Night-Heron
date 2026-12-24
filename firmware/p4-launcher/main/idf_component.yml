@@ -1,0 +1,11 @@
+dependencies:
+  idf:
+    version: ">=5.5.4,<6.0"
+  espressif/esp_lvgl_adapter:
+    version: "0.5.*"
+  espressif/esp_wifi_remote:
+    version: "1.6.2"
+  espressif/esp_hosted:
+    version: "3.0.2"
+  espressif/esp32_p4_function_ev_board:
+    version: "5.2.4~1"

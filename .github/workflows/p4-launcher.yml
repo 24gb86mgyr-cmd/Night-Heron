@@ -1,0 +1,55 @@
+name: P4 launcher build-only
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/p4-launcher/**'
+      - 'nexus/mosquitto/night-heron.acl.example'
+      - '.github/workflows/p4-launcher.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'firmware/p4-launcher/**'
+      - 'nexus/mosquitto/night-heron.acl.example'
+      - '.github/workflows/p4-launcher.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install host parser test dependency
+        run: sudo apt-get update -q && sudo apt-get install -y -q libcjson-dev pkg-config
+      - name: Status contract fixtures
+        run: python3 firmware/p4-launcher/tests/test_status_contracts.py
+      - name: Production C++ parser fixtures
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            $(pkg-config --cflags libcjson) \
+            firmware/p4-launcher/main/status_model.cpp \
+            firmware/p4-launcher/tests/status_model_test.cpp \
+            $(pkg-config --libs libcjson) \
+            -o /tmp/nh-p4-status-model-test
+          /tmp/nh-p4-status-model-test firmware/p4-launcher/tests/fixtures
+      - name: ESP-IDF build only
+        run: |
+          docker run --rm \
+            --platform linux/amd64 \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace/firmware/p4-launcher \
+            espressif/idf:v5.5.4 \
+            bash -lc 'idf.py -B build set-target esp32p4 && idf.py -B build build'
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: p4-launcher-build-only
+          path: firmware/p4-launcher/build/
+          if-no-files-found: error

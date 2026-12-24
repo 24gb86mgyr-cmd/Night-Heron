@@ -1,0 +1,27 @@
+menu "Night Heron P4 launcher"
+
+config NH_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+
+config NH_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+
+config NH_MQTT_URI
+    string "MQTT broker URI"
+    default "mqtts://broker.example.invalid:8883"
+
+config NH_MQTT_USERNAME
+    string "MQTT read-only username"
+    default "p4-reader"
+
+config NH_MQTT_PASSWORD
+    string "MQTT password"
+    default ""
+
+config NH_MQTT_DEVICE_ID
+    string "MQTT client ID"
+    default "nh-p4-launcher"
+
+endmenu
