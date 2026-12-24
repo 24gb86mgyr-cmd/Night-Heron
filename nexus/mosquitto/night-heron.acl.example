@@ -12,3 +12,9 @@ topic write night-heron/v1/jobs
 
 user neon-reader
 topic read night-heron/#
+
+# Dedicated P4 launcher account: two retained status topics only.
+# It has no write permission and must not receive observation/job traffic.
+user nh-p4-reader
+topic read night-heron/nexus/watchtower
+topic read night-heron/sentinel/status

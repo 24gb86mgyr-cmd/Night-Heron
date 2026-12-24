@@ -1,0 +1,17 @@
+{
+  "schema": "NH-STATUS-AGGREGATE-1",
+  "nodes": {
+    "sentinel": {
+      "observed_at": 1700000000,
+      "boot_id": "9f3a12bc",
+      "fw": "v7.1.1",
+      "profile": "zigbee",
+      "status": {
+        "gov": "READY",
+        "owner": "NONE",
+        "heap": 12345,
+        "heap_min": 12000
+      }
+    }
+  }
+}

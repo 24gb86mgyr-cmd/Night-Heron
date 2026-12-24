@@ -1,0 +1,10 @@
+{
+  "schema": "NH-WATCHTOWER-1",
+  "generated_at": 1700000100,
+  "nodes": {
+    "sentinel": {
+      "state": "unobserved",
+      "channels": {}
+    }
+  }
+}

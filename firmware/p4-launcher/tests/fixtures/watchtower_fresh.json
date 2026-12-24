@@ -1,0 +1,35 @@
+{
+  "schema": "NH-WATCHTOWER-1",
+  "generated_at": 1700000000,
+  "workers": {
+    "snapshot": {
+      "phase": "running",
+      "age_s": 1.2,
+      "healthy": true,
+      "error": null
+    }
+  },
+  "nodes": {
+    "sentinel": {
+      "state": "observed",
+      "channels": {
+        "mesh_tcp": {
+          "schema": "NH-OBSERVATION-1",
+          "node": "sentinel",
+          "transport": "mesh_tcp",
+          "received_at": 1700000000,
+          "age_s": 2.0,
+          "freshness": "fresh",
+          "fresh_for_s": 120,
+          "device_uptime_ms": 123456,
+          "provenance": "unauthenticated_framed_reply",
+          "data": {
+            "firmware": "v7.1.1",
+            "profile": "zigbee",
+            "heap": 12345
+          }
+        }
+      }
+    }
+  }
+}
