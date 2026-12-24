@@ -1,5 +1,17 @@
 menu "Night Heron P4 launcher"
 
+config ESP_HOSTED_HOST_USB_CDC_ACM_MANIFEST
+    int
+    default 0
+
+config ESP_HOSTED_HOST_USB_RNDIS_MANIFEST
+    int
+    default 0
+
+config ESP_HOSTED_HOST_USB_CHERRYUSB_MANIFEST
+    int
+    default 0
+
 config NH_WIFI_SSID
     string "Wi-Fi SSID"
     default ""

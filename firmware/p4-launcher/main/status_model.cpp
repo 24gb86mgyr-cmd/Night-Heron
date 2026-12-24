@@ -43,7 +43,8 @@ StatusSnapshot parse_status_payload(const char *payload, size_t length) {
             NodeState node_state;
             cJSON *state = cJSON_GetObjectItemCaseSensitive(node, "state");
             if (cJSON_IsString(state)) node_state.state = state->valuestring;
-            cJSON *firmware = cJSON_GetObjectItemCaseSensitive(node, "fw");
+            cJSON *firmware = cJSON_GetObjectItemCaseSensitive(node, "firmware");
+            cJSON *fw = cJSON_GetObjectItemCaseSensitive(node, "fw");
             cJSON *profile = cJSON_GetObjectItemCaseSensitive(node, "profile");
             cJSON *status = cJSON_GetObjectItemCaseSensitive(node, "status");
             if (std::string(snapshot.schema) == "NH-STATUS-AGGREGATE-1") {
@@ -51,6 +52,7 @@ StatusSnapshot parse_status_payload(const char *payload, size_t length) {
                 aggregate.transport = "aggregate";
                 aggregate.freshness = Freshness::Unavailable;
                 if (cJSON_IsString(firmware)) aggregate.firmware = firmware->valuestring;
+                else if (cJSON_IsString(fw)) aggregate.firmware = fw->valuestring;
                 if (cJSON_IsString(profile)) aggregate.profile = profile->valuestring;
                 if (cJSON_IsObject(status)) {
                     cJSON *heap = cJSON_GetObjectItemCaseSensitive(status, "heap");

@@ -1,12 +1,13 @@
 # Night Heron P4 launcher
 
-This is a build-only, read-only status launcher for an ESP32-P4 board. It is
-not a flash target and does not contain radio writes, BLE commands, or backend
-contract changes.
+This is a build-only, read-only status launcher for the ESP32-P4 Function EV
+Board with the upstream C6-hosted Wi-Fi profile. It is not a flash target and
+does not contain radio writes, BLE commands, or backend contract changes.
 
 ## Pin
 
 - ESP-IDF: `v5.5.4`
+- `espressif/esp_lvgl_port`: `2.8.0` (pinned for IDF 5.5.4 DSI callback compatibility)
 - Espressif upstream: `https://github.com/espressif/esp-dev-kits`
 - Upstream revision: `a9e289927c5e8ebdf6fa2a7c729dc743643a28a3`
 - Example: `examples/esp32-p4-function-ev-board/examples/esp_brookesia_phone`
@@ -49,11 +50,15 @@ that is absent from the existing payload.
 ## Hardware status
 
 This is a build-only candidate, not a hardware-qualified or flashed launcher.
-The P4 board BSP/display/touch/PSRAM revision and companion C6/C5 radio
-profile are not assumed. `app_main` initializes LVGL and the read-only MQTT
-subscriber but does not claim a verified physical DSI panel or C6 network
-startup; upstream board/network initialization remains a separate hardware
-qualification gate. No C5/C6 flash or write command is included.
+`app_main` initializes the pinned P4 BSP display/touch path and the IDF Wi-Fi
+station using the C6-hosted profile. MQTT starts only when Wi-Fi and broker
+credentials are configured. The physical display, touch, PSRAM, companion C6,
+and end-to-end network path remain unqualified until a bench run. No C5/C6
+flash or write command is included.
+
+This lane covers only the referenced ESP32-P4 Function EV Board upstream
+example. The newer Guition P4 board report is outside scope and is not used
+as a BSP, pin, display, touch, PSRAM, or radio profile.
 
 ## Build
 

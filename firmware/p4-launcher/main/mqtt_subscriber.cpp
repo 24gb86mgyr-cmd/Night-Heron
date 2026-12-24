@@ -17,18 +17,25 @@ void MqttSubscriber::start() {
     config.broker.address.uri = CONFIG_NH_MQTT_URI;
     config.credentials.username = CONFIG_NH_MQTT_USERNAME;
     config.credentials.authentication.password = CONFIG_NH_MQTT_PASSWORD;
+    config.credentials.client_id = CONFIG_NH_MQTT_DEVICE_ID;
     config.session.keepalive = 30;
     config.network.disable_auto_reconnect = false;
 
     esp_mqtt_client_handle_t client = esp_mqtt_client_init(&config);
-    esp_mqtt_client_register_event(client, MQTT_EVENT_ANY, [](void *handler_args, esp_event_base_t, int32_t event_id, void *event_data) {
+    if (!client) {
+        ESP_LOGE(TAG, "MQTT client unavailable");
+        return;
+    }
+    esp_err_t registered = esp_mqtt_client_register_event(client, MQTT_EVENT_ANY, [](void *handler_args, esp_event_base_t, int32_t event_id, void *event_data) {
         auto *subscriber = static_cast<MqttSubscriber *>(handler_args);
         if (!subscriber) return;
         if (event_id == MQTT_EVENT_CONNECTED) {
             esp_mqtt_event_handle_t event = static_cast<esp_mqtt_event_handle_t>(event_data);
             esp_mqtt_client_handle_t mqtt = event->client;
-            esp_mqtt_client_subscribe(mqtt, "night-heron/nexus/watchtower", 1);
-            esp_mqtt_client_subscribe(mqtt, "night-heron/sentinel/status", 1);
+            if (esp_mqtt_client_subscribe(mqtt, "night-heron/nexus/watchtower", 1) < 0 ||
+                esp_mqtt_client_subscribe(mqtt, "night-heron/sentinel/status", 1) < 0) {
+                ESP_LOGW(TAG, "MQTT exact subscription rejected");
+            }
         } else if (event_id == MQTT_EVENT_DATA) {
             auto *event = static_cast<esp_mqtt_event_handle_t>(event_data);
             if (!event->topic || event->topic_len < 0) return;
@@ -52,7 +59,16 @@ void MqttSubscriber::start() {
             ESP_LOGW(TAG, "MQTT unavailable");
         }
     }, this);
-    esp_mqtt_client_start(client);
+    if (registered != ESP_OK) {
+        ESP_LOGE(TAG, "MQTT event registration failed");
+        esp_mqtt_client_destroy(client);
+        return;
+    }
+    esp_err_t started = esp_mqtt_client_start(client);
+    if (started != ESP_OK) {
+        ESP_LOGE(TAG, "MQTT start failed");
+        esp_mqtt_client_destroy(client);
+    }
 }
 
 }  // namespace nh
