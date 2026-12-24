@@ -1,9 +1,11 @@
 #include "mqtt_subscriber.h"
 
+#include <cstring>
 #include <string>
 
 #include "esp_log.h"
 #include "esp_event.h"
+#include "esp_crt_bundle.h"
 #include "mqtt_client.h"
 
 namespace nh {
@@ -13,8 +15,15 @@ static const char *TAG = "nh-mqtt";
 MqttSubscriber::MqttSubscriber(StatusCallback callback) : callback_(callback) {}
 
 void MqttSubscriber::start() {
+    if (std::strncmp(CONFIG_NH_MQTT_URI, "mqtts://", sizeof("mqtts://") - 1) != 0) {
+        ESP_LOGE(TAG, "MQTT requires a verified mqtts:// broker URI");
+        return;
+    }
+
     esp_mqtt_client_config_t config = {};
     config.broker.address.uri = CONFIG_NH_MQTT_URI;
+    config.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+    config.broker.verification.skip_cert_common_name_check = false;
     config.credentials.username = CONFIG_NH_MQTT_USERNAME;
     config.credentials.authentication.password = CONFIG_NH_MQTT_PASSWORD;
     config.credentials.client_id = CONFIG_NH_MQTT_DEVICE_ID;

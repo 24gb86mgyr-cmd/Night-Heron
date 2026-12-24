@@ -59,6 +59,8 @@ for component, version in (
         raise SystemExit(f"missing required locked dependency: {component} {version}")
 required = (
     "CONFIG_IDF_TARGET=\"esp32p4\"",
+    "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y",
+    "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y",
     "CONFIG_ESP_HOSTED=y",
     "CONFIG_ESP_HOSTED_HOST=y",
     "CONFIG_SLAVE_IDF_TARGET_ESP32C6=y",
@@ -71,8 +73,8 @@ required = (
 )
 missing = [item for item in required if item not in sdkconfig]
 if missing:
-    raise SystemExit("C6-hosted P4 profile missing: " + ", ".join(missing))
-print("Verified locked ESP-Hosted 3.0.2 + Wi-Fi Remote 1.6.2 and P4/C6-host profile")
+    raise SystemExit("required P4 build configuration missing: " + ", ".join(missing))
+print("Verified locked dependencies, full TLS root bundle, and P4/C6-host profile")
 PY
     idf.py -B /tmp/p4-build/build -D SDKCONFIG=/tmp/p4-build/sdkconfig build
     test -s /tmp/p4-build/build/esp_brookesia_demo.elf

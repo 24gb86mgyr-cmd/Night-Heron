@@ -6,5 +6,5 @@ idf_component_register(
         "launcher_ui.cpp"
         "lvgl_adapter_init.c"
     INCLUDE_DIRS "."
-    PRIV_REQUIRES mqtt json nvs_flash lvgl esp_wifi esp_netif esp_event
+    PRIV_REQUIRES mqtt json nvs_flash lvgl esp_wifi esp_netif esp_event mbedtls
 )

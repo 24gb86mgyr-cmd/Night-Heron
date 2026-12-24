@@ -27,6 +27,10 @@ The launcher subscribes only to:
 
 It has no publish, command, or wildcard subscription path. Broker credentials
 and topics are configured as Kconfig values; no secret is committed.
+The client requires an `mqtts://` URI and attaches the ESP-IDF full trusted
+root certificate bundle. Certificate-chain and hostname verification remain
+enabled; a non-TLS URI is rejected, with no plaintext fallback. The broker
+certificate must chain to a root in the ESP-IDF bundle.
 
 The P4 account is least-privilege read-only:
 
