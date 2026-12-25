@@ -27,6 +27,11 @@ if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libcjson; then
     $CJSON_CFLAGS "$ROOT/main/status_model.cpp" "$ROOT/tests/status_model_test.cpp" \
     $CJSON_LIBS -o /tmp/nh-p4-status-model-test
   /tmp/nh-p4-status-model-test "$ROOT/tests/fixtures"
+  c++ -std=c++17 -Wall -Wextra -Werror \
+    "$ROOT/main/status_model.cpp" "$ROOT/main/module_model.cpp" \
+    "$ROOT/tests/module_model_test.cpp" \
+    $CJSON_CFLAGS $CJSON_LIBS -o /tmp/nh-p4-module-model-test
+  /tmp/nh-p4-module-model-test
 else
   echo "Host C++ parser test requires libcjson-dev and pkg-config" >&2
   exit 2

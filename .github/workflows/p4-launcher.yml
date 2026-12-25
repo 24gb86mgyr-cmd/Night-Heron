@@ -39,5 +39,14 @@ jobs:
             $(pkg-config --libs libcjson) \
             -o /tmp/nh-p4-status-model-test
           /tmp/nh-p4-status-model-test firmware/p4-launcher/tests/fixtures
+      - name: P4 module status model
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            firmware/p4-launcher/main/status_model.cpp \
+            firmware/p4-launcher/main/module_model.cpp \
+            firmware/p4-launcher/tests/module_model_test.cpp \
+            $(pkg-config --cflags libcjson) $(pkg-config --libs libcjson) \
+            -o /tmp/nh-p4-module-model-test
+          /tmp/nh-p4-module-model-test
       - name: ESP-IDF build only
         run: firmware/p4-launcher/build-only.sh
