@@ -45,7 +45,10 @@ void launcher_ui_set_status(const StatusSnapshot &snapshot) {
         for (const auto &[channel_name, channel] : node.channels) {
             if (channel_name == "aggregate") aggregate_only = true;
             if (channel_name != "mesh_tcp" && channel_name != "aggregate") continue;
-            if (channel_name == "mesh_tcp") observed_channel = true;
+            if (channel_name == "mesh_tcp" &&
+                (channel.freshness == Freshness::Fresh ||
+                 channel.freshness == Freshness::Stale ||
+                 channel.freshness == Freshness::ClockUncertain)) observed_channel = true;
             if (channel.freshness == Freshness::Stale ||
                 channel.freshness == Freshness::ClockUncertain) stale = true;
             std::string state = "UNAVAILABLE";

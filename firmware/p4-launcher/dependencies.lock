@@ -336,7 +336,7 @@ dependencies:
       type: service
     version: 0.5.3
   espressif/esp_lvgl_port:
-    component_hash: d16fdafdd68b6bd55f824fe8b63ccfad459c67edb00442c495666afaf462951b
+    component_hash: cca194347416db5f7fbe53e3bf788266061032c6b094d0186e9c988d6e8ff218
     dependencies:
     - name: idf
       require: private
@@ -346,9 +346,9 @@ dependencies:
       require: public
       version: '>=8,<10'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
-    version: 2.9.3
+    version: 2.8.0
   espressif/esp_mmap_assets:
     component_hash: 42310c362596de2a37248c2937b1754bc29cd0356b9839e2a77cf791e6bcdde1
     dependencies:
@@ -609,8 +609,9 @@ direct_dependencies:
 - espressif/esp32_p4_function_ev_board
 - espressif/esp_hosted
 - espressif/esp_lvgl_adapter
+- espressif/esp_lvgl_port
 - espressif/esp_wifi_remote
 - idf
-manifest_hash: f3b54897eff807205492fd29ed3a673d0272c2bdfc745e1c493b6a1106f70c13
+manifest_hash: 710dad5f02bf61b39d3f09218a30a5feda068a6cd62fd262b675600ef0cc23fb
 target: esp32p4
 version: 2.0.0

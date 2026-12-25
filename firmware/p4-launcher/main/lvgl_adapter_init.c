@@ -13,7 +13,7 @@ static const char *TAG = "lvgl_adapter_init";
 
 #define LVGL_ADAPTER_BUFFER_HEIGHT 20
 
-lv_display_t *lvgl_adapter_init(const bsp_display_cfg_t *cfg)
+lv_display_t *lvgl_adapter_init(const bsp_display_config_t *cfg)
 {
     if (cfg == NULL) {
         ESP_LOGE(TAG, "Display config is NULL");
@@ -21,7 +21,7 @@ lv_display_t *lvgl_adapter_init(const bsp_display_cfg_t *cfg)
     }
 
     bsp_lcd_handles_t handles = { 0 };
-    esp_err_t err = bsp_display_new_with_handles(&cfg->hw_cfg, &handles);
+    esp_err_t err = bsp_display_new_with_handles(cfg, &handles);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "BSP display init failed (%d)", err);
         return NULL;

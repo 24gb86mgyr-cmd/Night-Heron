@@ -13,13 +13,7 @@ extern "C" {
 #include "lvgl.h"
 #include "esp_lv_adapter_display.h"
 
-#if (BSP_CONFIG_NO_GRAPHIC_LIB == 1)
-typedef struct {
-    bsp_display_config_t hw_cfg;
-} bsp_display_cfg_t;
-#endif
-
-lv_display_t *lvgl_adapter_init(const bsp_display_cfg_t *cfg);
+lv_display_t *lvgl_adapter_init(const bsp_display_config_t *cfg);
 
 #ifdef __cplusplus
 }

@@ -9,3 +9,5 @@ dependencies:
     version: "3.0.2"
   espressif/esp32_p4_function_ev_board:
     version: "5.2.4~1"
+  espressif/esp_lvgl_port:
+    version: "2.8.0"
