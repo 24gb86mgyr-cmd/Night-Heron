@@ -14,6 +14,8 @@ class StatusContractTests(unittest.TestCase):
     def test_fresh_watchtower_channel(self):
         payload = self.load("watchtower_fresh.json")
         self.assertEqual(payload["schema"], "NH-WATCHTOWER-1")
+        self.assertEqual(payload["service"], "nexus")
+        self.assertTrue(payload["ok"])
         channel = payload["nodes"]["sentinel"]["channels"]["mesh_tcp"]
         self.assertEqual(channel["freshness"], "fresh")
         self.assertEqual(channel["data"]["firmware"], "v7.1.1")
@@ -21,6 +23,7 @@ class StatusContractTests(unittest.TestCase):
 
     def test_stale_watchtower_channel_is_explicit(self):
         payload = self.load("watchtower_stale.json")
+        self.assertFalse(payload["ok"])
         channel = payload["nodes"]["sentinel"]["channels"]["mesh_tcp"]
         self.assertEqual(channel["freshness"], "stale")
         self.assertGreater(channel["age_s"], channel["fresh_for_s"])

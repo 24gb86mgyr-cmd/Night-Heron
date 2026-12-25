@@ -41,6 +41,14 @@ struct StatusSnapshot {
     uint64_t generated_at = 0;
     std::unordered_map<std::string, NodeState> nodes;
     std::unordered_map<std::string, WorkerState> workers;
+    bool mqtt_connected = false;
+    bool watchtower_received = false;
+    bool watchtower_current = false;
+    bool sentinel_current = false;
+    bool nexus_service_reported = false;
+    bool nexus_service_health_reported = false;
+    bool nexus_service_ok = false;
+    std::string nexus_version;
 };
 
 StatusSnapshot parse_status_payload(const char *payload, size_t length);

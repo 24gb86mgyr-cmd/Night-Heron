@@ -1,5 +1,8 @@
 {
   "schema": "NH-WATCHTOWER-1",
+  "service": "nexus",
+  "version": "0.3.1",
+  "ok": true,
   "generated_at": 1700000000,
   "workers": {
     "snapshot": {

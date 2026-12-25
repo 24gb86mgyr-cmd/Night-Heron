@@ -29,6 +29,22 @@ StatusSnapshot parse_status_payload(const char *payload, size_t length) {
         return snapshot;
     }
     snapshot.schema = schema->valuestring;
+    snapshot.watchtower_received = snapshot.schema == "NH-WATCHTOWER-1";
+
+    if (snapshot.watchtower_received) {
+        cJSON *service = cJSON_GetObjectItemCaseSensitive(root, "service");
+        cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "version");
+        cJSON *ok = cJSON_GetObjectItemCaseSensitive(root, "ok");
+        snapshot.nexus_service_reported =
+            cJSON_IsString(service) && std::string(service->valuestring) == "nexus";
+        if (snapshot.nexus_service_reported && cJSON_IsString(version)) {
+            snapshot.nexus_version = version->valuestring;
+        }
+        if (snapshot.nexus_service_reported && cJSON_IsBool(ok)) {
+            snapshot.nexus_service_health_reported = true;
+            snapshot.nexus_service_ok = cJSON_IsTrue(ok);
+        }
+    }
 
     cJSON *generated = cJSON_GetObjectItemCaseSensitive(root, "generated_at");
     if (cJSON_IsNumber(generated) && generated->valuedouble >= 0) {

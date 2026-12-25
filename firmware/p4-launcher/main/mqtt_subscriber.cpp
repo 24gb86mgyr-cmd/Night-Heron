@@ -41,9 +41,40 @@ void MqttSubscriber::start() {
         if (event_id == MQTT_EVENT_CONNECTED) {
             esp_mqtt_event_handle_t event = static_cast<esp_mqtt_event_handle_t>(event_data);
             esp_mqtt_client_handle_t mqtt = event->client;
-            if (esp_mqtt_client_subscribe(mqtt, "night-heron/nexus/watchtower", 1) < 0 ||
-                esp_mqtt_client_subscribe(mqtt, "night-heron/sentinel/status", 1) < 0) {
+            if (subscriber->have_watchtower_) {
+                subscriber->watchtower_.mqtt_connected = true;
+                subscriber->watchtower_.watchtower_current = false;
+                subscriber->watchtower_.sentinel_current = false;
+                subscriber->callback_(subscriber->watchtower_);
+            } else if (subscriber->have_aggregate_) {
+                subscriber->aggregate_.mqtt_connected = true;
+                subscriber->aggregate_.sentinel_current = false;
+                subscriber->callback_(subscriber->aggregate_);
+            } else {
+                StatusSnapshot transport;
+                transport.mqtt_connected = true;
+                subscriber->callback_(transport);
+            }
+            const int watchtower_sub = esp_mqtt_client_subscribe(
+                mqtt, "night-heron/nexus/watchtower", 1);
+            const int sentinel_sub = esp_mqtt_client_subscribe(
+                mqtt, "night-heron/sentinel/status", 1);
+            if (watchtower_sub < 0 || sentinel_sub < 0) {
                 ESP_LOGW(TAG, "MQTT exact subscription rejected");
+            }
+        } else if (event_id == MQTT_EVENT_DISCONNECTED) {
+            if (subscriber->have_watchtower_) {
+                subscriber->watchtower_.mqtt_connected = false;
+                subscriber->watchtower_.watchtower_current = false;
+                subscriber->watchtower_.sentinel_current = false;
+                subscriber->callback_(subscriber->watchtower_);
+            } else if (subscriber->have_aggregate_) {
+                subscriber->aggregate_.mqtt_connected = false;
+                subscriber->aggregate_.sentinel_current = false;
+                subscriber->callback_(subscriber->aggregate_);
+            } else {
+                StatusSnapshot transport;
+                subscriber->callback_(transport);
             }
         } else if (event_id == MQTT_EVENT_DATA) {
             auto *event = static_cast<esp_mqtt_event_handle_t>(event_data);
@@ -55,10 +86,19 @@ void MqttSubscriber::start() {
                 if (topic == "night-heron/nexus/watchtower") {
                     subscriber->watchtower_ = snapshot;
                     subscriber->have_watchtower_ = !snapshot.schema.empty();
-                    if (subscriber->have_watchtower_) subscriber->callback_(subscriber->watchtower_);
+                    if (subscriber->have_watchtower_) {
+                        subscriber->watchtower_.mqtt_connected = true;
+                        subscriber->watchtower_.watchtower_current = true;
+                        subscriber->watchtower_.sentinel_current =
+                            subscriber->watchtower_.nodes.find("sentinel") != subscriber->watchtower_.nodes.end();
+                        subscriber->callback_(subscriber->watchtower_);
+                    }
                 } else {
                     subscriber->aggregate_ = snapshot;
                     subscriber->have_aggregate_ = !snapshot.schema.empty();
+                    subscriber->aggregate_.mqtt_connected = true;
+                    subscriber->aggregate_.sentinel_current =
+                        subscriber->aggregate_.nodes.find("sentinel") != subscriber->aggregate_.nodes.end();
                     if (!subscriber->have_watchtower_ && subscriber->have_aggregate_) {
                         subscriber->callback_(subscriber->aggregate_);
                     }
