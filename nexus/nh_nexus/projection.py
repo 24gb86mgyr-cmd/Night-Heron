@@ -23,7 +23,7 @@ def choices(s):
 def number(lo,hi):
     return lambda v:type(v) is int and lo<=v<=hi
 def real(lo,hi):
-    return lambda v:type(v) in (int,float) and math.isfinite(v) and lo<=v<=hi
+    return lambda v:type(v) in (int,float) and lo<=v<=hi and (type(v) is int or math.isfinite(v))
 def boolean(v):return type(v) is bool
 counter=number(0,2**63-1)
 gauge=number(0,2**32-1)
