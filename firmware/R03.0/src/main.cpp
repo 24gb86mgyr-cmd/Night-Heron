@@ -545,7 +545,8 @@ void carouselScreen(){
   frame.once=true;const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;const uint16_t accent=i==NH::ZIGBEE_CARD?NEON:i==NH::MESHCORE_CARD?VIOLET:SIGNAL;auto& d=M5Cardputer.Display;
   d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
   const char* title=extra?NH::extraNames[n]:i==0?"Standalone - WEXP32":i==1?"ESP32-C5 BRIDGE":i==3?"Communications":NHLab::modules[i].title;const size_t len=strlen(title);
-  const Ink k{title,len,(NH::Type::W-NH::Type::wide(NH::Type::Title,title,len))/2,accent,accent};strip(NH::Type::Title,0,NAME,NH::Type::W,DOTS-NAME,NAME,&k,1);
+  const auto& face=NH::Type::wide(NH::Type::Title,title,len)<=NH::Type::W-8?NH::Type::Title:NH::Type::Body;
+  const Ink k{title,len,(NH::Type::W-NH::Type::wide(face,title,len))/2,accent,accent};strip(face,0,NAME,NH::Type::W,DOTS-NAME,NAME,&k,1);
   for(int w=0;w<2;++w){d.drawLine(15+w,46,8+w,54,AMBER);d.drawLine(8+w,54,15+w,62,AMBER);d.drawLine(224+w,46,231+w,54,AMBER);d.drawLine(231+w,54,224+w,62,AMBER);}
   constexpr int step=224/int(NH::DECK_CARDS);for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==i?accent:RULE);
  }
