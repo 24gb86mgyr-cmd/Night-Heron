@@ -266,10 +266,16 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   if(!aliases&&!NH::dictionaryQuery(!strncmp(cmd,"DICT ",5)?cmd+5:"",term,sizeof term,page)){out.add("ERR DICT [term] [page]\n");return;}
   if(aliases){for(const auto& e:userAliases.entries)if(*e.name)out.add("%s = %s (yours)\n",e.name,e.target);for(const auto& e:NH::dictionary)if(*e.alias)out.add("%s = %s\n",e.alias,e.name);return;}
   for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term))++total;
-  constexpr unsigned per=7;unsigned pages=(total+per-1)/per;
+  const unsigned per=*term?7:14;unsigned pages=(total+per-1)/per;
   if(!total){out.add("No dictionary matches\n");return;}if(page>pages){out.add("ERR page %u/%u\n",page,pages);return;}
   out.add("DICT %s %u/%u (%u)\n",term,page,pages,total);unsigned i=0;
-  for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term)){if(i>=per*(page-1)&&i<per*page)out.add("%s%s%s\n  %s\n",e.name,*e.alias?" / ":"",e.alias,e.detail);++i;}
+  for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term)){
+   if(i>=per*(page-1)&&i<per*page){
+    out.add("%s%s%s\n",e.name,*e.alias?" / ":"",e.alias);
+    if(*term)out.add("  %s\n",e.detail);
+   }
+   ++i;
+  }
   if(page<pages)out.add("Next: D%s%s %u\n",*term?" ":"",term,page+1);
  }
  else if(is("ALIAS")||is("ALIAS LIST")||!strncmp(cmd,"ALIAS LIST ",11)){unsigned page=1;if(!strncmp(cmd,"ALIAS LIST ",11)){char* end=nullptr;unsigned long v=strtoul(cmd+11,&end,10);if(*end||v<1||v>4){out.add("ERR ALIAS LIST 1-4\n");return;}page=v;}unsigned n=0;for(const auto& e:userAliases.entries)if(*e.name){if(n>=(page-1)*8&&n<page*8)out.add("%s = %s\n",e.name,e.target);++n;}out.add("%u of %u yours\nNew: G=GPS START\nRemove: UNALIAS G\n",n,NH::UserAliases::CAP);}
