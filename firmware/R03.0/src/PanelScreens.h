@@ -119,7 +119,7 @@ static void radioPanel(){
  static const char* const names[]={"RX","GNSS","PROFILE","TEXT"};const uint32_t now=millis();const bool queued=radioQueued();char b[20];
  screen(PG_RADIO+unsigned(radioPage)*2+(rawDraft.editing&&radioPage==NH::RadioPage::Test));
  if(radioPage==NH::RadioPage::Test&&rawDraft.editing)snprintf(b,sizeof b,"EDIT %u/%u",unsigned(rawDraft.length),unsigned(NH::RadioDraft::limit));else snprintf(b,sizeof b,"%s %u/4",names[unsigned(radioPage)],unsigned(radioPage)+1);
- header("COMMUNICATIONS",b);
+ header("COMMS",b);
  switch(radioPage){case NH::RadioPage::Position:gnssPage(now,queued);break;case NH::RadioPage::Profile:profilePage();break;case NH::RadioPage::Test:textPage(now,queued);break;default:rxPage(now,queued);break;}
  done();
 }

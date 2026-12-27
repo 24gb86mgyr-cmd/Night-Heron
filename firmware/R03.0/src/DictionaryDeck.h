@@ -48,7 +48,7 @@ static void draw(){
 static void type(const char* line){keyboard.load(line);compatMode=1;choosingMode=false;commandOverlay=true;dictionaryEdit=true;terminalValid=false;scrollback.offset=0;}
 static void keys(const Keyboard_Class::KeysState& k,int dx,int dy,bool enterEdge,bool escape){
  const unsigned n=count(tab);char c=k.word.empty()?0:char(toupper((unsigned char)k.word.front()));
- if(escape){if(detail){detail=false;detailPage=0;}else if(fromTerminal){fromTerminal=false;deck.reset();openCard(0);}else deck.back();return;}
+ if(escape){if(detail){detail=false;detailPage=0;}else if(fromTerminal){fromTerminal=false;deck.reset();openCard(0);}else deck.back(nav.selected);return;}
  if(dx){tab=uint8_t((int(tab)+TABS+dx)%TABS);sel=0;detail=false;detailPage=0;return;}
  if(dy&&detail){const unsigned pc=detailPages();
   if(pc<=1)toast("WHOLE PAGE");

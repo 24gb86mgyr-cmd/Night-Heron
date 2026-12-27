@@ -1237,7 +1237,7 @@ void keyboardTick(){
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
   if(!strcmp(normalized,"ZIGBEE")||!strcmp(normalized,"THREAD")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::ZIGBEE_CARD);return;}
   if(!strcmp(normalized,"MESHCORE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::MESHCORE_CARD);return;}
-  if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(NH::MESHCORE_CARD,nav.selected);deck.enter();return;}
+  if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::MESHCORE_CARD);return;}
   if(!strcmp(normalized,"ARCHIVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;return;}
   if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;if(sdBlocked()){archive.last=NH::ArchiveState::Busy;if(sdFault())toast(sdFault());}else archive.save(evidence);return;}
   // WIFI/BLE/LORA: local-only shorthand for MODE 14/13/24, same no-op-radio semantics as
@@ -1325,6 +1325,11 @@ static void termPaint(int r,const TermLine& l){
   d.pushImage(0,y+row,W,1,reinterpret_cast<const lgfx::rgb565_t*>(line));
  }
  d.endWrite();
+ if(l.cursor>=0&&size_t(l.cursor)<n){
+  if(l.cursor)NH_TEXT_PROBE(SmallTerm,LEFT,y,l.s,size_t(l.cursor),SIGNAL,BG,SmallTerm.h);
+  const size_t after=size_t(l.cursor)+1;
+  if(after<n)NH_TEXT_PROBE(SmallTerm,LEFT+int(after)*SmallTerm.w,y,l.s+after,n-after,SIGNAL,BG,SmallTerm.h);
+ }else if(n)NH_TEXT_PROBE(SmallTerm,LEFT,y,l.s,n,SIGNAL,BG,SmallTerm.h);
  if(l.cursor>=0){const int x=LEFT+int(l.cursor)*SmallTerm.w;d.fillRect(x,y,SmallTerm.w,SmallTerm.base+2,SIGNAL);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(SmallTerm,x,y,l.s+l.cursor,1,BG,SIGNAL,SmallTerm.base+2);}
 }
 // What a board tells you when you log in.
