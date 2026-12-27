@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "PanelFont.h"
+#include "SmallTerminalFont.h"
 // PHOSPHOR display standard. Every screen is drawn on this grid; tests/panel_text.cpp pins it and
 // tests/screens renders every screen and fails on cut, overlapping or undersized text.
 //
@@ -20,7 +21,7 @@ constexpr int ROW_TOP=22,ROW_H=23,ROW_TEXT=2;constexpr unsigned ROWS=4;
 constexpr int HERO_TOP=22,HERO_H=27,HERO_TEXT=1;           // one large value, then three rows
 constexpr int UNDER_TOP=49,UNDER_H=22,UNDER_TEXT=1;constexpr unsigned UNDER_ROWS=3;
 constexpr int FOOT_TOP=115,FOOT_Y=116;
-constexpr int TERM_TOP=1,TERM_H=Term.h;constexpr unsigned TERM_ROWS=6,TERM_LINES=TERM_ROWS+1; // a console: seven lines, the last of them for the prompt
+constexpr int TERM_TOP=1,TERM_H=SmallTerm.h;constexpr unsigned TERM_ROWS=6,TERM_LINES=TERM_ROWS+1; // a console: seven lines, the last of them for the prompt
 constexpr char LEFT_KEY='\1',RIGHT_KEY='\2',UP_KEY='\3',DOWN_KEY='\4',DEGREE='\x7f';
 
 constexpr int capTop(const Face& f){return f.base-f.cap;}
@@ -34,7 +35,7 @@ static_assert(HEAD_Y+Body.base<=HEAD_H&&ROW_TOP>=HEAD_H,"header text must sit in
 static_assert(ROW_TOP+int(ROWS)*ROW_H<=FOOT_TOP&&UNDER_TOP+int(UNDER_ROWS)*UNDER_H<=FOOT_TOP,"rows run into the footer");
 static_assert(HERO_TOP+HERO_TEXT+Hero.base<=UNDER_TOP&&HERO_TOP+HERO_H<=UNDER_TOP,"the large value runs into the rows");
 static_assert(FOOT_Y+Body.base+3<=H,"the footer needs room for tails such as Q and a comma");
-static_assert(TERM_TOP+int(TERM_LINES)*TERM_H<=H&&TERM_H-Term.cap>=4&&Term.cap>=15&&LEFT+int(COLS)*Term.w<=W,"the console does not fit");
+static_assert(TERM_TOP+int(TERM_LINES)*TERM_H<=H&&TERM_H-SmallTerm.cap>=4&&SmallTerm.cap>=14&&LEFT+int(COLS)*SmallTerm.w<=W,"the console does not fit");
 
 // A literal that is too wide fails the build instead of being cut on the device.
 template<size_t N> constexpr const char* L(const char (&s)[N]){static_assert(N-1<=COLS,"text is wider than 23 columns");return s;}
@@ -79,3 +80,4 @@ inline unsigned wrap(const char* s,char (*rows)[COLS+1],unsigned max,size_t cols
 // First item of the page that holds sel, so rows stay put while the selection moves within a page.
 constexpr unsigned pageOf(unsigned sel,unsigned rows=ROWS){return sel/rows*rows;}
 }}
+

@@ -134,10 +134,10 @@ static void draw(){
  }else if(state==Lk::Live){
   using namespace NH::Type;
   // The same console type and block cursor as the Terminal.
-  for(unsigned i=0;i<4;++i)put(Term,LEFT,TERM_TOP+int(i)*TERM_H,rows[i],23,IVORY,BG);
-  const unsigned at=x<23?x:22;const int cx=LEFT+int(at)*Term.w,cy=TERM_TOP+4*TERM_H; // the last row leaves the cursor its cell
-  put(Term,LEFT,cy,rows[4],at,IVORY,BG);put(Term,cx+Term.w,cy,rows[4]+at+1,22-at,IVORY,BG);
-  M5Cardputer.Display.fillRect(cx,cy,Term.w,TERM_H,BG);M5Cardputer.Display.fillRect(cx,cy,Term.w,Term.base+2,NEON);if(rows[4][at]!=' ')put(Term,cx,cy,rows[4]+at,1,BG,NEON,Term.base+2);
+  for(unsigned i=0;i<4;++i)put(SmallTerm,LEFT,TERM_TOP+int(i)*TERM_H,rows[i],23,SIGNAL,BG);
+  const unsigned at=x<23?x:22;const int cx=LEFT+int(at)*SmallTerm.w,cy=TERM_TOP+4*TERM_H; // the last row leaves the cursor its cell
+  put(SmallTerm,LEFT,cy,rows[4],at,SIGNAL,BG);put(SmallTerm,cx+SmallTerm.w,cy,rows[4]+at+1,22-at,SIGNAL,BG);
+  M5Cardputer.Display.fillRect(cx,cy,SmallTerm.w,TERM_H,BG);M5Cardputer.Display.fillRect(cx,cy,SmallTerm.w,SmallTerm.base+2,SIGNAL);if(rows[4][at]!=' ')put(SmallTerm,cx,cy,rows[4]+at,1,BG,SIGNAL,SmallTerm.base+2);
   if(wantHistory)footer("ENTER","RUN nh history");else footer("SSH","ADVian","Fn+ESC","EXIT");return;
  }else{
   header("ADVian","SSH");text(0,state==Lk::Failed?Lk::error:state==Lk::Dial?"CONNECTING":state==Lk::Authenticate?"SIGNING IN":"CLOSING",AMBER);footer("ESC","BACK");

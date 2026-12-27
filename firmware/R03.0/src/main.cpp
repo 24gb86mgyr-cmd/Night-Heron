@@ -1293,23 +1293,29 @@ void localC5Tick(){
 // after the last of them, long commands wrapping onto the next line, and a block cursor.
 struct TermLine{char s[NH::Type::COLS+1];uint8_t kind;int8_t cursor;};
 enum:uint8_t{T_BLANK,T_OUT,T_IN,T_HINT};
+// The terminal uses a flat green raster on black. No halo or per-character
+// color analysis is needed for this high-frequency drawing path.
 static void termPaint(int r,const TermLine& l){
- using namespace NH::Type;const int y=TERM_TOP+r*TERM_H;const size_t n=strlen(l.s);uint16_t color[COLS+1];for(auto& c:color)c=SIGNAL;
- if(l.kind==T_IN&&!strncmp(l.s,"heron@",6)){ // green user@host, blue path
-  const char* colon=strchr(l.s,':');const char* end=strchr(l.s,'$');
-  if(colon&&end&&end>colon){for(const char* p=l.s;p<colon;++p)color[p-l.s]=SIGNAL;for(const char* p=colon+1;p<end;++p)color[p-l.s]=SIGNAL;}
- }else if(l.kind==T_HINT)for(auto& c:color)c=SIGNAL;
- else if(l.kind==T_OUT){
-  if(!strncmp(l.s,"ERR",3)||!strncmp(l.s,"BUSY",4)||!strncmp(l.s,"Unknown",7))for(auto& c:color)c=SIGNAL;
-  else for(size_t i=1;i+1<n;++i)if(l.s[i]=='='||(l.s[i]==':'&&l.s[i+1]==' ')){for(size_t j=i+1;j<n;++j)color[j]=SIGNAL;break;} // Label: value
+ using namespace NH::Type;
+ const int y=TERM_TOP+r*TERM_H;
+ const size_t n=strlen(l.s);
+ static uint16_t line[W];
+ auto& d=M5Cardputer.Display;d.startWrite();
+ for(int row=0;row<SmallTerm.h;++row){
+  memset(line,0,sizeof line);
+  for(size_t i=0;i<n;++i){
+   const uint8_t* glyphBits=SmallTerm.bits+glyph(l.s[i])*90;
+   for(int col=0;col<SmallTerm.w;++col){
+    const int p=row*SmallTerm.w+col;
+    const unsigned a=(glyphBits[p>>1]>>((p&1)?0:4))&15;
+    const int x=LEFT+int(i)*SmallTerm.w+col;
+    if(x<W&&a)line[x]=blend(SIGNAL,BG,a);
+   }
+  }
+  d.pushImage(0,y+row,W,1,reinterpret_cast<const lgfx::rgb565_t*>(line));
  }
- Ink k[COLS];unsigned inks=0;
- for(size_t a=0;a<n;){ // runs of one color, leaving the cursor's own cell free
-  if(int(a)==l.cursor){++a;continue;}
-  size_t b=a+1;while(b<n&&color[b]==color[a]&&int(b)!=l.cursor)++b;k[inks++]={l.s+a,b-a,LEFT+int(a)*Term.w,color[a],color[a]};a=b;
- }
- strip(Term,0,y,W,TERM_H,y,k,inks);
- if(l.cursor>=0){const int x=LEFT+int(l.cursor)*Term.w;M5Cardputer.Display.fillRect(x,y,Term.w,Term.base+2,SIGNAL);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(Term,x,y,l.s+l.cursor,1,BG,SIGNAL,Term.base+2);}
+ d.endWrite();
+ if(l.cursor>=0){const int x=LEFT+int(l.cursor)*SmallTerm.w;d.fillRect(x,y,SmallTerm.w,SmallTerm.base+2,SIGNAL);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(SmallTerm,x,y,l.s+l.cursor,1,BG,SIGNAL,SmallTerm.base+2);}
 }
 // What a board tells you when you log in.
 static void motd(){
