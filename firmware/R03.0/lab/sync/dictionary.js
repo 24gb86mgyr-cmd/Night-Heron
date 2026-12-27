@@ -47,7 +47,7 @@ const DICTIONARY=[
   {
     "name": "ALIAS",
     "alias": "ALS",
-    "detail": "Your own shortcuts. Type NAME=COMMAND to make one, UNALIAS name to remove it, ALIAS on its own to list them."
+    "detail": "Alias for DICT. Use ALIAS LIST, ALIAS SET or ALIAS DEL to manage your shortcuts."
   },
   {
     "name": "FAULTS",

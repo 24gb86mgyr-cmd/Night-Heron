@@ -114,7 +114,7 @@ static bool enterWas=false;
 static bool escWas=false;
 static bool aliasStore(const NH::UserAliases& v){Preferences p;if(!PowerStats::monitor.allow()||!p.begin("nh-alias",false))return false;bool ok=p.putBytes("table",&v,sizeof v)==sizeof v;p.end();return ok;}
 static void loadAliases(){Preferences p;if(p.begin("nh-alias",true)){if(p.getBytesLength("table")==sizeof userAliases){p.getBytes("table",&userAliases,sizeof userAliases);if(!userAliases.valid())userAliases.repair();}p.end();}}
-static uint8_t settingsRow=0;static bool dictionaryEdit=false;static uint8_t systemPage=0;
+static bool systemFromSettings=false;static uint8_t settingsRow=0;static bool dictionaryEdit=false;static uint8_t systemPage=0;
 static void applySettings(){nav.bootMs=uint32_t(settings.bootSeconds)*1000;nav.idleMs=uint32_t(settings.idleSeconds)*1000;dirty=true;}
 static void loadSettings(){Preferences p;NH::UserSettings v;NH::DeviceSettings old;if(p.begin("nh-ui",true)){if(p.getBytesLength("config2")==sizeof v&&p.getBytes("config2",&v,sizeof v)==sizeof v&&v.valid())settings=v;else if(p.getBytesLength("config")==sizeof old&&p.getBytes("config",&old,sizeof old)==sizeof old&&old.valid())settings.migrate(old);p.end();}applySettings();}
 static bool saveSettings(){if(!settingsDraft.valid()||!PowerStats::monitor.allow())return false;Preferences p;if(!p.begin("nh-ui",false))return false;bool ok=p.putBytes("config2",&settingsDraft,sizeof settingsDraft)==sizeof settingsDraft;p.end();if(ok){settings=settingsDraft;applySettings();}return ok;}
@@ -229,7 +229,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   if(!strcmp(original,"WEXP")||!strcmp(original,"C5 BRIDGE")||!strcmp(original,"ESP32-C5 BRIDGE"))snprintf(cmd,sizeof cmd,"MODE WEXP");
   if(compatMode==26&&!choosingMode){if(!strcmp(original,"LS")||!strcmp(original,"COMMANDS"))snprintf(cmd,sizeof cmd,"C5 COMMANDS");}
   if(!strncmp(cmd,"LOCAL ",6)){dispatch(cmd+6,out,false);return;}
-  if(!strcmp(cmd,"MODE")){choosingMode=true;out.add("Select mode:\n");for(unsigned i=0;i<26;++i)if(NH::compatModes[i].selectable)out.add("%u. %s\n",i+1,i==25?"ESP32-C5 BRIDGE":NH::compatModes[i].name);out.add("Mode Number > (or M <name>)\n");return;}
+  if(!strcmp(cmd,"MODE")){choosingMode=true;out.add("Select mode:\n");for(unsigned i=0;i<26;++i)out.add("%u. %s%s\n",i+1,i==25?"ESP32-C5 BRIDGE":NH::compatModes[i].name,NH::compatModes[i].selectable?"":" [unavailable]");out.add("Mode Number > (or M <name>)\n");return;}
   if(!choosingMode&&compatMode==26&&!strcmp(cmd,"HOST")){out.add("C5 gateway: 10.0.0.92:2323\n");return;}
   if(!strcmp(cmd,"MODE STATUS")){out.add("%u. %s / %s\n",compatMode,NH::compatModes[compatMode-1].name,NH::compatModes[compatMode-1].availability);return;}
   bool explicitMode=!strncmp(cmd,"MODE ",5)||!strcmp(cmd,"EXIT");
@@ -257,7 +257,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   out.add("NIGHT HERON / BASICS\n");for(const auto& e:NH::basics)out.add("%-7s %s\n",e.key,e.what);
   if(scoped&&compatMode==24)out.add("LORA ALSO: INIT, RX\nNo automatic TX.\n");
   if(scoped&&compatMode==26)out.add("C5 ALSO: SCAN 24, SCAN 5\nRESULT, CHANNEL, TIME\nCAPS, HOST, COMMANDS\nFn+C: live C5 status\n");
-  out.add("Fn+T: Terminal anywhere\nFn+D: DICTIONARY card\nFn+up/down: history\n");
+  out.add("Fn+T: Terminal anywhere\nFn+D: DICT  Fn+R: P4 SSH\nFn+up/down: history\n");
  }
  else if(is("STOP")){const bool c5=C5::phase&&!C5::automatic,any=fieldBusy()||Survey::running||c5;if(Survey::running)Survey::stop();if(c5)C5::cancel();if(fieldBusy())fieldCancel();out.add(any?"Stopped.\n":"Nothing is running.\n");}
  else if(is("CD")||!strncmp(cmd,"CD ",3)||!strncmp(cmd,"OPEN ",5))out.add("CD opens cards on the Cardputer itself.\n");
@@ -266,10 +266,16 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   if(!aliases&&!NH::dictionaryQuery(!strncmp(cmd,"DICT ",5)?cmd+5:"",term,sizeof term,page)){out.add("ERR DICT [term] [page]\n");return;}
   if(aliases){for(const auto& e:userAliases.entries)if(*e.name)out.add("%s = %s (yours)\n",e.name,e.target);for(const auto& e:NH::dictionary)if(*e.alias)out.add("%s = %s\n",e.alias,e.name);return;}
   for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term))++total;
-  constexpr unsigned per=7;unsigned pages=(total+per-1)/per;
+  const unsigned per=*term?7:14;unsigned pages=(total+per-1)/per;
   if(!total){out.add("No dictionary matches\n");return;}if(page>pages){out.add("ERR page %u/%u\n",page,pages);return;}
   out.add("DICT %s %u/%u (%u)\n",term,page,pages,total);unsigned i=0;
-  for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term)){if(i>=per*(page-1)&&i<per*page)out.add("%s%s%s\n  %s\n",e.name,*e.alias?" / ":"",e.alias,e.detail);++i;}
+  for(const auto& e:NH::dictionary)if(NH::dictionaryMatch(e,term)){
+   if(i>=per*(page-1)&&i<per*page){
+    out.add("%s%s%s\n",e.name,*e.alias?" / ":"",e.alias);
+    if(*term)out.add("  %s\n",e.detail);
+   }
+   ++i;
+  }
   if(page<pages)out.add("Next: D%s%s %u\n",*term?" ":"",term,page+1);
  }
  else if(is("ALIAS")||is("ALIAS LIST")||!strncmp(cmd,"ALIAS LIST ",11)){unsigned page=1;if(!strncmp(cmd,"ALIAS LIST ",11)){char* end=nullptr;unsigned long v=strtoul(cmd+11,&end,10);if(*end||v<1||v>4){out.add("ERR ALIAS LIST 1-4\n");return;}page=v;}unsigned n=0;for(const auto& e:userAliases.entries)if(*e.name){if(n>=(page-1)*8&&n<page*8)out.add("%s = %s\n",e.name,e.target);++n;}out.add("%u of %u yours\nNew: G=GPS START\nRemove: UNALIAS G\n",n,NH::UserAliases::CAP);}
@@ -539,15 +545,17 @@ static const uint16_t* cardArt(unsigned card){
 }
 void carouselScreen(){
  constexpr int TOP=22,NAME=87,DOTS=111;constexpr unsigned SKIP=4,ROWS=64; // rows of the art that carry light
- const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%02u/%02u",i+1,unsigned(NH::DECK_CARDS));
+ if(!deck.extra&&nav.selected==uint8_t(NH::Mode::System))nav.selected=uint8_t(NH::Mode::Settings);
+ const unsigned i=deck.index(nav.selected),v=NH::visibleIndex(i);char b[12];snprintf(b,sizeof b,"%02u/%02u",v+1,unsigned(NH::VISIBLE_CARDS));
  footPlate=BG;screen(PG_CAROUSEL+i);header("NIGHT HERON",b);
  if(!frame.once){ // the sign is drawn once per card
   frame.once=true;const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;const uint16_t accent=i==NH::ZIGBEE_CARD?NEON:i==NH::MESHCORE_CARD?VIOLET:SIGNAL;auto& d=M5Cardputer.Display;
   d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
-  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
-  const Ink k{title,len,(NH::Type::W-NH::Type::wide(NH::Type::Title,title,len))/2,accent,accent};strip(NH::Type::Title,0,NAME,NH::Type::W,DOTS-NAME,NAME,&k,1);
+  const char* title=extra?NH::extraNames[n]:i==0?"Standalone - WEXP32":i==1?"ESP32-C5 BRIDGE":i==3?"Communications":NHLab::modules[i].title;const size_t len=strlen(title);
+  const auto& face=NH::Type::wide(NH::Type::Title,title,len)<=NH::Type::W-8?NH::Type::Title:NH::Type::Body;
+  const Ink k{title,len,(NH::Type::W-NH::Type::wide(face,title,len))/2,accent,accent};strip(face,0,NAME,NH::Type::W,DOTS-NAME,NAME,&k,1);
   for(int w=0;w<2;++w){d.drawLine(15+w,46,8+w,54,AMBER);d.drawLine(8+w,54,15+w,62,AMBER);d.drawLine(224+w,46,231+w,54,AMBER);d.drawLine(231+w,54,224+w,62,AMBER);}
-  constexpr int step=224/int(NH::DECK_CARDS);for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==i?accent:RULE);
+  constexpr int step=224/int(NH::VISIBLE_CARDS);for(unsigned j=0;j<NH::VISIBLE_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::VISIBLE_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==v?accent:RULE);
  }
  footer("ENTER","OPEN","\3\4","MENU");done();footPlate=PAPER;
 }
@@ -617,7 +625,7 @@ static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy,char force
   if(!dm)memcpy(meshPublicDraft,draft,draftLen+1);
   return;
  }
- if(escape){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back();return;}
+ if(escape){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back(nav.selected);return;}
  if(del){toast("ESC TWICE TO LEAVE");return;}
  if(dx){page=unsigned((int(page)+dx+3)%3);return;}
  if(dy){
@@ -871,7 +879,15 @@ static bool terminalShortcut(char c){
  if(c!='C'&&c!='S'&&c!='V')return false;
  commandOverlay=true;compatMode=1;choosingMode=false;const char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);return true;
 }
-static void openCard(uint8_t card){deck.select(card,nav.selected);if(deck.extra){nav.home();deck.enter();if(card==NH::DICTIONARY_CARD)DictUi::enter();}else enterInstrument();}
+static void openCard(uint8_t card){
+ if(card==NH::DICTIONARY_CARD){
+  deck.reset();
+  if(!nav.inMode||nav.mode()!=NH::Mode::Standalone){nav.selected=uint8_t(NH::Mode::Standalone);enterInstrument();}
+  auto& r=panelReply;r.len=0;r.text[0]=0;dispatch("DICT",r);
+  const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);return;
+ }
+ deck.select(card,nav.selected);if(deck.extra){nav.home();deck.enter();}else enterInstrument();
+}
 #include "Advian.h"
 static void carouselKeys(char c,bool enter,int dx,int dy){
  if(c=='A'){ADVian::home();return;}
@@ -879,10 +895,11 @@ static void carouselKeys(char c,bool enter,int dx,int dy){
  if(dy){openMenu();return;}                      // up/down drop the full card list
  if(enter){openCard(uint8_t(deck.index(nav.selected)));return;}
  if(c=='G'){openCard(uint8_t(NH::Mode::Radio));radioPage=NH::RadioPage::Position;return;}
- if(c=='M'){if(deck.index(nav.selected)==NH::MESHCORE_CARD)toast("ENTER OPENS MESHCORE");deck.select(NH::MESHCORE_CARD,nav.selected);return;}
+ if(c=='M'){openCard(NH::MESHCORE_CARD);return;}
+ if(c=='Z'){openCard(NH::ZIGBEE_CARD);return;}
  if(c=='D'){openCard(NH::DICTIONARY_CARD);return;}
- // 1-9 then 0, in carousel order; the eleventh card is D. A digit past the last module used to index off the module table.
- if(c>='0'&&c<='9'){const uint8_t card=uint8_t(c=='0'?9:c-'1');if(card<NH::DECK_CARDS)openCard(card);else unused();return;}
+ // Number keys select visible parent modules in carousel order.
+ if(c>='0'&&c<='9'){const uint8_t card=uint8_t(c=='0'?9:c-'1');if(card<NH::VISIBLE_CARDS)openCard(NH::visibleCards[card]);else unused();return;}
  unused();
 }
 static void settingsKeys(char c,bool back,bool enter,int dx,int dy){
@@ -890,6 +907,7 @@ static void settingsKeys(char c,bool back,bool enter,int dx,int dy){
  if(dy){if((dy<0&&settingsRow==0)||(dy>0&&settingsRow+1>=NH::UserSettings::ROWS)){openMenu();return;}settingsRow=uint8_t(int(settingsRow)+dy);return;}
  if(dx){const auto before=settingsDraft;settingsDraft.change(settingsRow,dx);if(!memcmp(&before,&settingsDraft,sizeof before))toast("ALREADY AT ITS LIMIT");return;}
  if(enter){toast(saveSettings()?"SAVED":"SAVE FAILED / NOT APPLIED");return;}
+ if(c=='S'){if(memcmp(&settingsDraft,&settings,sizeof settings)){toast("SAVE OR DISCARD FIRST");return;}systemFromSettings=true;openCard(uint8_t(NH::Mode::System));return;}
  if(c=='R'){settingsDraft=NH::UserSettings{};toast("DEFAULTS. ENTER SAVES");}
  else if(c=='W'){if(!fieldBusy()&&!Web::active()){nav.selected=uint8_t(NH::Mode::Network);enterInstrument();Net::beginInput();}else toast(busyWhy());}
  else unused();
@@ -966,6 +984,7 @@ static void systemKeys(char c,bool enter,int dx,int dy,uint32_t now){
  if(!terminalShortcut(c))unused();
 }
 static void radioKeys(char c,bool enter,int dx,int dy,uint32_t now){
+ if(c=='M'){if(BenchRadio::active()||BenchGps::active||radioQueued()){toast("STOP RADIO FIRST");return;}openCard(NH::MESHCORE_CARD);return;}
  if(dx){
   if(BenchRadio::active()||BenchGps::active||radioQueued()){toast(BenchGps::active?"STOP GNSS FIRST: ENTER":"STOP RADIO FIRST: ENTER");return;}
   radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;return;
@@ -1027,6 +1046,10 @@ static void instrumentDispatch(char c,bool back,bool enter,int dx,int dy,uint32_
   if(mode==NH::Mode::Nfc){nfcGuard.clear();if(pendingField==FieldOp::NfcRead||pendingField==FieldOp::NfcWrite||pendingField==FieldOp::NfcEmu)pendingField=FieldOp::None;Nfc::leave();}
   if(mode==NH::Mode::Ble){if(pendingField==FieldOp::Ble)pendingField=FieldOp::None;BenchBle::cancel();}
   if(mode==NH::Mode::Radio){if(radioQueued())pendingField=FieldOp::None;BenchRadio::txGuard.clear();BenchRadio::txLen=0;if(BenchRadio::active()||BenchRadio::switchEnabled)BenchRadio::stop();BenchGps::stop();}
+  if(mode==NH::Mode::System){
+   nav.selected=uint8_t(NH::Mode::Settings);
+   if(systemFromSettings){systemFromSettings=false;enterInstrument();return;}
+  }
   nav.home();return;
  }
  switch(mode){
@@ -1133,8 +1156,11 @@ void keyboardTick(){
   }else commandOverlay=!commandOverlay;return;}}
  // Fn+C toggles the live C5 screen, in WEXP only, so it cannot collide with Fn+T in other modes.
  if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Wexp){for(char c:keys.word)if(c=='c'||c=='C'){wexpStatus=!wexpStatus;terminalValid=false;dirty=true;return;}}
- // Fn+D opens the DICTIONARY card from the Terminal and comes back to it.
- if(!deck.extra&&keys.fn&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){DictUi::fromTerminal=true;openCard(NH::DICTIONARY_CARD);return;}}
+ if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Standalone&&!commandOverlay){
+  for(char c:keys.word)if(c=='r'||c=='R'){ADVian::remote();return;}
+ }
+ // Fn+D prints the dictionary in the terminal.
+ if(!deck.extra&&keys.fn&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){openCard(NH::DICTIONARY_CARD);return;}}
  // M5Cardputer 1.1.1 exposes Fn plus ordinary key characters, not arrow flags.
  int dx=0,dy=0;bool escape=false;
  // The ADV prints its arrows on , . ; and / (Navigation.h, arrowFor). While a command is being typed they must be
@@ -1153,7 +1179,7 @@ void keyboardTick(){
   if(deck.extra==2){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
   if(deck.extra==1&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
   if(deck.extra==3){DictUi::keys(keys,dx,dy,enterEdge,escape);return;}
-  if(escape)deck.back();else if(keys.del)toast("ESC TWICE TO LEAVE");else unused();
+  if(escape)deck.back(nav.selected);else if(keys.del)toast("ESC TWICE TO LEAVE");else unused();
   return;
  }
  if(!commandOverlay&&!nav.inMode){if(pressed)carouselKeys(letter(keys),enterEdge,dx,dy);return;}
@@ -1196,6 +1222,7 @@ void keyboardTick(){
   }
   char cmd[MAX_CMD+1];snprintf(cmd,sizeof cmd,"%s",keyboard.draft);char normalized[MAX_CMD+1];snprintf(normalized,sizeof normalized,"%s",cmd);for(char* p=normalized;*p;++p)*p=toupper((unsigned char)*p);
   if(!strcmp(normalized,"MENU")){choosingMode=false;keyboard.reset();if(commandOverlay){commandOverlay=false;dictionaryEdit=false;}else nav.home();return;}
+  if(!strcmp(normalized,"P4")||!strcmp(normalized,"P4 REMOTE")){keyboard.reset();ADVian::remote();return;}
   if(!strcmp(normalized,"CLS")||!strcmp(normalized,"CLEAR")){scrollback.clear();keyboard.clear();localError=false;scrollback.append("Screen cleared. H for help.");return;}
   // Local-interactive-only navigation shortcuts (PHOSPHOR-Spec section B). These move the
   // deck/carousel directly and are never routed through dispatch(), so USB automation and
@@ -1214,7 +1241,9 @@ void keyboardTick(){
   }
   if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
-  if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(NH::MESHCORE_CARD,nav.selected);deck.enter();return;}
+  if(!strcmp(normalized,"ZIGBEE")||!strcmp(normalized,"THREAD")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::ZIGBEE_CARD);return;}
+  if(!strcmp(normalized,"MESHCORE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::MESHCORE_CARD);return;}
+  if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::MESHCORE_CARD);return;}
   if(!strcmp(normalized,"ARCHIVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;return;}
   if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;if(sdBlocked()){archive.last=NH::ArchiveState::Busy;if(sdFault())toast(sdFault());}else archive.save(evidence);return;}
   // WIFI/BLE/LORA: local-only shorthand for MODE 14/13/24, same no-op-radio semantics as
@@ -1280,23 +1309,34 @@ void localC5Tick(){
 // after the last of them, long commands wrapping onto the next line, and a block cursor.
 struct TermLine{char s[NH::Type::COLS+1];uint8_t kind;int8_t cursor;};
 enum:uint8_t{T_BLANK,T_OUT,T_IN,T_HINT};
+// The terminal uses a flat green raster on black. No halo or per-character
+// color analysis is needed for this high-frequency drawing path.
 static void termPaint(int r,const TermLine& l){
- using namespace NH::Type;const int y=TERM_TOP+r*TERM_H;const size_t n=strlen(l.s);uint16_t color[COLS+1];for(auto& c:color)c=IVORY;
- if(l.kind==T_IN&&!strncmp(l.s,"heron@",6)){ // green user@host, blue path
-  const char* colon=strchr(l.s,':');const char* end=strchr(l.s,'$');
-  if(colon&&end&&end>colon){for(const char* p=l.s;p<colon;++p)color[p-l.s]=SIGNAL;for(const char* p=colon+1;p<end;++p)color[p-l.s]=VIOLET;}
- }else if(l.kind==T_HINT)for(auto& c:color)c=AMBER;
- else if(l.kind==T_OUT){
-  if(!strncmp(l.s,"ERR",3)||!strncmp(l.s,"BUSY",4)||!strncmp(l.s,"Unknown",7))for(auto& c:color)c=AMBER;
-  else for(size_t i=1;i+1<n;++i)if(l.s[i]=='='||(l.s[i]==':'&&l.s[i+1]==' ')){for(size_t j=i+1;j<n;++j)color[j]=SIGNAL;break;} // Label: value
+ using namespace NH::Type;
+ const int y=TERM_TOP+r*TERM_H;
+ const size_t n=strlen(l.s);
+ static uint16_t line[W];
+ auto& d=M5Cardputer.Display;d.startWrite();
+ for(int row=0;row<SmallTerm.h;++row){
+  memset(line,0,sizeof line);
+  for(size_t i=0;i<n;++i){
+   const uint8_t* glyphBits=SmallTerm.bits+glyph(l.s[i])*90;
+   for(int col=0;col<SmallTerm.w;++col){
+    const int p=row*SmallTerm.w+col;
+    const unsigned a=(glyphBits[p>>1]>>((p&1)?0:4))&15;
+    const int x=LEFT+int(i)*SmallTerm.w+col;
+    if(x<W&&a)line[x]=blend(SIGNAL,BG,a);
+   }
+  }
+  d.pushImage(0,y+row,W,1,reinterpret_cast<const lgfx::rgb565_t*>(line));
  }
- Ink k[COLS];unsigned inks=0;
- for(size_t a=0;a<n;){ // runs of one color, leaving the cursor's own cell free
-  if(int(a)==l.cursor){++a;continue;}
-  size_t b=a+1;while(b<n&&color[b]==color[a]&&int(b)!=l.cursor)++b;k[inks++]={l.s+a,b-a,LEFT+int(a)*Term.w,color[a],color[a]};a=b;
- }
- strip(Term,0,y,W,TERM_H,y,k,inks);
- if(l.cursor>=0){const int x=LEFT+int(l.cursor)*Term.w;M5Cardputer.Display.fillRect(x,y,Term.w,Term.base+2,NEON);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(Term,x,y,l.s+l.cursor,1,BG,NEON,Term.base+2);}
+ d.endWrite();
+ if(l.cursor>=0&&size_t(l.cursor)<n){
+  if(l.cursor)NH_TEXT_PROBE(SmallTerm,LEFT,y,l.s,size_t(l.cursor),SIGNAL,BG,SmallTerm.h);
+  const size_t after=size_t(l.cursor)+1;
+  if(after<n)NH_TEXT_PROBE(SmallTerm,LEFT+int(after)*SmallTerm.w,y,l.s+after,n-after,SIGNAL,BG,SmallTerm.h);
+ }else if(n)NH_TEXT_PROBE(SmallTerm,LEFT,y,l.s,n,SIGNAL,BG,SmallTerm.h);
+ if(l.cursor>=0){const int x=LEFT+int(l.cursor)*SmallTerm.w;d.fillRect(x,y,SmallTerm.w,SmallTerm.base+2,SIGNAL);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(SmallTerm,x,y,l.s+l.cursor,1,BG,SIGNAL,SmallTerm.base+2);}
 }
 // What a board tells you when you log in.
 static void motd(){
@@ -1417,3 +1457,4 @@ void loop(){
  if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::System||Console::nav.mode()==NH::Mode::Radio||(Console::nav.mode()==NH::Mode::Network&&Console::consolePage)||(Console::nav.mode()==NH::Mode::Wexp&&Console::wexpStatus))&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||Web::active()||counting)){lastSystemRefresh=now;dirty=true;}
  Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==1&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=3&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||C5::phase)){lastDeckDraw=now;dirty=true;}}Console::toastTick(now);if(Console::escPending&&now-Console::escAt>Console::ESC_AGAIN_MS){Console::escPending=false;dirty=true;}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
 }
+

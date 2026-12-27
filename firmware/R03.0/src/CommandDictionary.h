@@ -6,7 +6,7 @@
 namespace NH {
 struct Command {const char* name; const char* alias; const char* detail;};
 // The detail reads as a how-to: what it does, and where it helps, how to run it and what you will see.
-// The DICTIONARY card shows it as a scrollable manual page; the Terminal's LS -AL and the Lab mirror it.
+// DICT prints the command reference in the terminal.
 constexpr Command dictionary[]={
  {"LAB CONTRACT","LBC","The agreed list of screens and commands this firmware and the desktop Lab share. Use it to check the Lab is speaking the same version."},
  {"LAB STATUS","LBS","What the device is doing for the Lab right now: which instrument is busy, what is idle."},
@@ -17,7 +17,7 @@ constexpr Command dictionary[]={
  {"4CAST","4C","Weather from NEXUS. Bare 4CAST uses ZIP 02129; add a five-digit US ZIP for anywhere else."},
  {"SCAN","SC","Looks around with whatever the mode you are in hears: Wi-Fi here, or add BLE, NFC, 24 or 5 to aim it."},
  {"STOP","X","Stops whatever instrument is running right now."},
- {"ALIAS","ALS","Your own shortcuts. Type NAME=COMMAND to make one, UNALIAS name to remove it, ALIAS on its own to list them."},
+ {"ALIAS","ALS","Alias for DICT. Use ALIAS LIST, ALIAS SET or ALIAS DEL to manage your shortcuts."},
  {"FAULTS","FLT","The faults the device has logged recently: brownouts, driver errors, resets."},
  {"SELFTEST","ST","Checks each subsystem without starting it, and reports what is ready."},
  {"MODE","M","Lists the compatibility modes and their numbers. M 26 is the C5 bridge."},
@@ -121,6 +121,8 @@ inline bool expand(char* cmd,size_t size){
  // C5 INFO (direct connection state). Redirecting it to MODE 26 would silently
  // break that working command. Spec asked for c5->mode 26; left as an open
  // naming conflict to raise rather than resolve unilaterally -- see report.
+ else if(!strcmp(normalized,"ALIAS")||!strcmp(normalized,"ALS"))name="DICT";
+ else if(!strncmp(normalized,"ALIAS ",6)&&strncmp(normalized,"ALIAS LIST",10)&&strncmp(normalized,"ALIAS SET",9)&&strncmp(normalized,"ALIAS DEL",9)){name="DICT";tail=normalized+5;}
  else if(!strcmp(normalized,"LS"))name="DICT";
  else if(!strcmp(normalized,"MAN")||!strncmp(normalized,"MAN ",4)){name="DICT";tail=normalized+3;}
  else if(!strcmp(normalized,"WEXP"))name="C5 INFO";
@@ -158,3 +160,4 @@ struct UserAliases {
  bool resolve(char* cmd,size_t cap)const{for(const auto& e:entries)if(*e.name&&!strcmp(cmd,e.name)){if(strlen(e.target)>=cap)return false;snprintf(cmd,cap,"%s",e.target);break;}return true;}
 };
 }
+

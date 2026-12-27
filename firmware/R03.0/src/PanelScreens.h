@@ -119,7 +119,7 @@ static void radioPanel(){
  static const char* const names[]={"RX","GNSS","PROFILE","TEXT"};const uint32_t now=millis();const bool queued=radioQueued();char b[20];
  screen(PG_RADIO+unsigned(radioPage)*2+(rawDraft.editing&&radioPage==NH::RadioPage::Test));
  if(radioPage==NH::RadioPage::Test&&rawDraft.editing)snprintf(b,sizeof b,"EDIT %u/%u",unsigned(rawDraft.length),unsigned(NH::RadioDraft::limit));else snprintf(b,sizeof b,"%s %u/4",names[unsigned(radioPage)],unsigned(radioPage)+1);
- header("RADIO",b);
+ header("COMMS",b);
  switch(radioPage){case NH::RadioPage::Position:gnssPage(now,queued);break;case NH::RadioPage::Profile:profilePage();break;case NH::RadioPage::Test:textPage(now,queued);break;default:rxPage(now,queued);break;}
  done();
 }
@@ -295,7 +295,7 @@ static void settingsScreen(){
  const unsigned first=NH::Type::pageOf(settingsRow);
  for(unsigned i=first;i<NH::UserSettings::ROWS&&i<first+NH::Type::ROWS;++i){char value[16];snprintf(value,sizeof value,i==settingsRow?"\1 %s \2":"%s",v[i]);choice(i-first,names[i],value,i==settingsRow);}
  pages((NH::UserSettings::ROWS+NH::Type::ROWS-1)/NH::Type::ROWS,first/NH::Type::ROWS);
- if(changed)footer("ENTER","SAVE","ESC","DISCARD");else footer("\1\2","CHANGE","\3\4","MENU");
+ if(changed)footer("ENTER","SAVE","ESC","DISCARD");else footer("S","SYSTEM","ENTER","SAVE");
  done();
 }
 
@@ -326,8 +326,8 @@ static void chargeScreen(uint32_t sample,uint8_t brightness){
 }
 
 // ---- H: the keys of whatever is on screen ----
-static constexpr KeyHelp helpCarousel[]={{"\1\2","CHOOSE A CARD"},{"ENTER","OPEN IT"},{"1 to 8","OPEN A MODULE"},{"9","ZIGBEE/THREAD"},{"0","MESHCORE"},{"G","GNSS"},{"M","FIND MESHCORE"},{"D","DICTIONARY"},{"A","ADVian SSH"},{"Fn+T","TERMINAL"}};
-static constexpr KeyHelp helpRx[]={{"ENTER","START OR STOP"},{"\1\2","OTHER PAGES"},{"\3\4","MESSAGE, DETAIL"},{"ESC","STOP, GO HOME"},{"S","STATUS TEXT"},{"V","VERSION TEXT"},{"Fn+T","TERMINAL"}};
+static constexpr KeyHelp helpCarousel[]={{"\1\2","CHOOSE A CARD"},{"ENTER","OPEN IT"},{"1 to 7","OPEN A MODULE"},{"Z","ZIGBEE/THREAD"},{"M","MESHCORE"},{"G","GNSS"},{"D","DICTIONARY"},{"A","ADVian SSH"},{"Fn+T","TERMINAL"}};
+static constexpr KeyHelp helpRx[]={{"ENTER","START OR STOP"},{"M","MESHCORE"},{"\1\2","OTHER PAGES"},{"\3\4","MESSAGE, DETAIL"},{"ESC","STOP, GO HOME"},{"S","STATUS TEXT"},{"V","VERSION TEXT"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpGnss[]={{"ENTER","START OR STOP"},{"\3\4","POSITION, HOME"},{"S","SAVE AS HOME"},{"\1\2","OTHER PAGES"},{"ESC","STOP, GO HOME"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpProfile[]={{"\3\4","CHOOSE A FIELD"},{"ENTER","NEXT VALUE"},{"\1\2","OTHER PAGES"},{"ESC","GO HOME"},{"Fn+T","TERMINAL"}};
 static constexpr KeyHelp helpText[]={{"T","WRITE OR EDIT"},{"ENTER","ARM FOR 30 s"},{"Y","SEND IF ARMED"},{"\1\2","OTHER PAGES"},{"\3\4","TX DETAIL"},{"ESC","HOME, KEEP TEXT"},{"USB","CLI IF NO TEXT"}};
@@ -339,7 +339,7 @@ static constexpr KeyHelp helpNfc[]={{"ENTER","ARM, THEN READ"},{"W","WRITE TEST 
 // The SENTINEL (C5 bridge) read-only menu. Every entry observes; none can mutate the C5 — those stay console-only.
 static constexpr KeyHelp helpWexp[]={{"L","LINK HEALTH"},{"I","C5 IDENTITY"},{"B","BLE BEACON"},{"H","SAVED HISTORY"},{"P","PING THE C5"},{"Z","ZIGBEE / THREAD"},{"\3\4","CARDS"},{"ESC","TERMINAL"}};
 static constexpr KeyHelp helpBle[]={{"ENTER","SCAN 5 s"},{"X","STOP"},{"\3\4","OTHER DEVICES"},{"ESC","GO HOME"}};
-static constexpr KeyHelp helpSettings[]={{"\3\4","CHOOSE"},{"\1\2","CHANGE VALUE"},{"ENTER","SAVE"},{"R","DEFAULT VALUES"},{"W","SET UP WI-FI"},{"ESC","HOME, NO SAVE"}};
+static constexpr KeyHelp helpSettings[]={{"\3\4","CHOOSE"},{"\1\2","CHANGE VALUE"},{"ENTER","SAVE"},{"S","SYSTEM STATUS"},{"R","DEFAULT VALUES"},{"W","SET UP WI-FI"},{"ESC","HOME, NO SAVE"}};
 static constexpr KeyHelp helpDictionary[]={{"\3\4","CHOOSE"},{"\1\2","OTHER TABS"},{"ENTER","WHAT IT DOES"},{"N","NEW SHORTCUT"},{"E","CHANGE YOURS"},{"DEL","REMOVE YOURS"},{"Fn+\3\4","NEXT PAGE"},{"ESC","GO BACK"}};
 static constexpr KeyHelp helpMesh[]={{"G","PAGER RX ONLY"},{"I","FIRST UNREAD"},{"ENTER","START/STOP RX"},{"L","SWITCH PROFILE"},{"\1\2","CONTACTS, INBOX"},{"\3\4","CHOOSE OR READ"},{"P","PUBLIC MESSAGE"},{"D","DIRECT MESSAGE"},{"A","ARM TX (LAB)"},{"V","SEND ADVERT"},{"USB","MESH TIME <utc>"},{"ESC","STOP, GO BACK"}};
 static constexpr KeyHelp helpZigbee[]={{"\1\2","THREAD TAB"},{"\3\4","JOB, FIRMWARE"},{"R","REFRESH"},{"S","SCAN"},{"E","ENERGY SCAN"},{"D","DEVICES"},{"N","NEIGHBORS"},{"A","REPORTS"},{"J","JOB RESULTS"},{"X","CANCEL JOB"},{"F","FORM NETWORK"},{"P","OPEN JOINING"},{"C","CLOSE JOINING"},{"L","LEAVE NETWORK"},{"ESC","GO BACK"}};
@@ -348,3 +348,4 @@ static constexpr KeyHelp helpList[]={{"\3\4","CHOOSE"},{"\1\2","OTHER PAGES"},{"
 static constexpr KeyHelp helpDevice[]={{"\3\4","ENDPOINT"},{"I","INTERVIEW"},{"B","READ BASIC"},{"S","READ STATE"},{"O","TURN ON"},{"F","TURN OFF"},{"T","TOGGLE"},{"R","REFRESH"},{"ESC","GO BACK"}};
 static_assert(helpFits(helpCarousel)&&helpFits(helpRx)&&helpFits(helpGnss)&&helpFits(helpProfile)&&helpFits(helpText)&&helpFits(helpWifi)&&helpFits(helpSurvey)&&helpFits(helpWeb)&&helpFits(helpSystem)&&helpFits(helpNfc)&&helpFits(helpBle)&&helpFits(helpSettings)&&helpFits(helpDictionary)&&helpFits(helpMesh)&&helpFits(helpZigbee)&&helpFits(helpThread)&&helpFits(helpList)&&helpFits(helpDevice),"a key name over 7 or an action over 15 characters does not fit its column");
 }
+

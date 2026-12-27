@@ -264,9 +264,8 @@ inline void menuFromList(const HelpList& h){
 }
 inline void menuCarousel(){
  static constexpr struct{const char* label;char c;} cards[]={
-  {"TERMINAL",'1'},{"WEXP / C5",'2'},{"NFC",'3'},{"LORA / GNSS",'4'},{"BLUETOOTH",'5'},
-  {"SYSTEM",'6'},{"NETWORK",'7'},{"SETTINGS",'8'},{"ZIGBEE/THREAD",'9'},{"MESHCORE",'0'},
-  {"DICTIONARY",'D'},{"GNSS",'G'},{"ADVian SSH",'A'}};
+  {"STANDALONE - WEXP32",'1'},{"ESP32-C5 BRIDGE",'2'},{"NFC",'3'},{"COMMUNICATIONS",'4'},
+  {"BLUETOOTH",'5'},{"NETWORK",'6'},{"SETTINGS",'7'}};
  menuCount=0;menuTitle="NIGHT HERON";
  for(const auto& e:cards)if(menuCount<24)menuItems[menuCount++]=MenuItem{e.label,"",e.c,false,false};
  if(menuSel>=menuCount)menuSel=0;
@@ -285,3 +284,4 @@ static void menuScreen(){
  done();
 }
 }
+
