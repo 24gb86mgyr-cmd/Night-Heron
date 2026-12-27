@@ -48,6 +48,12 @@ static void home(){
  if(Lk::stage!=Lk::Off){toast("SSH CLOSING");return;}
  active=true;view=Home;wantHistory=false;clearEdit();resetRows();invalidate();
 }
+// Reuse the authenticated SSH shell as the P4 keyboard and mirror.
+static void remote(){
+ if(!Net::station||WiFi.status()!=WL_CONNECTED){toast("CONNECT WI-FI FIRST");return;}
+ if(fieldBusy()||Survey::running||Web::active()){toast("STOP ACTIVE JOB");return;}
+ home();if(active){view=Host;wantHistory=false;}
+}
 static void history(){
  if(!Net::station||WiFi.status()!=WL_CONNECTED){toast("NO WI-FI LINK");return;}
  if(fieldBusy()||Survey::running||Web::active()){toast("STOP ACTIVE JOB");return;}
@@ -116,7 +122,7 @@ static void draw(){
   footer("W","WI-FI","ESC","BACK");
  }else if(view==Host||view==User||state==Lk::Password){
   header(wantHistory?"C5 HISTORY":"ADVian","SSH");
-  text(0,view==Host?"PI HOST / IPv4":view==User?"USERNAME":"PASSWORD",VIOLET);
+  text(0,view==Host?"SSH HOST / IPv4":view==User?"USERNAME":"PASSWORD",VIOLET);
   char mask[24];memset(mask,'*',23);mask[len>23?23:len]=0;
   bar(1,len?(view==Session?mask:edit):"_");
   text(2,view==Session?"SESSION ONLY":"PORT 22",MUTED);
@@ -124,7 +130,7 @@ static void draw(){
  }else if(state==Lk::Verify){
   header("ADVian","HOST KEY");
   for(int i=0;i<3;++i){char part[21]{};memcpy(part,Lk::fingerprint+20*i,20);text(i,part,IVORY);}
-  text(3,"CHECK ALL AGAINST PI",AMBER);footer("Y","MATCH","ESC","NO");
+  text(3,"CHECK HOST KEY",AMBER);footer("Y","MATCH","ESC","NO");
  }else if(state==Lk::Live){
   using namespace NH::Type;
   // The same console type and block cursor as the Terminal.
@@ -139,3 +145,4 @@ static void draw(){
  done();
 }
 }
+

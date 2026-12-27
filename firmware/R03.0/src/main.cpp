@@ -229,7 +229,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   if(!strcmp(original,"WEXP")||!strcmp(original,"C5 BRIDGE")||!strcmp(original,"ESP32-C5 BRIDGE"))snprintf(cmd,sizeof cmd,"MODE WEXP");
   if(compatMode==26&&!choosingMode){if(!strcmp(original,"LS")||!strcmp(original,"COMMANDS"))snprintf(cmd,sizeof cmd,"C5 COMMANDS");}
   if(!strncmp(cmd,"LOCAL ",6)){dispatch(cmd+6,out,false);return;}
-  if(!strcmp(cmd,"MODE")){choosingMode=true;out.add("Select mode:\n");for(unsigned i=0;i<26;++i)if(NH::compatModes[i].selectable)out.add("%u. %s\n",i+1,i==25?"ESP32-C5 BRIDGE":NH::compatModes[i].name);out.add("Mode Number > (or M <name>)\n");return;}
+  if(!strcmp(cmd,"MODE")){choosingMode=true;out.add("Select mode:\n");for(unsigned i=0;i<26;++i)out.add("%u. %s%s\n",i+1,i==25?"ESP32-C5 BRIDGE":NH::compatModes[i].name,NH::compatModes[i].selectable?"":" [unavailable]");out.add("Mode Number > (or M <name>)\n");return;}
   if(!choosingMode&&compatMode==26&&!strcmp(cmd,"HOST")){out.add("C5 gateway: 10.0.0.92:2323\n");return;}
   if(!strcmp(cmd,"MODE STATUS")){out.add("%u. %s / %s\n",compatMode,NH::compatModes[compatMode-1].name,NH::compatModes[compatMode-1].availability);return;}
   bool explicitMode=!strncmp(cmd,"MODE ",5)||!strcmp(cmd,"EXIT");
@@ -257,7 +257,7 @@ void dispatch(const char* raw,Reply& out,bool scoped=true){
   out.add("NIGHT HERON / BASICS\n");for(const auto& e:NH::basics)out.add("%-7s %s\n",e.key,e.what);
   if(scoped&&compatMode==24)out.add("LORA ALSO: INIT, RX\nNo automatic TX.\n");
   if(scoped&&compatMode==26)out.add("C5 ALSO: SCAN 24, SCAN 5\nRESULT, CHANNEL, TIME\nCAPS, HOST, COMMANDS\nFn+C: live C5 status\n");
-  out.add("Fn+T: Terminal anywhere\nFn+D: DICTIONARY card\nFn+up/down: history\n");
+  out.add("Fn+T: Terminal anywhere\nFn+D: DICT  Fn+R: P4 SSH\nFn+up/down: history\n");
  }
  else if(is("STOP")){const bool c5=C5::phase&&!C5::automatic,any=fieldBusy()||Survey::running||c5;if(Survey::running)Survey::stop();if(c5)C5::cancel();if(fieldBusy())fieldCancel();out.add(any?"Stopped.\n":"Nothing is running.\n");}
  else if(is("CD")||!strncmp(cmd,"CD ",3)||!strncmp(cmd,"OPEN ",5))out.add("CD opens cards on the Cardputer itself.\n");
@@ -544,7 +544,7 @@ void carouselScreen(){
  if(!frame.once){ // the sign is drawn once per card
   frame.once=true;const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;const uint16_t accent=i==NH::ZIGBEE_CARD?NEON:i==NH::MESHCORE_CARD?VIOLET:SIGNAL;auto& d=M5Cardputer.Display;
   d.pushImage((NH::Type::W-int(NHCarousel::WIDTH))/2,TOP,NHCarousel::WIDTH,ROWS,reinterpret_cast<const lgfx::rgb565_t*>(cardArt(i)+SKIP*NHCarousel::WIDTH));
-  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":NHLab::modules[i].title;const size_t len=strlen(title);
+  const char* title=extra?NH::extraNames[n]:i==0?"Standalone - WEXP32":i==1?"ESP32-C5 BRIDGE":i==3?"Communications":NHLab::modules[i].title;const size_t len=strlen(title);
   const Ink k{title,len,(NH::Type::W-NH::Type::wide(NH::Type::Title,title,len))/2,accent,accent};strip(NH::Type::Title,0,NAME,NH::Type::W,DOTS-NAME,NAME,&k,1);
   for(int w=0;w<2;++w){d.drawLine(15+w,46,8+w,54,AMBER);d.drawLine(8+w,54,15+w,62,AMBER);d.drawLine(224+w,46,231+w,54,AMBER);d.drawLine(231+w,54,224+w,62,AMBER);}
   constexpr int step=224/int(NH::DECK_CARDS);for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==i?accent:RULE);
@@ -871,7 +871,15 @@ static bool terminalShortcut(char c){
  if(c!='C'&&c!='S'&&c!='V')return false;
  commandOverlay=true;compatMode=1;choosingMode=false;const char cmd[2]={c,0};auto& r=panelReply;r.len=0;r.text[0]=0;dispatch(cmd,r);const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);return true;
 }
-static void openCard(uint8_t card){deck.select(card,nav.selected);if(deck.extra){nav.home();deck.enter();if(card==NH::DICTIONARY_CARD)DictUi::enter();}else enterInstrument();}
+static void openCard(uint8_t card){
+ if(card==NH::DICTIONARY_CARD){
+  deck.reset();
+  if(!nav.inMode||nav.mode()!=NH::Mode::Standalone){nav.selected=uint8_t(NH::Mode::Standalone);enterInstrument();}
+  auto& r=panelReply;r.len=0;r.text[0]=0;dispatch("DICT",r);
+  const uint32_t before=scrollback.appended;scrollback.append(r.text);showFrom(before);return;
+ }
+ deck.select(card,nav.selected);if(deck.extra){nav.home();deck.enter();}else enterInstrument();
+}
 #include "Advian.h"
 static void carouselKeys(char c,bool enter,int dx,int dy){
  if(c=='A'){ADVian::home();return;}
@@ -1133,8 +1141,11 @@ void keyboardTick(){
   }else commandOverlay=!commandOverlay;return;}}
  // Fn+C toggles the live C5 screen, in WEXP only, so it cannot collide with Fn+T in other modes.
  if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Wexp){for(char c:keys.word)if(c=='c'||c=='C'){wexpStatus=!wexpStatus;terminalValid=false;dirty=true;return;}}
- // Fn+D opens the DICTIONARY card from the Terminal and comes back to it.
- if(!deck.extra&&keys.fn&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){DictUi::fromTerminal=true;openCard(NH::DICTIONARY_CARD);return;}}
+ if(!deck.extra&&keys.fn&&nav.inMode&&nav.mode()==NH::Mode::Standalone&&!commandOverlay){
+  for(char c:keys.word)if(c=='r'||c=='R'){ADVian::remote();return;}
+ }
+ // Fn+D prints the dictionary in the terminal.
+ if(!deck.extra&&keys.fn&&nav.inMode&&(nav.mode()==NH::Mode::Standalone||nav.mode()==NH::Mode::Wexp)&&!commandOverlay){for(char c:keys.word)if(c=='d'||c=='D'){openCard(NH::DICTIONARY_CARD);return;}}
  // M5Cardputer 1.1.1 exposes Fn plus ordinary key characters, not arrow flags.
  int dx=0,dy=0;bool escape=false;
  // The ADV prints its arrows on , . ; and / (Navigation.h, arrowFor). While a command is being typed they must be
@@ -1196,6 +1207,7 @@ void keyboardTick(){
   }
   char cmd[MAX_CMD+1];snprintf(cmd,sizeof cmd,"%s",keyboard.draft);char normalized[MAX_CMD+1];snprintf(normalized,sizeof normalized,"%s",cmd);for(char* p=normalized;*p;++p)*p=toupper((unsigned char)*p);
   if(!strcmp(normalized,"MENU")){choosingMode=false;keyboard.reset();if(commandOverlay){commandOverlay=false;dictionaryEdit=false;}else nav.home();return;}
+  if(!strcmp(normalized,"P4")||!strcmp(normalized,"P4 REMOTE")){keyboard.reset();ADVian::remote();return;}
   if(!strcmp(normalized,"CLS")||!strcmp(normalized,"CLEAR")){scrollback.clear();keyboard.clear();localError=false;scrollback.append("Screen cleared. H for help.");return;}
   // Local-interactive-only navigation shortcuts (PHOSPHOR-Spec section B). These move the
   // deck/carousel directly and are never routed through dispatch(), so USB automation and
@@ -1281,13 +1293,13 @@ void localC5Tick(){
 struct TermLine{char s[NH::Type::COLS+1];uint8_t kind;int8_t cursor;};
 enum:uint8_t{T_BLANK,T_OUT,T_IN,T_HINT};
 static void termPaint(int r,const TermLine& l){
- using namespace NH::Type;const int y=TERM_TOP+r*TERM_H;const size_t n=strlen(l.s);uint16_t color[COLS+1];for(auto& c:color)c=IVORY;
+ using namespace NH::Type;const int y=TERM_TOP+r*TERM_H;const size_t n=strlen(l.s);uint16_t color[COLS+1];for(auto& c:color)c=SIGNAL;
  if(l.kind==T_IN&&!strncmp(l.s,"heron@",6)){ // green user@host, blue path
   const char* colon=strchr(l.s,':');const char* end=strchr(l.s,'$');
-  if(colon&&end&&end>colon){for(const char* p=l.s;p<colon;++p)color[p-l.s]=SIGNAL;for(const char* p=colon+1;p<end;++p)color[p-l.s]=VIOLET;}
- }else if(l.kind==T_HINT)for(auto& c:color)c=AMBER;
+  if(colon&&end&&end>colon){for(const char* p=l.s;p<colon;++p)color[p-l.s]=SIGNAL;for(const char* p=colon+1;p<end;++p)color[p-l.s]=SIGNAL;}
+ }else if(l.kind==T_HINT)for(auto& c:color)c=SIGNAL;
  else if(l.kind==T_OUT){
-  if(!strncmp(l.s,"ERR",3)||!strncmp(l.s,"BUSY",4)||!strncmp(l.s,"Unknown",7))for(auto& c:color)c=AMBER;
+  if(!strncmp(l.s,"ERR",3)||!strncmp(l.s,"BUSY",4)||!strncmp(l.s,"Unknown",7))for(auto& c:color)c=SIGNAL;
   else for(size_t i=1;i+1<n;++i)if(l.s[i]=='='||(l.s[i]==':'&&l.s[i+1]==' ')){for(size_t j=i+1;j<n;++j)color[j]=SIGNAL;break;} // Label: value
  }
  Ink k[COLS];unsigned inks=0;
@@ -1296,7 +1308,7 @@ static void termPaint(int r,const TermLine& l){
   size_t b=a+1;while(b<n&&color[b]==color[a]&&int(b)!=l.cursor)++b;k[inks++]={l.s+a,b-a,LEFT+int(a)*Term.w,color[a],color[a]};a=b;
  }
  strip(Term,0,y,W,TERM_H,y,k,inks);
- if(l.cursor>=0){const int x=LEFT+int(l.cursor)*Term.w;M5Cardputer.Display.fillRect(x,y,Term.w,Term.base+2,NEON);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(Term,x,y,l.s+l.cursor,1,BG,NEON,Term.base+2);}
+ if(l.cursor>=0){const int x=LEFT+int(l.cursor)*Term.w;M5Cardputer.Display.fillRect(x,y,Term.w,Term.base+2,SIGNAL);if(size_t(l.cursor)<n&&l.s[l.cursor]!=' ')put(Term,x,y,l.s+l.cursor,1,BG,SIGNAL,Term.base+2);}
 }
 // What a board tells you when you log in.
 static void motd(){
@@ -1417,3 +1429,4 @@ void loop(){
  if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::System||Console::nav.mode()==NH::Mode::Radio||(Console::nav.mode()==NH::Mode::Network&&Console::consolePage)||(Console::nav.mode()==NH::Mode::Wexp&&Console::wexpStatus))&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||Web::active()||counting)){lastSystemRefresh=now;dirty=true;}
  Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==1&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=3&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=NH::panelRefreshMs(Console::fieldBusy()||Survey::running||C5::phase)){lastDeckDraw=now;dirty=true;}}Console::toastTick(now);if(Console::escPending&&now-Console::escAt>Console::ESC_AGAIN_MS){Console::escPending=false;dirty=true;}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
 }
+

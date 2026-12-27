@@ -5,7 +5,7 @@ namespace NH {
 // The carousel: the eight cards of the shared Lab contract, then three of PHOSPHOR's own. New cards go last, so
 // that no other card moves. 4CAST, CONSOLE and the live C5 screen have no card: they are in the Terminal,
 // NETWORK and WEXP.
-constexpr uint8_t BASE_CARDS=8, DECK_CARDS=11;
+constexpr uint8_t BASE_CARDS=8, DECK_CARDS=10;
 // Name the extra cards: two shortcuts kept pointing at old slot numbers when cards were removed.
 constexpr uint8_t ZIGBEE_CARD=BASE_CARDS, MESHCORE_CARD=BASE_CARDS+1, DICTIONARY_CARD=BASE_CARDS+2;
 struct LocalDeck {
@@ -17,8 +17,8 @@ struct LocalDeck {
  void back(){open=false;}
  void reset(){extra=0;open=false;}
 };
-constexpr const char* extraNames[]={"ZIGBEE/THREAD","MESHCORE","DICTIONARY"};
-constexpr const char* extraDetails[]={"Zigbee / Thread instrument","LoRa mesh / local chat","Short commands, all commands, yours"};
+constexpr const char* extraNames[]={"ZIGBEE/THREAD","MESHCORE"};
+constexpr const char* extraDetails[]={"Zigbee / Thread instrument","LoRa mesh / local chat"};
 // CD <name>: every name people use for a card. -1 if there is none.
 constexpr int GNSS_PAGE=100; // GNSS is a page of the RADIO card
 inline int cardFor(const char* name){
@@ -28,3 +28,4 @@ inline int cardFor(const char* name){
 }
 static_assert(sizeof(extraNames)/sizeof(extraNames[0])==DECK_CARDS-BASE_CARDS,"deck count");
 }
+
