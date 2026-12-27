@@ -114,7 +114,7 @@ static bool enterWas=false;
 static bool escWas=false;
 static bool aliasStore(const NH::UserAliases& v){Preferences p;if(!PowerStats::monitor.allow()||!p.begin("nh-alias",false))return false;bool ok=p.putBytes("table",&v,sizeof v)==sizeof v;p.end();return ok;}
 static void loadAliases(){Preferences p;if(p.begin("nh-alias",true)){if(p.getBytesLength("table")==sizeof userAliases){p.getBytes("table",&userAliases,sizeof userAliases);if(!userAliases.valid())userAliases.repair();}p.end();}}
-static uint8_t settingsRow=0;static bool dictionaryEdit=false;static uint8_t systemPage=0;
+static bool systemFromSettings=false;static uint8_t settingsRow=0;static bool dictionaryEdit=false;static uint8_t systemPage=0;
 static void applySettings(){nav.bootMs=uint32_t(settings.bootSeconds)*1000;nav.idleMs=uint32_t(settings.idleSeconds)*1000;dirty=true;}
 static void loadSettings(){Preferences p;NH::UserSettings v;NH::DeviceSettings old;if(p.begin("nh-ui",true)){if(p.getBytesLength("config2")==sizeof v&&p.getBytes("config2",&v,sizeof v)==sizeof v&&v.valid())settings=v;else if(p.getBytesLength("config")==sizeof old&&p.getBytes("config",&old,sizeof old)==sizeof old&&old.valid())settings.migrate(old);p.end();}applySettings();}
 static bool saveSettings(){if(!settingsDraft.valid()||!PowerStats::monitor.allow())return false;Preferences p;if(!p.begin("nh-ui",false))return false;bool ok=p.putBytes("config2",&settingsDraft,sizeof settingsDraft)==sizeof settingsDraft;p.end();if(ok){settings=settingsDraft;applySettings();}return ok;}
@@ -539,7 +539,8 @@ static const uint16_t* cardArt(unsigned card){
 }
 void carouselScreen(){
  constexpr int TOP=22,NAME=87,DOTS=111;constexpr unsigned SKIP=4,ROWS=64; // rows of the art that carry light
- const unsigned i=deck.index(nav.selected);char b[12];snprintf(b,sizeof b,"%02u/%02u",i+1,unsigned(NH::DECK_CARDS));
+ if(!deck.extra&&nav.selected==uint8_t(NH::Mode::System))nav.selected=uint8_t(NH::Mode::Settings);
+ const unsigned i=deck.index(nav.selected),v=NH::visibleIndex(i);char b[12];snprintf(b,sizeof b,"%02u/%02u",v+1,unsigned(NH::VISIBLE_CARDS));
  footPlate=BG;screen(PG_CAROUSEL+i);header("NIGHT HERON",b);
  if(!frame.once){ // the sign is drawn once per card
   frame.once=true;const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;const uint16_t accent=i==NH::ZIGBEE_CARD?NEON:i==NH::MESHCORE_CARD?VIOLET:SIGNAL;auto& d=M5Cardputer.Display;
@@ -548,7 +549,7 @@ void carouselScreen(){
   const auto& face=NH::Type::wide(NH::Type::Title,title,len)<=NH::Type::W-8?NH::Type::Title:NH::Type::Body;
   const Ink k{title,len,(NH::Type::W-NH::Type::wide(face,title,len))/2,accent,accent};strip(face,0,NAME,NH::Type::W,DOTS-NAME,NAME,&k,1);
   for(int w=0;w<2;++w){d.drawLine(15+w,46,8+w,54,AMBER);d.drawLine(8+w,54,15+w,62,AMBER);d.drawLine(224+w,46,231+w,54,AMBER);d.drawLine(231+w,54,224+w,62,AMBER);}
-  constexpr int step=224/int(NH::DECK_CARDS);for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::DECK_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==i?accent:RULE);
+  constexpr int step=224/int(NH::VISIBLE_CARDS);for(unsigned j=0;j<NH::VISIBLE_CARDS;++j)d.fillRect((NH::Type::W-step*int(NH::VISIBLE_CARDS)+4)/2+int(j)*step,DOTS,step-4,3,j==v?accent:RULE);
  }
  footer("ENTER","OPEN","\3\4","MENU");done();footPlate=PAPER;
 }
@@ -618,7 +619,7 @@ static void meshCoreKey(bool escape,bool del,bool enter,int dx,int dy,char force
   if(!dm)memcpy(meshPublicDraft,draft,draftLen+1);
   return;
  }
- if(escape){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back();return;}
+ if(escape){if(active()||pendingField==FieldOp::Mesh)fieldCancel();deck.back(nav.selected);return;}
  if(del){toast("ESC TWICE TO LEAVE");return;}
  if(dx){page=unsigned((int(page)+dx+3)%3);return;}
  if(dy){
@@ -888,10 +889,11 @@ static void carouselKeys(char c,bool enter,int dx,int dy){
  if(dy){openMenu();return;}                      // up/down drop the full card list
  if(enter){openCard(uint8_t(deck.index(nav.selected)));return;}
  if(c=='G'){openCard(uint8_t(NH::Mode::Radio));radioPage=NH::RadioPage::Position;return;}
- if(c=='M'){if(deck.index(nav.selected)==NH::MESHCORE_CARD)toast("ENTER OPENS MESHCORE");deck.select(NH::MESHCORE_CARD,nav.selected);return;}
+ if(c=='M'){openCard(NH::MESHCORE_CARD);return;}
+ if(c=='Z'){openCard(NH::ZIGBEE_CARD);return;}
  if(c=='D'){openCard(NH::DICTIONARY_CARD);return;}
- // 1-9 then 0, in carousel order; the eleventh card is D. A digit past the last module used to index off the module table.
- if(c>='0'&&c<='9'){const uint8_t card=uint8_t(c=='0'?9:c-'1');if(card<NH::DECK_CARDS)openCard(card);else unused();return;}
+ // Number keys select visible parent modules in carousel order.
+ if(c>='0'&&c<='9'){const uint8_t card=uint8_t(c=='0'?9:c-'1');if(card<NH::VISIBLE_CARDS)openCard(NH::visibleCards[card]);else unused();return;}
  unused();
 }
 static void settingsKeys(char c,bool back,bool enter,int dx,int dy){
@@ -899,6 +901,7 @@ static void settingsKeys(char c,bool back,bool enter,int dx,int dy){
  if(dy){if((dy<0&&settingsRow==0)||(dy>0&&settingsRow+1>=NH::UserSettings::ROWS)){openMenu();return;}settingsRow=uint8_t(int(settingsRow)+dy);return;}
  if(dx){const auto before=settingsDraft;settingsDraft.change(settingsRow,dx);if(!memcmp(&before,&settingsDraft,sizeof before))toast("ALREADY AT ITS LIMIT");return;}
  if(enter){toast(saveSettings()?"SAVED":"SAVE FAILED / NOT APPLIED");return;}
+ if(c=='S'){if(memcmp(&settingsDraft,&settings,sizeof settings)){toast("SAVE OR DISCARD FIRST");return;}systemFromSettings=true;openCard(uint8_t(NH::Mode::System));return;}
  if(c=='R'){settingsDraft=NH::UserSettings{};toast("DEFAULTS. ENTER SAVES");}
  else if(c=='W'){if(!fieldBusy()&&!Web::active()){nav.selected=uint8_t(NH::Mode::Network);enterInstrument();Net::beginInput();}else toast(busyWhy());}
  else unused();
@@ -975,6 +978,7 @@ static void systemKeys(char c,bool enter,int dx,int dy,uint32_t now){
  if(!terminalShortcut(c))unused();
 }
 static void radioKeys(char c,bool enter,int dx,int dy,uint32_t now){
+ if(c=='M'){if(BenchRadio::active()||BenchGps::active||radioQueued()){toast("STOP RADIO FIRST");return;}openCard(NH::MESHCORE_CARD);return;}
  if(dx){
   if(BenchRadio::active()||BenchGps::active||radioQueued()){toast(BenchGps::active?"STOP GNSS FIRST: ENTER":"STOP RADIO FIRST: ENTER");return;}
   radioPage=NH::radioPageMove(radioPage,dx);BenchRadio::txGuard.clear();radioNotice[0]=0;return;
@@ -1036,6 +1040,10 @@ static void instrumentDispatch(char c,bool back,bool enter,int dx,int dy,uint32_
   if(mode==NH::Mode::Nfc){nfcGuard.clear();if(pendingField==FieldOp::NfcRead||pendingField==FieldOp::NfcWrite||pendingField==FieldOp::NfcEmu)pendingField=FieldOp::None;Nfc::leave();}
   if(mode==NH::Mode::Ble){if(pendingField==FieldOp::Ble)pendingField=FieldOp::None;BenchBle::cancel();}
   if(mode==NH::Mode::Radio){if(radioQueued())pendingField=FieldOp::None;BenchRadio::txGuard.clear();BenchRadio::txLen=0;if(BenchRadio::active()||BenchRadio::switchEnabled)BenchRadio::stop();BenchGps::stop();}
+  if(mode==NH::Mode::System){
+   nav.selected=uint8_t(NH::Mode::Settings);
+   if(systemFromSettings){systemFromSettings=false;enterInstrument();return;}
+  }
   nav.home();return;
  }
  switch(mode){
@@ -1165,7 +1173,7 @@ void keyboardTick(){
   if(deck.extra==2){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
   if(deck.extra==1&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
   if(deck.extra==3){DictUi::keys(keys,dx,dy,enterEdge,escape);return;}
-  if(escape)deck.back();else if(keys.del)toast("ESC TWICE TO LEAVE");else unused();
+  if(escape)deck.back(nav.selected);else if(keys.del)toast("ESC TWICE TO LEAVE");else unused();
   return;
  }
  if(!commandOverlay&&!nav.inMode){if(pressed)carouselKeys(letter(keys),enterEdge,dx,dy);return;}
@@ -1227,6 +1235,8 @@ void keyboardTick(){
   }
   if(!strcmp(normalized,"NFC")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;nav.selected=uint8_t(NH::Mode::Nfc);enterInstrument();return;}
   if(!strcmp(normalized,"GPS")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::Radio);enterInstrument();radioPage=NH::RadioPage::Position;return;}
+  if(!strcmp(normalized,"ZIGBEE")||!strcmp(normalized,"THREAD")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::ZIGBEE_CARD);return;}
+  if(!strcmp(normalized,"MESHCORE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;openCard(NH::MESHCORE_CARD);return;}
   if(!strcmp(normalized,"MESH")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.select(NH::MESHCORE_CARD,nav.selected);deck.enter();return;}
   if(!strcmp(normalized,"ARCHIVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;return;}
   if(!strcmp(normalized,"SAVE")){keyboard.reset();commandOverlay=false;dictionaryEdit=false;deck.reset();nav.selected=uint8_t(NH::Mode::System);enterInstrument();systemPage=4;if(sdBlocked()){archive.last=NH::ArchiveState::Busy;if(sdFault())toast(sdFault());}else archive.save(evidence);return;}
