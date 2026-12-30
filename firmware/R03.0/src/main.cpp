@@ -401,8 +401,8 @@ void serialTick(){
 constexpr uint16_t rgb565(unsigned r,unsigned g,unsigned b){return uint16_t(((r&248)<<8)|((g&252)<<3)|(b>>3));}
 constexpr uint16_t BG=0, PAPER=0, DARK=0;
 constexpr uint16_t IVORY=rgb565(237,246,252), WHITE=IVORY, MUTED=rgb565(166,188,205);
-constexpr uint16_t AMBER=rgb565(255,191,80), SIGNAL=rgb565(75,255,155), RED=NHLab::DANGER, VIOLET=rgb565(91,210,255), NEON=rgb565(245,86,235);
-constexpr uint16_t RULE=rgb565(41,71,93), ACTIVE=rgb565(28,58,77);
+constexpr uint16_t AMBER=rgb565(255,191,80), SIGNAL=rgb565(75,255,155), RED=NHLab::DANGER, VIOLET=rgb565(91,210,255), NEON=rgb565(0,229,255);
+constexpr uint16_t RULE=rgb565(28,85,54), ACTIVE=rgb565(12,48,30);
 void ink(int x,int y,const char* s,uint16_t color,uint16_t bg,int size=1){
  auto& d=M5Cardputer.Display;if(x<0||x>=240||y<0||y+8*size>135)return;
  char buf[41]{};unsigned cap=(240-x)/(6*size);if(cap>40)cap=40;unsigned n=0;while(s[n]&&n<cap){buf[n]=s[n];++n;}buf[n]=0;
@@ -994,20 +994,20 @@ void localC5Tick(){
  if(C5::phase&&!C5::automatic)return;
  localC5Pending=false;char summary[180];snprintf(summary,sizeof summary,"%s: %s (%lu ms)",C5::last,C5::status,(unsigned long)C5::elapsed);scrollback.append(summary);if(C5::frame.done){scrollback.append(C5::frame.text);if(C5::frame.truncated)scrollback.append("C5 response truncated");}dirty=true;
 }
-// 25% larger native bitmap glyphs on an explicit eight-pixel cell grid.
-// Scrollback wraps at 29 columns; no truncation from increasing the font.
+// Native bitmap glyphs on an explicit six-pixel cell grid.
+// Scrollback wraps at 38 columns with 14 visible rows.
 void terminalInk(int x,int y,const char* s,uint16_t c){
- auto& d=M5Cardputer.Display;d.setTextSize(1.25f,1.25f);d.setTextColor(c,0);
- for(unsigned i=0;s[i]&&i<NH::LargeScrollback::COLS;++i){d.setCursor(x+int(i)*8,y);d.print(s[i]);}d.setTextSize(1);
+ auto& d=M5Cardputer.Display;d.setTextSize(1);d.setTextColor(c,0);
+ for(unsigned i=0;s[i]&&i<NH::LargeScrollback::COLS;++i){d.setCursor(x+int(i)*6,y);d.print(s[i]);}d.setTextSize(1);
 }
 void statusScreen(){auto& d=M5Cardputer.Display;
- const uint16_t green=settings.highContrast?SIGNAL:rgb565(99,196,72),pink=NEON,black=0;
- static char previous[NH::LargeScrollback::VIEW][NH::LargeScrollback::COLS+1]{};static bool colors[NH::LargeScrollback::VIEW]{};static char oldPrompt[40]{};static size_t oldCursor=99;static uint8_t oldBright=0;
+ const uint16_t green=settings.highContrast?SIGNAL:rgb565(57,255,136),pink=NEON,black=0;
+ static char previous[NH::LargeScrollback::VIEW][NH::LargeScrollback::COLS+1]{};static bool colors[NH::LargeScrollback::VIEW]{};static char oldPrompt[48]{};static size_t oldCursor=99;static uint8_t oldBright=0;
  if(!terminalValid){d.setBrightness(activeBrightness());oldBright=activeBrightness();d.fillScreen(black);memset(previous,0,sizeof previous);oldPrompt[0]=0;oldCursor=99;d.drawFastHLine(0,119,240,NEON);terminalValid=true;}
  if(oldBright!=activeBrightness()){d.setBrightness(activeBrightness());oldBright=activeBrightness();}
- size_t first=scrollback.start();for(size_t i=0;i<NH::LargeScrollback::VIEW;++i){const char* row=scrollback.at(first+i);bool input=scrollback.isInput(first+i);if(strcmp(previous[i],row)||colors[i]!=input){d.fillRect(0,2+i*10,240,10,black);terminalInk(4,2+i*10,row,input?pink:(i%2?IVORY:green));snprintf(previous[i],sizeof previous[i],"%s",row);colors[i]=input;}}
- char prompt[40];const char* name=choosingMode?"MODE":promptName();size_t prefix=strlen(name)+2,cap=NH::LargeScrollback::COLS-prefix;size_t tail=keyboard.pos>cap?keyboard.pos-cap:0;snprintf(prompt,sizeof prompt,"%s> %.*s",name,int(cap),keyboard.draft+tail);size_t cursor=prefix+keyboard.pos-tail;
- if(strcmp(oldPrompt,prompt)||oldCursor!=cursor){d.fillRect(0,120,240,15,black);terminalInk(4,122,prompt,pink);d.drawFastHLine(4+int(cursor)*8,133,4,pink);snprintf(oldPrompt,sizeof oldPrompt,"%s",prompt);oldCursor=cursor;}
+ size_t first=scrollback.start();for(size_t i=0;i<NH::LargeScrollback::VIEW;++i){const char* row=scrollback.at(first+i);bool input=scrollback.isInput(first+i);if(strcmp(previous[i],row)||colors[i]!=input){d.fillRect(0,2+i*8,240,8,black);terminalInk(4,2+i*8,row,input?pink:(i%2?IVORY:green));snprintf(previous[i],sizeof previous[i],"%s",row);colors[i]=input;}}
+ char prompt[48];const char* name=choosingMode?"MODE":promptName();size_t prefix=strlen(name)+2,cap=NH::LargeScrollback::COLS-prefix;size_t tail=keyboard.pos>cap?keyboard.pos-cap:0;snprintf(prompt,sizeof prompt,"%s> %.*s",name,int(cap),keyboard.draft+tail);size_t cursor=prefix+keyboard.pos-tail;
+ if(strcmp(oldPrompt,prompt)||oldCursor!=cursor){d.fillRect(0,120,240,15,black);terminalInk(4,122,prompt,pink);d.drawFastHLine(4+int(cursor)*6,133,4,pink);snprintf(oldPrompt,sizeof oldPrompt,"%s",prompt);oldCursor=cursor;}
 }
 void displayTick(uint32_t now){
  nav.tick(now);if(!displayOK)return;auto next=nav.state(now);

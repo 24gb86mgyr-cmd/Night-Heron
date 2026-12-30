@@ -16,7 +16,7 @@ template<size_t R=96,size_t V=13,size_t C=37> struct BasicScrollback {
  const char* at(size_t i)const{return i<count?rows[(first+i)%ROWS]:"";}
 };
 using Scrollback=BasicScrollback<>;
-using LargeScrollback=BasicScrollback<96,11,29>;
+using LargeScrollback=BasicScrollback<96,14,38>;
 using PanelScrollback=BasicScrollback<32,10>;
 struct KeyboardLine {
  static constexpr size_t LIMIT=127, HISTORY=12;
