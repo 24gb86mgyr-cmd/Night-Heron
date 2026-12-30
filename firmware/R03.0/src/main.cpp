@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <M5Cardputer.h>
 #include "AdvianSSH.h"
+#include "AdvUplinkPort.h"
 #include <esp_system.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
@@ -889,6 +890,63 @@ static void openCard(uint8_t card){
  deck.select(card,nav.selected);if(deck.extra){nav.home();deck.enter();}else enterInstrument();
 }
 #include "Advian.h"
+
+// Dedicated, opt-in local keyboard view for the authenticated P4 A1 endpoint.
+// The old ADVian SSH/relay commands remain unchanged.
+namespace P4Key {
+using NHAdvPort::Phase;
+static bool view=false,revoked=false;
+static NHAdvPort::Status shown{};
+static bool eligible(){
+ return displayOK&&Net::station&&WiFi.status()==WL_CONNECTED&&!Net::input&&!Net::joining&&!Net::pending&&
+        !fieldBusy()&&!Survey::running&&!Web::active()&&PowerStats::monitor.allow()&&
+        nav.state(millis())==NH::Screen::Status&&!ADVian::active;
+}
+static void begin(const char* host){
+ if(!NHAdvPort::configured()){toast("P4 KEY NOT PROVISIONED");return;}
+ if(!eligible()){toast("CONNECT WI-FI / STOP ACTIVE JOB");return;}
+ if(!NHAdvPort::start(host)){toast("P4 KEY: CHECK IPv4 OR WAIT");return;}
+ view=true;revoked=false;shown=NHAdvPort::status();toastEnd();invalidate();dirty=true;
+}
+static void stop(){NHAdvPort::cancel();view=false;revoked=false;invalidate();dirty=true;}
+static void abort(){NHAdvPort::cancel();revoked=true;dirty=true;}
+static void tick(){
+ if(!view)return;
+ if(!revoked&&!eligible())abort();
+ const auto s=NHAdvPort::status();
+ if(s.phase!=shown.phase||s.comparison!=shown.comparison){shown=s;dirty=true;}
+}
+static void key(const Keys& keys,bool enter,bool escape){
+ if(escape){stop();return;}
+ if(revoked)return;
+ const auto s=NHAdvPort::status();
+ if(s.phase==Phase::Compare){if(enter)NHAdvPort::approve();return;}
+ if(s.phase!=Phase::Active)return;
+ // Every supported action comes from keyboardTick's existing physical edge
+ // filter. Unsupported/ambiguous edits revoke rather than silently truncate.
+ NHLink::Kind kind=NHLink::Kind::Text;uint8_t text=0;
+ unsigned actions=unsigned(enter)+unsigned(keys.del);
+ if(!keys.word.empty())actions+=unsigned(keys.word.size());
+ if(!actions)return; // modifier alone
+ if(actions!=1||keys.ctrl){abort();return;}
+ if(enter)kind=NHLink::Kind::Enter;
+ else if(keys.del)kind=NHLink::Kind::Backspace;
+ else{
+  const char c=keys.word[0];
+  if(keys.fn){
+   auto a=NH::arrowFor(c);
+   if(a.dx<0&&!a.dy)kind=NHLink::Kind::Left;
+   else if(a.dx>0&&!a.dy)kind=NHLink::Kind::Right;
+   else{abort();return;}
+  }else{
+   if(uint8_t(c)<32||uint8_t(c)>126){abort();return;}
+   text=uint8_t(c);
+  }
+ }
+ if(!NHAdvPort::key(kind,text))abort();
+}
+}
+
 static void carouselKeys(char c,bool enter,int dx,int dy){
  if(c=='A'){ADVian::home();return;}
  if(dx){deck.move(dx,nav.selected);return;}      // left/right walk the signs
@@ -1115,6 +1173,7 @@ void keyboardTick(){
  const uint32_t now=millis();dirty=true;
  // The key that wakes the display does nothing else, and TX armed before the sleep does not stay armed.
  if(!nav.acceptKey(now)){BenchRadio::txGuard.clear();trace.note="WAKE/SPLASH";return;}
+ if(P4Key::view){P4Key::key(keys,enterEdge,escEdge);return;}
  if(ADVian::active){toastEnd();ADVian::key(keys,enterEdge,escDown);return;}
  toastEnd(); // the answer to the previous key
  if(helpOpen){
@@ -1222,6 +1281,8 @@ void keyboardTick(){
   }
   char cmd[MAX_CMD+1];snprintf(cmd,sizeof cmd,"%s",keyboard.draft);char normalized[MAX_CMD+1];snprintf(normalized,sizeof normalized,"%s",cmd);for(char* p=normalized;*p;++p)*p=toupper((unsigned char)*p);
   if(!strcmp(normalized,"MENU")){choosingMode=false;keyboard.reset();if(commandOverlay){commandOverlay=false;dictionaryEdit=false;}else nav.home();return;}
+  if(!strcmp(normalized,"P4 KEY")){keyboard.reset();toast("P4 KEY <IPv4 ADDRESS>");return;}
+  if(!strncmp(normalized,"P4 KEY ",7)){keyboard.reset();P4Key::begin(cmd+7);return;}
   if(!strcmp(normalized,"P4")||!strcmp(normalized,"P4 REMOTE")){keyboard.reset();ADVian::remote();return;}
   if(!strcmp(normalized,"CLS")||!strcmp(normalized,"CLEAR")){scrollback.clear();keyboard.clear();localError=false;scrollback.append("Screen cleared. H for help.");return;}
   // Local-interactive-only navigation shortcuts (PHOSPHOR-Spec section B). These move the
@@ -1349,12 +1410,36 @@ static void motd(){
 static bool greeted=false;
 void statusScreen(){
  using namespace NH::Type;using SB=NH::LargeScrollback;static_assert(COLS==SB::COLS,"one line of text, one line of console");
- if(nav.mode()==NH::Mode::Wexp&&wexpStatus){wexpStatusScreen();return;}
+ if(!P4Key::view&&nav.mode()==NH::Mode::Wexp&&wexpStatus){wexpStatusScreen();return;}
  if(!greeted){greeted=true;if(!scrollback.count)motd();}
  auto& d=M5Cardputer.Display;static TermLine shownLines[TERM_LINES];static uint8_t oldBright=0;const uint8_t light=activeBrightness();
  if(!terminalValid||frame.page!=PG_TEXT){frame=Frame{};frame.page=PG_TEXT;d.setBrightness(oldBright=light);d.fillScreen(BG);memset(shownLines,0,sizeof shownLines);for(auto& l:shownLines)l.cursor=-1;terminalValid=true;}
  if(oldBright!=light)d.setBrightness(oldBright=light);
  TermLine want[TERM_LINES];memset(want,0,sizeof want);for(auto& l:want)l.cursor=-1;
+ if(P4Key::view){
+  using NHAdvPort::Phase;
+  const auto st=NHAdvPort::status();
+  auto line=[&](unsigned i,const char* text,uint8_t kind=T_OUT){
+   if(i<TERM_LINES){snprintf(want[i].s,sizeof want[i].s,"%s",text);want[i].kind=kind;}
+  };
+  line(0,"P4 / DIRECT WIRELESS KEYBOARD",T_IN);
+  line(2,P4Key::revoked?"LINK CLOSED / NO RETRIES":
+   st.phase==Phase::Connecting?"ESTABLISHING ENCRYPTED LINK":
+   st.phase==Phase::Offer?"WAITING FOR P4 OFFER":
+   st.phase==Phase::Compare?"COMPARE CODE ON P4":
+   st.phase==Phase::ReadyWait?"APPROVE ON P4 TOUCHSCREEN":
+   st.phase==Phase::Active?"ACTIVE / TYPE ON ADV":
+   "LINK CLOSED / NO RETRIES");
+  if(!P4Key::revoked&&(st.phase==Phase::Compare||st.phase==Phase::ReadyWait)){
+   char code[24];snprintf(code,sizeof code,"PAIR %06lu",(unsigned long)st.comparison);line(4,code,T_IN);
+   line(6,st.phase==Phase::Compare?"ENTER THEN TAP P4 PAIR":"WAIT FOR READY");
+  }
+  if(!P4Key::revoked&&st.phase==Phase::Active){line(4,"COMMANDS DISPLAY ON P4");line(6,"ENTER SUBMITS ON P4");}
+  line(TERM_LINES-1,"ESC DISCONNECTS / LOCAL",T_HINT);
+  for(unsigned i=0;i<TERM_LINES;++i)if(memcmp(&want[i],&shownLines[i],sizeof want[i])){termPaint(int(i),want[i]);shownLines[i]=want[i];}
+  return;
+ }
+
  const char* hint=keyboard.n?nullptr:escPending?L("ESC AGAIN: HOME"):scrollback.offset?L("--More--   ENTER MORE"):nullptr;const bool reading=scrollback.offset&&!keyboard.n;
  char in[NH::KeyboardLine::LIMIT+32];const size_t lead=size_t(snprintf(in,sizeof in,"%s",promptText()));snprintf(in+lead,sizeof in-lead,"%s",keyboard.draft);
  const size_t len=strlen(in),cursor=lead+keyboard.pos;size_t lines=reading?0:(len>cursor?len-1:cursor)/COLS+1;const size_t room=TERM_LINES-(hint?1:0);if(lines>room)lines=room;
@@ -1421,6 +1506,7 @@ void displayTick(uint32_t now){
  if(next==NH::Screen::Status&&radioNotice[0]){toast(radioNotice);radioNotice[0]=0;} // TEXT: why nothing was armed or sent
  if(next==NH::Screen::Idle){NHMesh::policy.armed=false;BenchRadio::txGuard.clear();invalidate();M5Cardputer.Display.setBrightness(0);M5Cardputer.Display.fillScreen(BG);}
  else if(next==NH::Screen::Boot){art(activeBrightness());}
+ else if(P4Key::view)statusScreen();
  else if(ADVian::active)ADVian::draw();
  else if(helpOpen)menuScreen();
  else if(commandOverlay)statusScreen();
@@ -1443,8 +1529,8 @@ void setup(){
  static char hello[80];snprintf(hello,sizeof hello,"Night Heron %s / %s / CLI4 / HELP\n",NH::EDGE_VERSION,NH::RELEASE);Console::usbReply.begin(hello);
 }
 void loop(){
- M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
- Console::localC5Tick();Console::ADVian::tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
+ M5Cardputer.update();if(Console::chargeTick(millis())){if(Console::P4Key::view)Console::P4Key::stop();delay(100);return;}
+ Console::localC5Tick();Console::ADVian::tick();Console::P4Key::tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
  Console::serialTick();uint32_t now=millis();
  if(Console::nfcGuard.expire(now)||BenchRadio::txGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now);Console::healthTick(now);Console::timeTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
  static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
