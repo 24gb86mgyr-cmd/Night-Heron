@@ -17,6 +17,8 @@
 #include "BitPirateModes.h"
 #include "Navigation.h"
 #include "LocalDeck.h"
+#include "AdvUplinkPort.h"
+#include "WkybdEdges.h"
 #include "PanelMetrics.h"
 #include "DeviceSettings.h"
 #include "InstrumentGuard.h"
@@ -469,6 +471,7 @@ static_assert(NH::BASE_CARDS==NH::MODE_COUNT,"local deck must preserve shared mo
 // Original RGB565 artwork and distinct neon signs; no canvas allocation.
 void neonExtra(unsigned n){
  auto& d=M5Cardputer.Display;
+ if(n==7){d.drawRoundRect(79,34,82,45,4,NEON);d.drawRoundRect(80,35,80,43,4,SIGNAL);for(int y=43;y<=57;y+=7)for(int x=91;x<=147;x+=8)d.drawRect(x,y,5,4,SIGNAL);d.drawRect(104,67,32,3,NEON);return;}
  if(n==6){d.drawCircle(104,39,15,AMBER);d.drawCircle(126,52,17,SIGNAL);d.drawCircle(146,61,12,SIGNAL);d.drawFastHLine(96,73,66,SIGNAL);d.drawFastVLine(96,55,18,SIGNAL);d.drawFastVLine(162,61,12,SIGNAL);return;}
  const uint16_t colors[]={rgb565(75,255,155),rgb565(70,225,255),rgb565(240,70,255),rgb565(95,150,255),rgb565(205,95,255),rgb565(90,255,190)};
  const uint16_t glow[]={rgb565(12,65,37),rgb565(11,52,76),rgb565(64,12,65),rgb565(20,37,78),rgb565(51,14,75),rgb565(12,64,45)};
@@ -505,7 +508,7 @@ void carouselScreen(){
  const bool extra=i>=NH::BASE_CARDS;const unsigned n=extra?i-NH::BASE_CARDS:0;
  if(!extra)glyph(plates[i].glyph,120,54,SIGNAL,3);else neonExtra(n);
  const char* title=extra?NH::extraNames[n]:i==1?"ESP32-C5 BRIDGE":i==3?"LORA":NHLab::modules[i].title;
- const uint16_t accents[]={SIGNAL,VIOLET,NEON,rgb565(95,150,255),VIOLET,SIGNAL,AMBER};const uint16_t accent=extra?accents[n]:SIGNAL;
+ const uint16_t accents[]={SIGNAL,VIOLET,NEON,rgb565(95,150,255),VIOLET,SIGNAL,AMBER,NEON};const uint16_t accent=extra?accents[n]:SIGNAL;
  d.drawLine(15,49,8,56,AMBER);d.drawLine(8,56,15,63,AMBER);d.drawLine(225,49,232,56,AMBER);d.drawLine(232,56,225,63,AMBER);
  ink((240-int(strlen(title))*12)/2,91,title,accent,0,2);
  const unsigned pitch=224/NH::DECK_CARDS;for(unsigned j=0;j<NH::DECK_CARDS;++j)d.fillRect(8+j*pitch,110,pitch>3?pitch-3:1,3,j==i?accent:RULE);
@@ -639,9 +642,11 @@ static void draw(){
 }
 }
 
+#include "WkybdView.h"
 void localDeckScreen(){
  auto& d=M5Cardputer.Display;d.setBrightness(activeBrightness());d.fillScreen(BG);
  char b[64];const uint32_t now=millis();plateHeader(NH::extraNames[deck.extra-1],"LOCAL");
+ if(deck.extra==NH::WKYBD_EXTRA){Wkybd::draw();return;}
  if(deck.extra==7){FourCastUi::draw();return;}
  if(deck.extra==5){meshCoreScreen();return;}
  if(deck.extra==3){MeshUi::draw();return;}
@@ -869,7 +874,9 @@ void keyboardTick(){
  auto& k=M5Cardputer.Keyboard;const auto& keys=k.keysState();bool enterEdge=keys.enter&&!enterWas;enterWas=keys.enter;bool escDown=false;for(char c:keys.word)if(c=='`'&&!keys.shift&&!keys.ctrl)escDown=true;bool escEdge=escDown&&!escWas;escWas=escDown;
  // Pinned library isChange compares only key count. Track a fixed bitset of physical positions instead.
  static uint64_t previous=0;uint64_t current=0;for(const auto& pos:k.keyList())if(pos.x>=0&&pos.x<14&&pos.y>=0&&pos.y<4)current|=uint64_t(1)<<(pos.y*14+pos.x);
- uint64_t added=current&~previous;previous=current;if(!added)return;
+ const uint64_t prior=previous;uint64_t added=current&~previous;previous=current;
+ if(deck.open&&deck.extra==NH::WKYBD_EXTRA&&!commandOverlay)Wkybd::observe(current,unsigned(keys.word.size())+unsigned(keys.enter)+unsigned(keys.del));
+ if(!added)return;
  const uint32_t now=millis();dirty=true;
  if(!nav.acceptKey(now))return;
  if(!deck.extra&&keys.fn&&!Net::input){for(char c:keys.word)if(c=='t'||c=='T'){if(nav.inMode&&(nav.mode()==NH::Mode::Wexp||nav.mode()==NH::Mode::Standalone)){commandOverlay=false;nav.home();choosingMode=false;}else commandOverlay=!commandOverlay;return;}}
@@ -877,6 +884,7 @@ void keyboardTick(){
  int dx=0,dy=0;bool escape=false;
  for(char c:keys.word){if(escEdge)escape=true;if((!keys.shift&&!keys.ctrl)||keys.fn){auto a=NH::arrowFor(c);if(a.dx)dx=a.dx;if(a.dy)dy=a.dy;}}
  if(deck.open&&!commandOverlay){
+ if(deck.extra==NH::WKYBD_EXTRA){Wkybd::key(keys,enterEdge,escEdge,prior,current);return;}
  if(deck.extra==7){FourCastUi::key(keys,enterEdge,escape,dx,dy,now);return;}
  if(deck.extra==5){meshCoreKey(escape,keys.del,enterEdge,dx,dy);return;}
  if(deck.extra==3&&MeshUi::keys(keys,dx,dy,enterEdge,escape))return;
@@ -887,7 +895,7 @@ void keyboardTick(){
  }
  if(!commandOverlay&&!nav.inMode){
   if(dx||dy){deck.move(dx?dx:dy,nav.selected);return;}
-  if(enterEdge){if(deck.extra)deck.enter();else enterInstrument();return;}
+  if(enterEdge){if(deck.extra){deck.enter();if(deck.extra==NH::WKYBD_EXTRA)Wkybd::open();}else enterInstrument();return;}
   for(char c:keys.word){if(c=='f'||c=='F'){deck.select(18,nav.selected);return;}if(c=='g'||c=='G'){deck.select(17,nav.selected);return;}if(c=='k'||c=='K'){deck.select(16,nav.selected);return;}if(c=='m'||c=='M'){deck.select(14,nav.selected);return;}int m=c>='1'&&c<='9'?c-'1':c=='0'?9:c=='s'||c=='S'?10:c=='d'||c=='D'?11:-1;if(m>=0){deck.reset();nav.selected=uint8_t(m);enterInstrument();}break;}return;
  }
  if(!commandOverlay&&nav.mode()!=NH::Mode::Standalone&&nav.mode()!=NH::Mode::Wexp){
@@ -1045,8 +1053,8 @@ void setup(){
  Console::usbReply.begin("Night Heron R03.2-EDGE-WEXP / CLI4 / NH-CORE-03 + 4CAST CANDIDATE / HELP\n");
 }
 void loop(){
- M5Cardputer.update();if(Console::chargeTick(millis())){delay(100);return;}
- Console::localC5Tick();Console::keyboardTick();if(Console::chargeGate.engaged()){delay(100);return;}
+ M5Cardputer.update();if(Console::chargeTick(millis())){Console::Wkybd::suspend();delay(100);return;}
+ Console::localC5Tick();Console::Wkybd::tick();Console::keyboardTick();if(Console::chargeGate.engaged()){Console::Wkybd::suspend();delay(100);return;}
  Console::serialTick();uint32_t now=millis();
  if(Console::nfcGuard.expire(now))dirty=true;Nfc::tick(now);BenchBle::tick(now);BenchRadio::tick(now);BenchGps::tick(now);NHMesh::tick(now,PowerStats::monitor.allow());Console::fieldTick(now);if(!Console::fieldBusy()&&!Survey::running&&!Web::isolatedAP&&PowerStats::monitor.allow())Net::tick(now);Console::FourCastUi::tick(now,Console::deck.open&&Console::deck.extra==7&&!Console::commandOverlay&&Console::nav.state(now)==NH::Screen::Status);Console::healthTick(now);if(!Console::wx.phase&&!Console::healthPush.phase&&(!Survey::running||Survey::remoteActive))C5::tick(now);Console::localC5Tick();Web::tick();
  static bool oldNfcFault=false,oldRadioFault=false;static unsigned oldBeats=0;bool nf=Nfc::state==Nfc::ERROR||Nfc::rfWarning;if(nf&&!oldNfcFault)PowerStats::record(6,Nfc::lastAck);oldNfcFault=nf;if(BenchRadio::fault&&!oldRadioFault){PowerStats::record(7,uint32_t(int32_t(BenchRadio::code)));if(Console::healthRadioFaults<UINT32_MAX)++Console::healthRadioFaults;}oldRadioFault=BenchRadio::fault;if(C5::beatFailures>oldBeats)PowerStats::record(8,C5::beatFailures);oldBeats=C5::beatFailures;
@@ -1055,5 +1063,5 @@ void loop(){
  static const char* prev=nullptr;static const char* netPrev=nullptr;static uint32_t prevStart=0;static const char* prevHealth=nullptr;if(C5::status!=prev||Net::status!=netPrev||prevStart!=C5::started||prevHealth!=C5::health()){prev=C5::status;netPrev=Net::status;prevStart=C5::started;prevHealth=C5::health();dirty=true;}
  static uint32_t lastSystemRefresh=0;
  if(Console::nav.inMode&&!Console::commandOverlay&&(Console::nav.mode()==NH::Mode::Diagnostics||Console::nav.mode()==NH::Mode::Radio||Console::nav.mode()==NH::Mode::Web)&&Console::nav.state(now)==NH::Screen::Status&&now-lastSystemRefresh>=1000){lastSystemRefresh=now;dirty=true;}
- Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==3&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();if(Console::deck.open&&Console::deck.extra!=7&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=(ecoMode&&!Console::fieldBusy()?5000u:1000u)){lastDeckDraw=now;dirty=true;}}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
+ Console::MeshUi::tick(now,Console::deck.open&&Console::deck.extra==3&&Console::nav.state(now)==NH::Screen::Status);Console::evidenceTick();Console::Wkybd::tick();if(Console::deck.open&&Console::deck.extra!=7&&Console::nav.state(now)==NH::Screen::Status){static uint32_t lastDeckDraw=0;if(now-lastDeckDraw>=(ecoMode&&!Console::fieldBusy()?5000u:1000u)){lastDeckDraw=now;dirty=true;}}Console::displayTick(now);delay(Nfc::state==Nfc::EMULATING?1:(ecoMode&&!Console::fieldBusy()&&!Survey::running&&!Web::active()&&!Net::joining&&!C5::phase?20:10));
 }
