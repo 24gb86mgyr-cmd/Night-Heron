@@ -77,7 +77,7 @@ void run(){
  if(!tcp.open(peerIp))return;
  TlsPsk tls(tcp);
  if(!tls.connect(NH_UPLINK_PSK,sizeof NH_UPLINK_PSK,reinterpret_cast<const unsigned char*>(identity),sizeof identity-1))return;
- Ui ui;Client client(tls,ui,&history);client.start(millis());publish(Phase::Offer);
+ Ui ui;NHAdv::Client client(tls,ui,&history);client.start(millis());publish(Phase::Offer);
  while(live()){
   client.poll(millis(),!live());
   switch(client.state()){
