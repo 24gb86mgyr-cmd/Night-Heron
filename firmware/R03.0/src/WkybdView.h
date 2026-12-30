@@ -1,0 +1,86 @@
+// Included within Console. Existing display primitives and palette are reused.
+#pragma once
+namespace Wkybd {
+using NHAdvPort::Phase;
+static char host[16]{};
+static uint8_t length=0;
+static bool owns=false,armed=false,fault=false;
+static unsigned previousActions=0,priorActions=0;
+static NHAdvPort::Status shown{};
+static const char* notice="";
+static bool visible(){return displayOK&&deck.open&&deck.extra==NH::WKYBD_EXTRA&&!commandOverlay&&nav.state(millis())==NH::Screen::Status;}
+static bool eligible(){
+ return visible()&&Net::station&&WiFi.status()==WL_CONNECTED&&!Net::input&&!Net::joining&&!Net::pending&&
+        !fieldBusy()&&!Survey::running&&!Web::active()&&PowerStats::monitor.allow();
+}
+static void suspend(){
+ if(!owns)return;
+ NHAdvPort::cancel();owns=armed=false;fault=true;notice="LINK STOPPED / ENTER TO RETRY";dirty=true;
+}
+static void open(){
+ owns=armed=fault=false;length=0;host[0]=0;notice="";shown=NHAdvPort::status();dirty=true;
+}
+static void tick(){
+ if(owns&&!eligible())suspend();
+ if(!visible())return;
+ const auto s=NHAdvPort::status();
+ if(s.phase!=shown.phase||s.comparison!=shown.comparison){
+  if(s.phase==Phase::Active)armed=false;
+  if(owns&&(s.phase==Phase::Fault||s.phase==Phase::Idle)){owns=armed=false;fault=true;notice="LINK LOST / ENTER TO RETRY";}
+  shown=s;dirty=true;
+ }
+}
+static void observe(uint64_t current,unsigned actions=0){
+ priorActions=previousActions;previousActions=actions;
+ if(owns&&!armed&&shown.phase==Phase::Active&&!current){armed=true;dirty=true;}
+}
+static void key(const Keyboard_Class::KeysState& keys,bool enter,bool escape,uint64_t prior,uint64_t current){
+ if(escape){NHAdvPort::cancel();owns=armed=fault=false;host[0]=0;length=0;deck.back();dirty=true;return;}
+ if(owns&&!eligible()){suspend();return;}
+ const auto phase=NHAdvPort::status().phase;
+ if(owns){
+  if(phase==Phase::Compare){if(enter&&keys.word.empty()&&!keys.del&&!keys.ctrl)NHAdvPort::approve();return;}
+  if(phase!=Phase::Active||!armed)return;
+  auto event=NHWkybd::decide(unsigned(keys.word.size()),keys.word.empty()?0:keys.word[0],
+       keys.enter,enter,keys.del,keys.fn,keys.ctrl,priorActions&&(prior&current));
+  if(event.result==NHWkybd::Result::Reject){suspend();notice="KEY OVERLAP / LINK STOPPED";return;}
+  if(event.result==NHWkybd::Result::Send&&!NHAdvPort::key(event.kind,event.text))suspend();
+  return;
+ }
+ if(phase!=Phase::Idle&&phase!=Phase::Fault)return;
+ if(enter){
+  if(!NHAdvPort::configured()){notice="PAIR KEY NOT PROVISIONED";return;}
+  if(!eligible()){notice="CONNECT WI-FI / STOP ACTIVE JOB";return;}
+  if(!NHAdvPort::start(host)){notice="CHECK IPv4 / TRY AGAIN";return;}
+  fault=false;notice="";owns=true;armed=false;shown=NHAdvPort::status();return;
+ }
+ if(keys.del&&length){host[--length]=0;return;}
+ if(keys.word.size()==1&&!keys.ctrl&&!keys.fn){
+  const char c=keys.word[0];if((c>='0'&&c<='9')||c=='.'){
+    if(length<sizeof(host)-1){host[length++]=c;host[length]=0;}
+    else notice="IPv4 ADDRESS FULL";
+  }
+ }
+}
+static void draw(){
+ char b[40];
+ line(8,24,"P4 / AUTHENTICATED WI-FI",SIGNAL);
+ snprintf(b,sizeof b,"P4 IPv4: %s",length?host:"_");line(8,40,b,IVORY);
+ if(owns){
+  switch(shown.phase){
+   case Phase::Connecting:line(8,58,"TLS CONNECTING",AMBER);break;
+   case Phase::Offer:line(8,58,"WAITING FOR P4 OFFER",AMBER);break;
+   case Phase::Compare:
+    snprintf(b,sizeof b,"PAIR %06lu",(unsigned long)shown.comparison);line(8,58,b,NEON,2);
+    line(8,80,"COMPARE WITH P4 / ENTER IF SAME",IVORY);line(8,93,"THEN APPROVE ON P4",MUTED);break;
+   case Phase::ReadyWait:line(8,58,"APPROVE PAIRING ON P4",AMBER);break;
+   case Phase::Active:line(8,58,armed?"REMOTE KEYBOARD ACTIVE":"RELEASE KEYS TO ARM",SIGNAL);line(8,76,"TYPE ON ADV / READ P4 DISPLAY",IVORY);break;
+   default:line(8,58,"LINK CLOSING / WAIT",AMBER);break;
+  }
+ }else{
+  line(8,58,notice[0]?notice:NHAdvPort::configured()?"ENTER P4 IPv4, THEN ENTER":"PAIR KEY NOT PROVISIONED",fault?RED:AMBER);
+  line(8,78,"LOCAL PAIRING REQUIRED",MUTED);
+ }
+ footer("ESC DISCONNECT / BACK",owns?"KEYS GO TO P4 ONLY":"NO BACKEND REQUIRED");
+}
+}
