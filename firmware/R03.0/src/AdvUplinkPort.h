@@ -14,7 +14,5 @@ bool nav(NHLink::NavAction action);
 // Bounded P4 -> ADV mirror rows, copied under the port lock.
 uint32_t mirrorRevision();
 bool mirrorRow(unsigned index,char* out,size_t cap);
-// Last successfully paired P4 IPv4, persisted in NVS. Formatting only.
-bool remembered(char* out,size_t cap);
 void cancel();
 }

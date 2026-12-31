@@ -1,6 +1,6 @@
 #include "AdvUplinkPort.h"
-#include "TargetStore.h"
 #include "WkybdMirror.h"
+#include "EventQueue.h"
 #if __has_include("UplinkLocal.h")
 #include "UplinkLocal.h"
 #include "AdvTlsPsk.h"
@@ -18,31 +18,18 @@ namespace {
 using namespace NHAdv;
 static_assert(sizeof NH_UPLINK_PSK==32,"A1 requires a 256-bit private pair key");
 constexpr char identity[]="nh-adv-a1";
-struct Key { NHLink::Kind kind{};uint8_t text=0; };
 std::mutex mx;
 Status st;
-Key ring[16]{};
-unsigned head=0,count=0;
-NHLink::NavAction navRing[8]{};
-unsigned navHead=0,navCount=0;
+NHWkybd::EventQueue queue;
 NHWkybd::Mirror mirror;
-uint32_t lastGoodIp=0;
-constexpr const char* NvsSpace="nh-uplink";constexpr const char* NvsKey="target";
 bool stopping=false,running=false,confirmed=false;
 uint32_t peerIp=0;
 SessionHistory history;
-void resetLocked(){head=count=navHead=navCount=0;for(auto& k:ring)k=Key{};for(auto& n:navRing)n=NHLink::NavAction::FocusPrev;}
+void resetLocked(){queue.clear();}
 bool live(){std::lock_guard<std::mutex> lock(mx);return running&&!stopping;}
 void publish(Phase p){std::lock_guard<std::mutex> lock(mx);if(!stopping)st.phase=p;}
 void finish(){std::lock_guard<std::mutex> lock(mx);resetLocked();mirror.clear();confirmed=false;st.comparison=0;st.phase=stopping?Phase::Idle:Phase::Fault;running=false;stopping=false;}
-bool pop(Key& k){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase::Active||!count)return false;k=ring[head];ring[head]=Key{};head=(head+1)%16;--count;return true;}
-bool popNav(NHLink::NavAction& a){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase::Active||!navCount)return false;a=navRing[navHead];navHead=(navHead+1)%8;--navCount;return true;}
-void rememberLocked(uint32_t ip){
- NHWkybd::Target t{};t.valid=1;t.ip[0]=uint8_t(ip);t.ip[1]=uint8_t(ip>>8);t.ip[2]=uint8_t(ip>>16);t.ip[3]=uint8_t(ip>>24);
- if(!t.usable())return;
- Preferences p;if(!p.begin(NvsSpace,false))return;
- (void)p.putBytes(NvsKey,&t,sizeof t);p.end();
-}
+bool pop(NHWkybd::Event& e){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase::Active)return false;return queue.pop(e);}
 class Tcp final : public Socket {
  int fd=-1;
  static bool retry(){return errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR;}
@@ -104,16 +91,17 @@ void run(){
     publish(Phase::Active);
     {
      std::lock_guard<std::mutex> lock(mx);
-     if(lastGoodIp!=peerIp){lastGoodIp=peerIp;rememberLocked(peerIp);}
     }
     NHLink::Display row{};
     {
      std::lock_guard<std::mutex> lock(mx);
      while(client.takeDisplay(row))mirror.apply(row);
     }
-    Key k{};if(pop(k)&&!client.key(k.kind,k.text))return;
-    NHLink::NavAction a=NHLink::NavAction::FocusPrev;
-    if(popNav(a)&&!client.nav(a))return;
+    NHWkybd::Event e{};
+    if(pop(e)){
+     if(e.isNav){if(!client.nav(e.nav))return;}
+     else if(!client.key(e.kind,e.text))return;
+    }
     break;
    }
   }
@@ -139,16 +127,16 @@ bool approve(){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase
 bool key(NHLink::Kind kind,uint8_t text){
  std::lock_guard<std::mutex> lock(mx);
  if(stopping||st.phase!=Phase::Active)return false;
- if(count>=16||!NHLink::valid(NHLink::Event{kind,1,text})){
+ if(!queue.pushKey(kind,text)){
   resetLocked();stopping=true;st.phase=Phase::Fault;return false;
- }
- ring[(head+count)%16]={kind,text};++count;return true;
+ }return true;
 }
 bool nav(NHLink::NavAction action){
  std::lock_guard<std::mutex> lock(mx);
  if(stopping||st.phase!=Phase::Active||!NHLink::navValid(action))return false;
- if(navCount>=8){resetLocked();stopping=true;st.phase=Phase::Fault;return false;}
- navRing[(navHead+navCount)%8]=action;++navCount;return true;
+ if(!queue.pushNav(action)){
+  resetLocked();stopping=true;st.phase=Phase::Fault;return false;
+ }return true;
 }
 uint32_t mirrorRevision(){std::lock_guard<std::mutex> lock(mx);return mirror.revision();}
 bool mirrorRow(unsigned index,char* out,size_t cap){
@@ -158,13 +146,6 @@ bool mirrorRow(unsigned index,char* out,size_t cap){
  if(cap<size_t(r.length)+1)return false;
  if(r.length)memcpy(out,r.text,r.length);
  out[r.length]=0;return true;
-}
-bool remembered(char* out,size_t cap){
- Preferences p;if(!p.begin(NvsSpace,true))return false;
- NHWkybd::Target t{};bool ok=false;
- if(p.getBytesLength(NvsKey)==sizeof t&&p.getBytes(NvsKey,&t,sizeof t)==sizeof t)
-  ok=NHWkybd::formatIPv4(t,out,cap);
- p.end();return ok;
 }
 void cancel(){std::lock_guard<std::mutex> lock(mx);resetLocked();confirmed=false;if(running){stopping=true;st.phase=Phase::Closing;}else st=Status{};}
 }
@@ -178,7 +159,6 @@ bool key(NHLink::Kind,uint8_t){return false;}
 bool nav(NHLink::NavAction){return false;}
 uint32_t mirrorRevision(){return 0;}
 bool mirrorRow(unsigned,char*,size_t){return false;}
-bool remembered(char*,size_t){return false;}
 void cancel(){}
 }
 #endif

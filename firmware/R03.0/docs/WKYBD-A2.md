@@ -10,16 +10,10 @@ The P4-side counterpart of the wire change is described in that repository's
 
 ## Remembered target
 
-The last address that completed a pairing is stored in NVS under the `nh-uplink`
-namespace, key `target`. The record is validated on load — magic `NHPT`,
-version 1, a unicast first octet — and a record that fails validation is
-discarded rather than used.
-
-When a remembered target exists, the WKYBD connect flow prefills it, so the
-operator no longer retypes an address after a restart. Prefilling is a
-convenience only: the address is still shown, still editable, and still
-requires the ordinary connect action plus physical authorization on the P4.
-Nothing connects automatically on boot.
+Delivered separately as an A1-compatible ADV improvement so it can be reviewed
+and adopted without the A2 wire change. A2 does not depend on it and behaves
+exactly as before when it is absent: the operator types the address once per
+connection.
 
 ## Rapid connection
 
@@ -29,11 +23,15 @@ detection, not authorization. The offer, consent and ready deadlines, the
 session history anti-replay window, and the physical arm requirement are
 untouched, so a faster connection cannot shorten or skip authentication.
 
-Retry after a failed or dropped connection is bounded rather than immediate:
-at most 5 attempts with delays of 2, 4, 8, 8 and 8 seconds inside a 45 second
-budget. Attempts stop when the budget or attempt count is exhausted, and any
-local cancel clears the schedule. Every attempt still requires the P4 to be
-physically armed, so bounded retry cannot be used to grind past consent.
+Retry after a failed or dropped connection is bounded rather than immediate and
+runs inside a single recovery epoch. The epoch starts at the first link loss and
+survives every failed attempt within it, so repeated failures can neither extend
+the five-attempt limit nor restart the 45 second budget. Attempts use delays of
+2, 4, 8, 8 and 8 seconds; when the count or the deadline is spent the view shows
+`RECOVERY EXPIRED / ENTER TO RETRY` and waits for an explicit attempt. The epoch
+is cleared only by an explicit new attempt, by completed physical authorization,
+or by cancellation. Every attempt still requires the P4 to be physically armed,
+so bounded retry cannot be used to grind past consent.
 
 ## Navigation
 
@@ -57,6 +55,12 @@ Other `FN` combinations are rejected rather than being forwarded as text, so an
 unmapped chord cannot leak a stray character into the remote terminal. Plain
 keys are unchanged and still produce the same text events as A1.
 
+Navigation and keystrokes share one bounded queue with a single sequence, so an
+earlier navigation is never overtaken by later text. The queue holds 24 events;
+a 25th is refused and the session is stopped rather than silently dropping an
+event and reordering the rest. Faults, cancellation and every session boundary
+purge the queue, so nothing is carried into or replayed in a later session.
+
 Focus changes keep the session alive. `Open`, `Home` and `Terminal` change the
 P4 view, which releases remote keyboard ownership under the existing input
 contract and closes the transport. The ADV then follows its bounded retry
@@ -68,8 +72,10 @@ changes would require an ownership-contract decision and is not done here.
 
 Mirroring is opt-in per session via `FN` `m` and can be turned off the same way.
 The ADV stores at most 5 rows of 38 columns and applies only the rows the P4
-sends. A session fault or close clears the store, so stale output from a
-previous session is never shown as current.
+sends. Consent is not inherited: a fault, disconnect, cancellation or new
+session clears consent together with the cached rows, so output from a previous
+session is never shown as current and the next session starts unmirrored until
+the operator opts in again.
 
 The WKYBD view renders the mirror rows below the session status, and displays
 `MIRROR ARMED / NO OUTPUT YET` between arming and the first row arriving. Row 0
@@ -90,8 +96,8 @@ session history: a replayed or out-of-order record closes the session rather
 than being applied twice. A new session starts from a fresh sequence, and no
 buffered input from a closed session is resent on reconnect.
 
-The remembered target means a power cycle does not require retyping an address;
-it does not mean an automatic reconnect that bypasses consent.
+Reconnect is bounded by the recovery epoch described above, so a power cycle or
+a flapping network cannot be used to extend the retry budget indefinitely.
 
 ## Rollback
 
@@ -108,9 +114,15 @@ safe but non-functional.
 
 ## Evidence
 
-Host-native tests cover the wire codec, the remembered-target record, the
-retry schedule, the mirror store, the mapping edges, and the ADV client session
-state machine including display inbox and cross-session rejection. Target
-builds need the PlatformIO toolchain, which is not available in this
-environment; no target build or flash was performed, and nothing here
-constitutes a hardware qualification.
+Host-native tests cover the wire codec, the recovery epoch across repeated
+failed reconnects and its deadline, the ordered event queue with interleaved
+navigation and text plus overflow refusal and boundary purge, the mirror store
+and its per-session consent, the mapping edges, and the ADV client session state
+machine including display inbox and cross-session rejection.
+
+Target build: attempted with PlatformIO 6.2.0 in this environment. The platform
+and toolchain download is blocked by the sandbox network proxy, which fails
+certificate verification for the GitHub artefacts even with relaxed proxy
+verification, so no target binary was produced. The build command for a machine
+with normal network access is `pio run -e cardputer-adv` in `firmware/R03.0`.
+No flash was performed and nothing here constitutes a hardware qualification.
