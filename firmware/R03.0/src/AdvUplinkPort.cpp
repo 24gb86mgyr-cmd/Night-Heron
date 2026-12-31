@@ -1,4 +1,5 @@
 #include "AdvUplinkPort.h"
+#include "TargetStore.h"
 #if __has_include("UplinkLocal.h")
 #include "UplinkLocal.h"
 #include "AdvTlsPsk.h"
@@ -10,6 +11,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <mutex>
+#include <Preferences.h>
 namespace NHAdvPort {
 namespace {
 using namespace NHAdv;
@@ -22,7 +24,15 @@ Key ring[16]{};
 unsigned head=0,count=0;
 bool stopping=false,running=false,confirmed=false;
 uint32_t peerIp=0;
+uint32_t lastGoodIp=0;
+constexpr const char* NvsSpace="nh-uplink";constexpr const char* NvsKey="target";
 SessionHistory history;
+void rememberLocked(uint32_t ip){
+ NHWkybd::Target t{};t.valid=1;t.ip[0]=uint8_t(ip);t.ip[1]=uint8_t(ip>>8);t.ip[2]=uint8_t(ip>>16);t.ip[3]=uint8_t(ip>>24);
+ if(!t.usable())return;
+ Preferences p;if(!p.begin(NvsSpace,false))return;
+ (void)p.putBytes(NvsKey,&t,sizeof t);p.end();
+}
 void resetLocked(){head=count=0;for(auto& k:ring)k=Key{};}
 bool live(){std::lock_guard<std::mutex> lock(mx);return running&&!stopping;}
 void publish(Phase p){std::lock_guard<std::mutex> lock(mx);if(!stopping)st.phase=p;}
@@ -86,7 +96,14 @@ void run(){
    case State::PendingConsent:break;
    case State::WaitingReady:publish(Phase::ReadyWait);break;
    case State::Active:{
-    publish(Phase::Active);Key k{};
+    publish(Phase::Active);
+    {
+     // Remembering the address is a convenience only: it records a target that
+     // already completed pairing, and never shortens authentication.
+     std::lock_guard<std::mutex> lock(mx);
+     if(lastGoodIp!=peerIp){lastGoodIp=peerIp;rememberLocked(peerIp);}
+    }
+    Key k{};
     if(pop(k)&&!client.key(k.kind,k.text))return;
     break;
    }
@@ -118,6 +135,13 @@ bool key(NHLink::Kind kind,uint8_t text){
  }
  ring[(head+count)%16]={kind,text};++count;return true;
 }
+bool remembered(char* out,size_t cap){
+ Preferences p;if(!p.begin(NvsSpace,true))return false;
+ NHWkybd::Target t{};bool ok=false;
+ if(p.getBytesLength(NvsKey)==sizeof t&&p.getBytes(NvsKey,&t,sizeof t)==sizeof t)
+  ok=NHWkybd::formatIPv4(t,out,cap);
+ p.end();return ok;
+}
 void cancel(){std::lock_guard<std::mutex> lock(mx);resetLocked();confirmed=false;if(running){stopping=true;st.phase=Phase::Closing;}else st=Status{};}
 }
 #else
@@ -127,6 +151,7 @@ Status status(){return Status{};}
 bool start(const char*){return false;}
 bool approve(){return false;}
 bool key(NHLink::Kind,uint8_t){return false;}
+bool remembered(char*,size_t){return false;}
 void cancel(){}
 }
 #endif
