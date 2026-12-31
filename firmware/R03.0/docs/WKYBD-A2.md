@@ -61,12 +61,14 @@ a 25th is refused and the session is stopped rather than silently dropping an
 event and reordering the rest. Faults, cancellation and every session boundary
 purge the queue, so nothing is carried into or replayed in a later session.
 
-Focus changes keep the session alive. `Open`, `Home` and `Terminal` change the
-P4 view, which releases remote keyboard ownership under the existing input
-contract and closes the transport. The ADV then follows its bounded retry
-schedule, and the P4 still requires physical authorization to resume. This
-fail-closed behaviour is intentional; carrying a control session across P4 view
-changes would require an ownership-contract decision and is not done here.
+Every navigation action keeps the session alive. `Open`, `Home` and `Terminal`
+change the P4 view, which releases the terminal editor but not the authenticated
+control session: the transport stays up, the ADV keeps navigating, and no
+reconnect or re-authorization is needed. Remote text is accepted only while an
+eligible terminal is on screen; text sent after a view change is refused and the
+session ends rather than typing into a surface that is not the terminal.
+Sensitive configuration surfaces stay local-only. Any local action on the P4
+still overrides remote control absolutely and ends the session.
 
 ## Output mirroring
 

@@ -83,8 +83,9 @@ static void key(const Keyboard_Class::KeysState& keys,bool enter,bool escape,uin
   if(event.result==NHWkybd::Result::Nav){
    if(!NHAdvPort::nav(event.nav))suspend();
    else if(event.nav==NHLink::NavAction::Home||event.nav==NHLink::NavAction::Terminal||event.nav==NHLink::NavAction::Open){
-    // View-changing navigation ends remote keyboard ownership on the P4 by
-    // the existing safety contract; the link loss path then takes over.
+    // View-changing navigation releases the P4 editor but keeps the
+    // authenticated control session, so the transport stays up and there is
+    // nothing to recover unless the P4 reports a fault.
     dirty=true;
    }
    return;
