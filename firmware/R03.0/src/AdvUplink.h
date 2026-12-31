@@ -21,11 +21,16 @@ class Client {
  State state_=State::Offline;uint64_t session_=0;SessionHistory ownedHistory_{};SessionHistory* history_;uint32_t next_=1,deadline_=0,last_heartbeat_=0,partial_since_=0;
  bool have_deadline_=false,partial_active_=false;
  void fault();bool send(NHLink::RecordKind,NHLink::Event={});
+ // Bounded mirror inbox. Display records carry no input authority and are
+ // dropped (oldest first) rather than faulting when the foreground lags.
+ NHLink::Display inbox_[4]{};unsigned inbox_count_=0;
 public:
  Client(Channel& ch,Consent& ui,SessionHistory* history=nullptr):ch_(ch),ui_(ui),history_(history?history:&ownedHistory_){}
  void start(uint32_t now);
  void poll(uint32_t now,bool revoked);
  bool key(NHLink::Kind kind,uint8_t ascii=0);
+ bool nav(NHLink::NavAction action);
+ bool takeDisplay(NHLink::Display& out);
  void disconnect();
  State state()const{return state_;}
 };
