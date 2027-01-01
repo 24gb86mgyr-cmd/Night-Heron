@@ -27,6 +27,8 @@ jobs:
         run: bash test-native.sh
       - name: Install pinned PlatformIO
         run: python -m pip install platformio==6.2.0
+      - name: Prepare existing pinned MeshCore dependency
+        run: python tools/prepare-meshcore.py
       - name: Compile cardputer-adv and record evidence
         run: |
           set -euo pipefail
@@ -37,8 +39,11 @@ jobs:
           pio --version | tee build-evidence/platformio.txt
           pio run -e cardputer-adv 2>&1 | tee build-evidence/build.log
           pio pkg list -e cardputer-adv | tee build-evidence/packages.txt
-          cp .pio/build/cardputer-adv/firmware.{bin,elf} build-evidence/
-          (cd build-evidence && sha256sum firmware.bin firmware.elf > SHA256SUMS)
+          app=.pio/build/cardputer-adv/firmware.bin
+          test "$(wc -c < "$app")" -gt 0
+          test "$(wc -c < "$app")" -le 3670016
+          cp .pio/build/cardputer-adv/{firmware.bin,firmware.elf,bootloader.bin,partitions.bin} build-evidence/
+          (cd build-evidence && sha256sum firmware.bin firmware.elf bootloader.bin partitions.bin | tee SHA256SUMS)
       - if: always()
         uses: actions/upload-artifact@v4
         with:
