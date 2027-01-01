@@ -1,5 +1,7 @@
 #include "AdvUplinkPort.h"
 #include "TargetStore.h"
+#include "WkybdMirror.h"
+#include "EventQueue.h"
 #if __has_include("UplinkLocal.h")
 #include "UplinkLocal.h"
 #include "AdvTlsPsk.h"
@@ -17,14 +19,12 @@ namespace {
 using namespace NHAdv;
 static_assert(sizeof NH_UPLINK_PSK==32,"A1 requires a 256-bit private pair key");
 constexpr char identity[]="nh-adv-a1";
-struct Key { NHLink::Kind kind{};uint8_t text=0; };
 std::mutex mx;
 Status st;
-Key ring[16]{};
-unsigned head=0,count=0;
+NHWkybd::EventQueue queue;
+NHWkybd::Mirror mirror;
 bool stopping=false,running=false,confirmed=false;
 uint32_t peerIp=0;
-
 constexpr const char* NvsSpace="nh-uplink";constexpr const char* NvsKey="target";
 SessionHistory history;
 void rememberTarget(uint32_t ip){
@@ -38,11 +38,11 @@ void rememberTarget(uint32_t ip){
  }
  p.end();
 }
-void resetLocked(){head=count=0;for(auto& k:ring)k=Key{};}
+void resetLocked(){queue.clear();}
 bool live(){std::lock_guard<std::mutex> lock(mx);return running&&!stopping;}
 void publish(Phase p){std::lock_guard<std::mutex> lock(mx);if(!stopping)st.phase=p;}
-void finish(){std::lock_guard<std::mutex> lock(mx);resetLocked();confirmed=false;st.comparison=0;st.phase=stopping?Phase::Idle:Phase::Fault;running=false;stopping=false;}
-bool pop(Key& k){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase::Active||!count)return false;k=ring[head];ring[head]=Key{};head=(head+1)%16;--count;return true;}
+void finish(){std::lock_guard<std::mutex> lock(mx);resetLocked();mirror.consent(false);confirmed=false;st.comparison=0;st.phase=stopping?Phase::Idle:Phase::Fault;running=false;stopping=false;}
+bool pop(NHWkybd::Event& e){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase::Active)return false;return queue.pop(e);}
 class Tcp final : public Socket {
  int fd=-1;
  static bool retry(){return errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR;}
@@ -57,7 +57,7 @@ public:
   if(!rc)return live();
   if(errno!=EINPROGRESS&&errno!=EWOULDBLOCK)return false;
   const uint32_t begin=millis();
-  while(live()&&uint32_t(millis()-begin)<5000){
+  while(live()&&uint32_t(millis()-begin)<2500){
    fd_set writeSet;FD_ZERO(&writeSet);FD_SET(fd,&writeSet);
    timeval timeout{};timeout.tv_usec=20000;
    const int n=select(fd+1,nullptr,&writeSet,nullptr,&timeout);
@@ -109,8 +109,16 @@ void run(){
     }
     // The worker owns peerIp until finish(). Keep NVS outside the input lock.
     if(!attemptedSave){attemptedSave=true;rememberTarget(peerIp);}
-    Key k{};
-    if(pop(k)&&!client.key(k.kind,k.text))return;
+    NHLink::Display row{};
+    while(client.takeDisplay(row)){
+     std::lock_guard<std::mutex> lock(mx);
+     if(!mirror.receive(row)) continue;
+    }
+    NHWkybd::Event e{};
+    if(pop(e)){
+     if(e.isNav){if(!client.nav(e.nav))return;}
+     else if(!client.key(e.kind,e.text))return;
+    }
     break;
    }
   }
@@ -137,10 +145,29 @@ bool approve(){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase
 bool key(NHLink::Kind kind,uint8_t text){
  std::lock_guard<std::mutex> lock(mx);
  if(stopping||st.phase!=Phase::Active)return false;
- if(count>=16||!NHLink::valid(NHLink::Event{kind,1,text})){
+ if(!queue.pushKey(kind,text)){
   resetLocked();stopping=true;st.phase=Phase::Fault;return false;
- }
- ring[(head+count)%16]={kind,text};++count;return true;
+ }return true;
+}
+bool nav(NHLink::NavAction action){
+ std::lock_guard<std::mutex> lock(mx);
+ if(stopping||st.phase!=Phase::Active||!NHLink::navValid(action))return false;
+ if(!queue.pushNav(action)){
+  resetLocked();stopping=true;st.phase=Phase::Fault;return false;
+ }return true;
+}
+uint32_t mirrorRevision(){std::lock_guard<std::mutex> lock(mx);return mirror.revision();}
+bool mirrorRow(unsigned index,char* out,size_t cap){
+ std::lock_guard<std::mutex> lock(mx);
+ if(!out)return false;
+ const auto& r=mirror.row(index);
+ if(cap<size_t(r.length)+1)return false;
+ if(r.length)memcpy(out,r.text,r.length);
+ out[r.length]=0;return true;
+}
+void mirrorConsent(bool on){
+ std::lock_guard<std::mutex> lock(mx);
+ mirror.consent(on);
 }
 bool remembered(char* out,size_t cap){
  Preferences p;if(!p.begin(NvsSpace,true))return false;
@@ -158,6 +185,10 @@ Status status(){return Status{};}
 bool start(const char*){return false;}
 bool approve(){return false;}
 bool key(NHLink::Kind,uint8_t){return false;}
+bool nav(NHLink::NavAction){return false;}
+uint32_t mirrorRevision(){return 0;}
+bool mirrorRow(unsigned,char*,size_t){return false;}
+void mirrorConsent(bool){}
 bool remembered(char*,size_t){return false;}
 void cancel(){}
 }

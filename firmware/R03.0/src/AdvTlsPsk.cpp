@@ -32,8 +32,10 @@ bool TlsPsk::connect(const unsigned char*key,size_t key_len,const unsigned char*
  if(mbedtls_ssl_conf_psk(&config_,key,key_len,identity,identity_len)!=0)return false;
  if(mbedtls_ssl_setup(&ssl_,&config_)!=0)return false;
  mbedtls_ssl_set_bio(&ssl_,this,tx,rx,nullptr);
+ // Bounded handshake: fail fast instead of holding the key path. Authentication
+ // is unchanged; only the wait for an unresponsive peer is shorter.
  const uint32_t started=millis();
- while(socket_.live()&&uint32_t(millis()-started)<10000){
+ while(socket_.live()&&uint32_t(millis()-started)<6000){
   const int ret=mbedtls_ssl_handshake(&ssl_);
   if(!ret){ready_=socket_.live();return ready_;}
   if(ret!=MBEDTLS_ERR_SSL_WANT_READ&&ret!=MBEDTLS_ERR_SSL_WANT_WRITE)break;

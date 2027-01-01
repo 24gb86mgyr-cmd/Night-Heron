@@ -1,4 +1,4 @@
-# Remembered P4 target (A1-compatible)
+# Remembered P4 target (A2)
 
 A small ADV-only improvement: after a pairing succeeds, the wKYBD surface
 remembers the P4 address and prefills it on the next connect, so the operator
@@ -6,7 +6,7 @@ does not retype an IPv4 address after every restart.
 
 This is deliberately independent of the A2 uplink work. It changes no wire
 record, no transport behaviour and no authorization rule, so it can be adopted
-on the current A1 firmware.
+on the A2 firmware.
 
 ## Behaviour
 
@@ -20,8 +20,8 @@ than used.
 On opening the WKYBD view, a valid remembered address prefills the entry field.
 Prefilling is a convenience only: the address stays visible, stays editable, and
 still requires the ordinary connect action and the P4's physical authorization.
-Nothing connects automatically at boot, and no retry uses the remembered
-address without the operator asking for a connection.
+Nothing connects automatically at boot, and prefill never starts recovery. After an explicit connection, A2 retains
+its bounded recovery policy and requires fresh authentication.
 
 The write happens only on the transition into an authenticated `Active` session,
 so an address that merely accepted a TCP connection is never remembered.
