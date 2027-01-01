@@ -32,7 +32,7 @@
   {
     "name": "4CAST",
     "alias": "4C",
-    "detail": "Forecast via C5; default 02129 or five-digit US ZIP"
+    "detail": "NEXUS forecast: 4cast --help / --zip 02129"
   },
   {
     "name": "ALIAS",
@@ -42,7 +42,7 @@
   {
     "name": "FAULTS",
     "alias": "FLT",
-    "detail": "Recent system faults"
+    "detail": "RAM log; --flash saved records; --status destination"
   },
   {
     "name": "SELFTEST",
@@ -282,7 +282,7 @@
   {
     "name": "DICT",
     "alias": "D",
-    "detail": "Dictionary page or search; e.g. D NFC 2"
+    "detail": "Search D NFC 2; dict --browse on keyboard"
   },
   {
     "name": "ALIASES",

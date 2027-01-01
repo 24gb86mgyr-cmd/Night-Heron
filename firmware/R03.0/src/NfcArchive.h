@@ -1,11 +1,10 @@
+#include "SharedSd.h"
 #pragma once
 // Explicit metadata archive, not a sector dump or emulation image.
 // Share the already assigned CAP HSPI bus and use SD chip select G12.
 namespace NHArchive {
 inline const char* save(){
- pinMode(5,OUTPUT);digitalWrite(5,HIGH);pinMode(12,OUTPUT);digitalWrite(12,HIGH);
- if(!BenchRadio::spiStarted){BenchRadio::capSPI.begin(40,39,14,5);BenchRadio::spiStarted=true;}
- if(!SD.begin(12,BenchRadio::capSPI,4000000)){SD.end();digitalWrite(12,HIGH);return "SD MOUNT FAILED";}
+ NH::SharedSd sd;if(!sd.begin())return "SD MOUNT FAILED";
  const char* result="SD WRITE FAILED";
  if(SD.exists("/night-heron")||SD.mkdir("/night-heron")){
   char path[64],row[240];
@@ -19,6 +18,6 @@ inline const char* save(){
    }
   }
  }
- SD.end();digitalWrite(12,HIGH);return result;
+ return result;
 }
 }
