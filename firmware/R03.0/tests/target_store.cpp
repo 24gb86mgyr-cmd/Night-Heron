@@ -2,7 +2,6 @@
 #include <cassert>
 #include <cstring>
 #include <cstdio>
-#include <cstdio>
 using namespace NHWkybd;
 int main(){
  Target t{};
@@ -19,6 +18,8 @@ int main(){
  assert(!parseIPv4("0.0.0.0",t));
  assert(!parseIPv4("255.1.2.3",t));
  assert(!parseIPv4("224.0.0.1",t));
+ assert(!parseIPv4("127.0.0.1",t));
+ assert(!parseIPv4("127.255.255.254",t));
  assert(!parseIPv4(nullptr,t));
  char text[16]{};
  assert(parseIPv4("10.0.11.9",t)&&formatIPv4(t,text,sizeof text)&&!strcmp(text,"10.0.11.9"));
@@ -31,6 +32,8 @@ int main(){
  corrupt=t;corrupt.version=2;assert(!decodeTarget(&corrupt,sizeof corrupt,copy));
  corrupt=t;corrupt.reserved=1;assert(!decodeTarget(&corrupt,sizeof corrupt,copy));
  corrupt=t;corrupt.ip[0]=0;assert(!decodeTarget(&corrupt,sizeof corrupt,copy));
+ corrupt=t;corrupt.ip[0]=127;assert(!decodeTarget(&corrupt,sizeof corrupt,copy));
+ corrupt=t;corrupt.padding=1;assert(!decodeTarget(&corrupt,sizeof corrupt,copy));
  char small[8]{};assert(!formatIPv4(t,small,sizeof small));
  assert(!t.same(Target{}));
  puts("PASS remembered target: strict parse, format, validated record");

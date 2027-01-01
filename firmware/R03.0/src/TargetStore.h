@@ -13,9 +13,10 @@ struct Target {
  uint8_t ip[4]{};
  uint8_t valid=0;
  uint8_t reserved=0;
+ uint8_t padding=0;
  bool usable() const {
-  return magic==0x4e485054u && version==1 && valid==1 && reserved==0 &&
-         ip[0]!=0 && ip[0]!=255 && ip[0]<224;
+  return magic==0x4e485054u && version==1 && valid==1 && reserved==0 && padding==0 &&
+         ip[0]!=0 && ip[0]!=127 && ip[0]<224;
  }
  bool same(const Target& o) const {
   return usable() && o.usable() && !memcmp(ip,o.ip,4);

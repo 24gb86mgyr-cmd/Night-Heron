@@ -28,10 +28,10 @@ so an address that merely accepted a TCP connection is never remembered.
 
 ## Rollback
 
-Delete `src/TargetStore.h`, revert the `remembered()`/`rememberLocked()` paths in
+Delete `src/TargetStore.h`, revert the `remembered()`/`rememberTarget()` paths in
 `AdvUplinkPort.cpp` and its header, and drop the prefill block in
 `WkybdView.h::open()`. The NVS key is ignored by firmware without the feature and
-can be cleared by erasing the `nh-uplink` namespace; no migration is required.
+can be cleared by removing only the `target` key from `nh-uplink`; no migration is required.
 
 ## Evidence
 
