@@ -36,6 +36,6 @@ int main(){
  assert(decide(1,'h',true,false,false,true,false,false).result==Result::Reject);
  // Navigation never fires twice from a held or repeated edge.
  assert(decide(0,0,true,false,false,true,false,false).result==Result::Reject);
- NH::LocalDeck d; uint8_t legacy=0;for(unsigned i=0;i<19;++i){assert(d.index(legacy)==i);d.move(1,legacy);}
- assert(d.index(legacy)==19&&d.extra==NH::WKYBD_EXTRA);d.enter();assert(d.open);d.back();d.move(1,legacy);assert(d.index(legacy)==0);
+ NH::LocalDeck d; uint8_t legacy=0;for(unsigned i=0;i<NH::DECK_CARDS-1;++i){assert(d.index(legacy)==i);d.move(1,legacy);}
+ assert(d.index(legacy)==NH::DECK_CARDS-1&&d.extra==NH::WKYBD_EXTRA);d.enter();assert(d.open);d.back();d.move(1,legacy);assert(d.index(legacy)==0);
 }
