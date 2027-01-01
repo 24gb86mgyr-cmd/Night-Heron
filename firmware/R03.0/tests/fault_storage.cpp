@@ -11,14 +11,16 @@ void digitalWrite(int,int){}
 namespace NHMesh {bool busy=false;bool active(){return busy;}}
 namespace BenchRadio {bool switchEnabled=false,fault=false,busy=false;bool active(){return busy;}static bool spiStarted=false;struct Bus{void begin(int,int,int,int){}}capSPI;}
 static std::string data;
-static bool corrupt=false,failWrite=false;
+static bool corrupt=false,failWrite=false,failTruncate=false;
+static size_t shortWrite=size_t(-1);
 struct File {
  size_t pos=0;
  operator bool()const{return true;}
  size_t size(){return data.size();}
  void flush(){}void close(){}
  bool seek(size_t n){pos=n;return pos<=size();}
- size_t write(const unsigned char* s,size_t n){if(failWrite)return 0;data.append((const char*)s,n);return n;}
+ bool truncate(uint32_t n){if(failTruncate||n>data.size())return false;data.resize(n);if(pos>n)pos=n;return true;}
+ size_t write(const unsigned char* s,size_t n){if(failWrite)return 0;if(shortWrite<n){n=shortWrite;shortWrite=size_t(-1);}data.append((const char*)s,n);return n;}
  size_t read(unsigned char* s,size_t n){assert(pos+n<=size());memcpy(s,data.data()+pos,n);if(corrupt)*s^=1;return n;}
 };
 struct Sd {
@@ -54,11 +56,16 @@ int main(){
  }
  failWrite=true;log.tick(42000,ring,1,true);
  assert(!log.saved&&!SD.mounted&&data.empty());
- failWrite=false;log.tick(52000,ring,1,true);
+ failWrite=false;shortWrite=3;log.tick(53000,ring,1,true);
+ assert(!log.saved&&data.empty()&&!strcmp(log.status,"SD WRITE FAILED"));
+ log.tick(64000,ring,1,true);
  assert(log.saved==14&&log.missed==6&&!SD.mounted&&data.find("1,7,6,6,3300,6\n")==0);
- auto size=data.size();log.tick(52001,ring,1,true);assert(data.size()==size);
- corrupt=true;log.tick(62000,ring,1,true);assert(log.saved==14&&!SD.mounted);
- data.resize(256*1024);log.tick(72000,ring,1,true);
+ auto kept=data;
+ shortWrite=3;log.tick(75000,ring,1,true);
+ assert(log.saved==14&&data==kept&&!strcmp(log.status,"SD WRITE FAILED"));
+ auto size=data.size();log.tick(75001,ring,1,true);assert(data.size()==size);
+ corrupt=true;log.tick(86000,ring,1,true);assert(log.saved==14&&!SD.mounted&&data.size()==size);
+ data.resize(256*1024);log.tick(96000,ring,1,true);
  assert(log.saved==14&&!SD.mounted&&!strcmp(log.status,"SD LOG FULL"));
  puts("PASS fault persistence, rollover, power hold, SD retries, verification and capacity");
 }

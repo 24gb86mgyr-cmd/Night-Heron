@@ -22,6 +22,7 @@ struct FaultStorage {
  const char* status="RAM ONLY";
  uint32_t saved=0,lastAttempt=0,missed=0;
  uint32_t cursors[3]{},losses[3]{};
+ bool cardDamaged=false;
  void load(){
   Preferences p;
   if(!p.begin("nh-fault",true))return;
@@ -70,6 +71,7 @@ struct FaultStorage {
   p.end();return ok;
  }
  bool card(const FaultRing& ring,unsigned first,uint32_t boot){
+  if(cardDamaged){status="SD ROLLBACK FAILED";return false;}
   SharedSd sd;
   if(!sd.begin()){status="SD MOUNT FAILED";return false;}
   const char* path="/night-heron/faults.csv";
@@ -90,15 +92,33 @@ struct FaultStorage {
    used+=n;
   }
   if(offset>256*1024-used){f.close();status="SD LOG FULL";return false;}
+  // A short append must not stay on the card. The next pass only verifies
+  // its own tail, so torn bytes would corrupt the previous row and still
+  // be reported as WRITE VERIFIED.
+  auto rollBack=[&](File& file){return file.seek(offset)&&file.truncate(uint32_t(offset));};
   size_t wrote=f.write((const uint8_t*)buf,used);
-  f.flush();f.close();
-  if(wrote!=used)return false;
+  f.flush();
+  if(wrote!=used){
+   bool rolled=rollBack(f);
+   f.close();
+   if(!rolled){cardDamaged=true;status="SD ROLLBACK FAILED";}
+   else status="SD WRITE FAILED";
+   return false;
+  }
+  f.close();
   File check=SD.open(path,FILE_READ);
   char back[sizeof buf];
   bool ok=check&&check.size()==offset+used&&check.seek(offset)&&
    check.read((uint8_t*)back,used)==used&&!memcmp(buf,back,used);
   if(check)check.close();
-  if(!ok){status="SD VERIFY FAILED";return false;}
+  if(!ok){
+   File repair=SD.open(path,FILE_APPEND);
+   bool rolled=repair&&rollBack(repair);
+   if(repair)repair.close();
+   if(!rolled){cardDamaged=true;status="SD ROLLBACK FAILED";}
+   else status="SD VERIFY FAILED";
+   return false;
+  }
   saved=ring.at(end-1).seq;
   return true;
  }
