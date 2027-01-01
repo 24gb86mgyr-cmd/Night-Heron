@@ -19,6 +19,7 @@
 #include "LocalDeck.h"
 #include "AdvUplinkPort.h"
 #include "WkybdEdges.h"
+#include "LinkRecovery.h"
 #include "PanelMetrics.h"
 #include "DeviceSettings.h"
 #include "InstrumentGuard.h"

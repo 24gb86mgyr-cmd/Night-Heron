@@ -1,7 +1,6 @@
 // Included within Console. Existing display primitives and palette are reused.
 #pragma once
-#include "LinkRecovery.h"
-#include "WkybdEdges.h"
+// Portable dependencies are included at global scope by main.cpp.
 namespace Wkybd {
 using NHAdvPort::Phase;
 static char host[16]{};
@@ -12,7 +11,7 @@ static NHAdvPort::Status shown{};
 static const char* notice="";
 static bool mirrorOn=false;
 static uint32_t mirrorSeen=0;
-static NHWkybd::Recovery retry;
+static ::NHWkybd::Recovery retry;
 static bool visible(){return displayOK&&deck.open&&deck.extra==NH::WKYBD_EXTRA&&!commandOverlay&&nav.state(millis())==NH::Screen::Status;}
 static bool eligible(){
  return visible()&&Net::station&&WiFi.status()==WL_CONNECTED&&!Net::input&&!Net::joining&&!Net::pending&&
@@ -54,10 +53,10 @@ static void tick(){
  }
  if(!owns&&fault&&length){
   switch(retry.tick(millis(),eligible())){
-   case NHWkybd::Recovery::Action::None: break;
-   case NHWkybd::Recovery::Action::Expired:
+   case ::NHWkybd::Recovery::Action::None: break;
+   case ::NHWkybd::Recovery::Action::Expired:
     notice="RECOVERY EXPIRED / ENTER TO RETRY";dirty=true;break;
-   case NHWkybd::Recovery::Action::Retry:
+   case ::NHWkybd::Recovery::Action::Retry:
     if(NHAdvPort::start(host)){
      fault=false;notice="";owns=true;armed=false;shown=NHAdvPort::status();
      retry.started(true,millis());
@@ -77,10 +76,10 @@ static void key(const Keyboard_Class::KeysState& keys,bool enter,bool escape,uin
  if(owns){
   if(phase==Phase::Compare){if(enter&&keys.word.empty()&&!keys.del&&!keys.ctrl)NHAdvPort::approve();return;}
   if(phase!=Phase::Active||!armed)return;
-  auto event=NHWkybd::decide(unsigned(keys.word.size()),keys.word.empty()?0:keys.word[0],
+  auto event=::NHWkybd::decide(unsigned(keys.word.size()),keys.word.empty()?0:keys.word[0],
        keys.enter,enter,keys.del,keys.fn,keys.ctrl,priorActions&&(prior&current));
-  if(event.result==NHWkybd::Result::Reject){suspend();notice="KEY OVERLAP / LINK STOPPED";return;}
-  if(event.result==NHWkybd::Result::Nav){
+  if(event.result==::NHWkybd::Result::Reject){suspend();notice="KEY OVERLAP / LINK STOPPED";return;}
+  if(event.result==::NHWkybd::Result::Nav){
    if(!NHAdvPort::nav(event.nav))suspend();
    else if(event.nav==NHLink::NavAction::Home||event.nav==NHLink::NavAction::Terminal||event.nav==NHLink::NavAction::Open){
     // View-changing navigation releases the P4 editor but keeps the
@@ -90,14 +89,14 @@ static void key(const Keyboard_Class::KeysState& keys,bool enter,bool escape,uin
    }
    return;
   }
-  if(event.result==NHWkybd::Result::Mirror){
+  if(event.result==::NHWkybd::Result::Mirror){
    mirrorOn=!mirrorOn;
    NHAdvPort::mirrorConsent(mirrorOn);
    if(!NHAdvPort::nav(mirrorOn?NHLink::NavAction::MirrorOn:NHLink::NavAction::MirrorOff))suspend();
    else notice=mirrorOn?"MIRROR ON":"MIRROR OFF";
    dirty=true;return;
   }
-  if(event.result==NHWkybd::Result::Send&&!NHAdvPort::key(event.kind,event.text))suspend();
+  if(event.result==::NHWkybd::Result::Send&&!NHAdvPort::key(event.kind,event.text))suspend();
   return;
  }
  if(phase!=Phase::Idle&&phase!=Phase::Fault)return;
