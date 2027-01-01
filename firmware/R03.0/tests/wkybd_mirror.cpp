@@ -46,6 +46,8 @@ int main(){
  assert(gate.blank());
  gate.consent(true);
  assert(!gate.receive(delayed)&&gate.row(1).length==0);
- assert(gate.receive(clear));
+ // One TLS stream. The claimed row is delivered, then Clear, then the new row.
+ assert(!gate.receive(delayed));
+ assert(gate.receive(clear)&&gate.blank());
  assert(gate.receive(line(1,"FRESH"))&&!strcmp(gate.row(1).text,"FRESH"));
 }
