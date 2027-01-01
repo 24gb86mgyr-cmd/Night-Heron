@@ -1,4 +1,5 @@
 #include "AdvUplinkPort.h"
+#include "TargetStore.h"
 #include "WkybdMirror.h"
 #include "EventQueue.h"
 #if __has_include("UplinkLocal.h")
@@ -24,7 +25,19 @@ NHWkybd::EventQueue queue;
 NHWkybd::Mirror mirror;
 bool stopping=false,running=false,confirmed=false;
 uint32_t peerIp=0;
+constexpr const char* NvsSpace="nh-uplink";constexpr const char* NvsKey="target";
 SessionHistory history;
+void rememberTarget(uint32_t ip){
+ NHWkybd::Target t{};t.valid=1;t.ip[0]=uint8_t(ip);t.ip[1]=uint8_t(ip>>8);t.ip[2]=uint8_t(ip>>16);t.ip[3]=uint8_t(ip>>24);
+ if(!t.usable())return;
+ Preferences p;if(!p.begin(NvsSpace,false))return;
+ NHWkybd::Target old{};
+ if(p.getBytesLength(NvsKey)!=sizeof old || p.getBytes(NvsKey,&old,sizeof old)!=sizeof old || !old.same(t)){
+  // Best effort. A later authenticated session retries if storage failed.
+  (void)p.putBytes(NvsKey,&t,sizeof t);
+ }
+ p.end();
+}
 void resetLocked(){queue.clear();}
 bool live(){std::lock_guard<std::mutex> lock(mx);return running&&!stopping;}
 void publish(Phase p){std::lock_guard<std::mutex> lock(mx);if(!stopping)st.phase=p;}
@@ -75,6 +88,7 @@ public:
  void clear()override{std::lock_guard<std::mutex> lock(mx);confirmed=false;st.comparison=0;}
 };
 void run(){
+ bool attemptedSave=false;
  Tcp tcp;
  if(!tcp.open(peerIp))return;
  TlsPsk tls(tcp);
@@ -88,10 +102,13 @@ void run(){
    case State::PendingConsent:break;
    case State::WaitingReady:publish(Phase::ReadyWait);break;
    case State::Active:{
-    publish(Phase::Active);
     {
      std::lock_guard<std::mutex> lock(mx);
+     if(stopping)return;
+     st.phase=Phase::Active;
     }
+    // The worker owns peerIp until finish(). Keep NVS outside the input lock.
+    if(!attemptedSave){attemptedSave=true;rememberTarget(peerIp);}
     NHLink::Display row{};
     while(client.takeDisplay(row)){
      std::lock_guard<std::mutex> lock(mx);
@@ -114,7 +131,8 @@ void worker(void*){run();finish();vTaskDelete(nullptr);}
 bool configured(){return true;}
 Status status(){std::lock_guard<std::mutex> lock(mx);return st;}
 bool start(const char* ip){
- if(!ip||WiFi.status()!=WL_CONNECTED)return false;
+ NHWkybd::Target target{};
+ if(!NHWkybd::parseIPv4(ip,target)||WiFi.status()!=WL_CONNECTED)return false;
  uint32_t addr=0;if(inet_pton(AF_INET,ip,&addr)!=1||!addr||addr==UINT32_MAX)return false;
  {
   std::lock_guard<std::mutex> lock(mx);if(running)return false;
@@ -151,6 +169,13 @@ void mirrorConsent(bool on){
  std::lock_guard<std::mutex> lock(mx);
  mirror.consent(on);
 }
+bool remembered(char* out,size_t cap){
+ Preferences p;if(!p.begin(NvsSpace,true))return false;
+ NHWkybd::Target t{};bool ok=false;
+ if(p.getBytesLength(NvsKey)==sizeof t&&p.getBytes(NvsKey,&t,sizeof t)==sizeof t)
+  ok=NHWkybd::formatIPv4(t,out,cap);
+ p.end();return ok;
+}
 void cancel(){std::lock_guard<std::mutex> lock(mx);resetLocked();confirmed=false;if(running){stopping=true;st.phase=Phase::Closing;}else st=Status{};}
 }
 #else
@@ -164,6 +189,7 @@ bool nav(NHLink::NavAction){return false;}
 uint32_t mirrorRevision(){return 0;}
 bool mirrorRow(unsigned,char*,size_t){return false;}
 void mirrorConsent(bool){}
+bool remembered(char*,size_t){return false;}
 void cancel(){}
 }
 #endif

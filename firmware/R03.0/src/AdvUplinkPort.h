@@ -16,5 +16,8 @@ uint32_t mirrorRevision();
 bool mirrorRow(unsigned index,char* out,size_t cap);
 // False drops every following display record and clears stored rows.
 void mirrorConsent(bool on);
+// Last successfully paired P4 IPv4, persisted in NVS. Formatting only; the
+// returned address still needs the ordinary connect action and P4 consent.
+bool remembered(char* out,size_t cap);
 void cancel();
 }

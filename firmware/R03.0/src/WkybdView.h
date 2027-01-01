@@ -30,6 +30,13 @@ static void suspend(){
 }
 static void open(){
  owns=armed=fault=false;length=0;host[0]=0;notice="";shown=NHAdvPort::status();retry.reset();mirrorRelease();dirty=true;
+ // A previously paired P4 is offered without retyping. Authentication and the
+ // P4 physical consent are unchanged; only manual address entry is removed.
+ char saved[16];
+ if(NHAdvPort::remembered(saved,sizeof saved)){
+  const size_t n=strlen(saved);
+  if(n<sizeof host){memcpy(host,saved,n+1);length=uint8_t(n);}
+ }
 }
 // Reconnect only while this surface is visible and eligible. Every attempt is
 // a fresh authenticated session; no keystroke or command is ever replayed, and
