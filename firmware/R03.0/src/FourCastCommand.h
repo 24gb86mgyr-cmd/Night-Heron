@@ -15,6 +15,12 @@ inline Command parseCommand(const char* cmd) {
  if (!strcmp(p,"4CAST")) {result.action=Action::Request;return result;}
  if (strncmp(p,"4CAST ",6)) return result;
  p+=6;
+ // GNU-style action flags share the legacy parser and its validation.
+ if(!strcmp(p,"-H"))p="HELP";
+ else if(!strncmp(p,"--",2)){
+  p+=2;
+  if(!*p||*p==' '||(*p>='0'&&*p<='9'))return result;
+ }
  if (!strcmp(p,"REFRESH")) result.action=Action::Request;
  else if (!strcmp(p,"STATUS")) result.action=Action::Status;
  else if (!strcmp(p,"CANCEL")) result.action=Action::Cancel;

@@ -16,6 +16,11 @@ int main(){
  assert(parseCommand("4CAST WEEK").action==Action::Week);
  assert(parseCommand("4CAST ALERTS").action==Action::Alerts);
  assert(parseCommand("4CAST HELP").action==Action::Help);
+ assert(parseCommand("4CAST --HELP").action==Action::Help);
+ assert(parseCommand("4CAST --ZIP 02129 C").units=='C');
+ assert(parseCommand("4CAST --UNITS F").units=='F');
+ assert(parseCommand("4CAST --STATUS").action==Action::Status);
+ assert(parseCommand("4CAST --BOGUS").action==Action::Invalid);
  assert(parseCommand("4CAST UNITS F").units=='F');
  assert(!strcmp(parseCommand("4CAST HOST 192.168.1.2").host,"192.168.1.2"));
  for(const char* invalid:{"4CAST 1234","4CAST 123456","4CAST 02129 K","4CAST 02129 CF","4CAST HOST ","4CAST HOST 1234567890123456","4CAST STATUS X","4CASTER","4CAST GPS"}) assert(parseCommand(invalid).action==Action::Invalid);

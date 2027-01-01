@@ -1,4 +1,39 @@
 #include "../src/LocalDeck.h"
+#include "../src/CommandDictionary.h"
 #include <cassert>
 #include <cstdio>
-int main(){NH::LocalDeck d;uint8_t legacy=0;assert(d.index(legacy)==0);d.move(-1,legacy);assert(d.index(legacy)==18&&legacy==0);d.move(1,legacy);assert(d.index(legacy)==0);for(unsigned i=0;i<NH::DECK_CARDS;++i){d.select(i,legacy);assert(d.index(legacy)==i);assert(legacy<12);}d.select(12,legacy);d.enter();assert(d.open);d.move(1,legacy);assert(d.index(legacy)==12);d.back();d.move(1,legacy);assert(d.index(legacy)==13);d.select(11,legacy);assert(!d.extra&&legacy==11);d.select(16,legacy);assert(d.extra==5);d.select(17,legacy);assert(d.extra==6);d.select(18,legacy);assert(d.extra==NH::WKYBD_EXTRA);d.select(19,legacy);assert(d.extra==NH::WKYBD_EXTRA);d.select(18,legacy);d.reset();assert(d.index(legacy)==11);puts("PASS 19-card wrap, local extensions, legacy index isolation");}
+using namespace NH;
+int main(){
+ char cmd[64]="c5 --peer";
+ assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"C5 PEER"));
+ strcpy(cmd,"mode --status");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"MODE STATUS"));
+ strcpy(cmd,"c5 --help");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"DICT C5"));
+ LocalDeck d;uint8_t id=0;
+ const uint8_t expected[]={0,2,3,4,8,10,14,16,17,18};
+ static_assert(DECK_CARDS==sizeof expected);
+ for(unsigned i=0;i<DECK_CARDS;++i){
+  d.select(i,id);
+  assert(d.index(id)==i&&id<MODE_COUNT);
+  assert((d.extra?localId(d.extra):id)==expected[i]);
+  if(d.extra){
+   assert(extraNames[d.extra-1]);
+   d.enter();d.move(1,id);assert(d.index(id)==i);d.back();
+  }
+ }
+ d.move(1,id);assert(!d.extra&&id==0);
+ d.move(-1,id);assert(d.extra==WKYBD_EXTRA);
+ d.shortcut(localId(GNSS_EXTRA),id);assert(d.extra==GNSS_EXTRA);
+ d.shortcut(uint8_t(Mode::Settings),id);
+ SettingsMenu menu;
+ const Mode modes[]={Mode::Settings,Mode::Power,Mode::Diagnostics,Mode::Diagnostics,Mode::Web};
+ for(unsigned i=0;i<menu.count;++i){
+  assert(menu.row==i&&menu.enter()==modes[i]&&menu.logs()==(i==3));
+  id=uint8_t(modes[i]);
+  assert(d.index(id)==5);
+  assert(menu.back(id)&&id==uint8_t(Mode::Settings)&&!menu.editing);
+  assert(!menu.back(id));menu.move(1);
+ }
+ assert(menu.row==0);menu.move(-1);assert(menu.row==4);
+ assert(d.index(uint8_t(Mode::Dictionary))==0);
+ puts("PASS carousel IDs, wrap, Settings children and Back");
+}
