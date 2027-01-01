@@ -282,7 +282,7 @@ const DICTIONARY=[
   {
     "name": "DICT",
     "alias": "D",
-    "detail": "Search D NFC 2; dict --browse on keyboard"
+    "detail": "Search D NFC 2; --browse opens the page, CLI lists"
   },
   {
     "name": "ALIASES",

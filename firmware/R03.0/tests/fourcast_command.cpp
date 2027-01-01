@@ -26,5 +26,9 @@ int main(){
  for(const char* invalid:{"4CAST 1234","4CAST 123456","4CAST 02129 K","4CAST 02129 CF","4CAST HOST ","4CAST HOST 1234567890123456","4CAST STATUS X","4CASTER","4CAST GPS"}) assert(parseCommand(invalid).action==Action::Invalid);
  char normalized[128]="4c 02129 f";assert(NH::expand(normalized,sizeof normalized));
  a=parseCommand(normalized);assert(a.action==Action::Request&&a.units=='F'&&!strcmp(a.zip,"02129"));
+ strcpy(normalized,"4cast --zip 02129");assert(NH::expand(normalized,sizeof normalized));
+ a=parseCommand(normalized);assert(a.action==Action::Request&&!strcmp(a.zip,"02129")&&a.units==0);
+ strcpy(normalized,"4cast --help");assert(NH::expand(normalized,sizeof normalized));
+ assert(parseCommand(normalized).action==Action::Help);
  puts("PASS 4CAST command request, aliases, status, cancellation, cached views and malformed input");
 }

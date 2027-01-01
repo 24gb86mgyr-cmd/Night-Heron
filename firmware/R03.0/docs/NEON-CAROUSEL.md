@@ -15,7 +15,7 @@ The NEON launcher projects existing module and artwork IDs into ten positions. T
 | Wi-Fi | 5. Local station controls and survey. C5 results depend on the peer. |
 | Console | Settings → Web console. Physical service toggle and read-only network commands. |
 | Settings | 6. Preferences retains display, boot and telemetry controls. Back discards unsaved edits. |
-| Dictionary | Terminal → `dict --browse` on device, or D from home. Use `man c5` over CLI4. |
+| Dictionary | Not a card. D from home, or `dict --browse` / `d --browse` on the device keyboard, opens it. ESC returns to the carousel. USB and CLI4 receive the dictionary listing instead of a failed search. `man c5` and `c5 --help` both resolve to the C5 page. |
 | Centinel | System page. Observed peer and heartbeat. Stale data is labelled. |
 | Evidence | Settings → Diagnostics. F freezes the RAM journal. Existing LAB EVIDENCE commands remain compatible. |
 | NEXUS | Removed planned host screen. Weather remains a command via `4cast --help`, `4cast --host <private-ip>`, `4cast --zip 02129`, `4cast --result`. Needs NEXUS over Wi-Fi. |

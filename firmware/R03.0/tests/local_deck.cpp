@@ -8,6 +8,14 @@ int main(){
  assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"C5 PEER"));
  strcpy(cmd,"mode --status");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"MODE STATUS"));
  strcpy(cmd,"c5 --help");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"DICT C5"));
+ strcpy(cmd,"man c5");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"DICT C5"));
+ strcpy(cmd,"dict --browse");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"DICT"));
+ strcpy(cmd,"d --browse");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"DICT"));
+ strcpy(cmd,"faults --status");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"FAULTS --STATUS"));
+ strcpy(cmd,"flt --status");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"FAULTS --STATUS"));
+ strcpy(cmd,"flt --flash");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"FAULTS --FLASH"));
+ strcpy(cmd,"flt --help");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"DICT FAULTS"));
+ strcpy(cmd,"4cast --zip 02129");assert(expand(cmd,sizeof cmd)&&!strcmp(cmd,"4CAST --ZIP 02129"));
  LocalDeck d;uint8_t id=0;
  const uint8_t expected[]={0,2,3,4,8,10,14,16,17,18};
  static_assert(DECK_CARDS==sizeof expected);
