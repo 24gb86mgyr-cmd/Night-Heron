@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 namespace NH {
-constexpr uint8_t BASE_CARDS=12, DECK_CARDS=20;
+constexpr uint8_t BASE_CARDS=12, DECK_CARDS=19;
 struct LocalDeck {
  uint8_t extra=0; bool open=false;
  uint8_t index(uint8_t legacy)const{return extra?uint8_t(BASE_CARDS+extra-1):legacy;}
@@ -11,9 +11,9 @@ struct LocalDeck {
  void back(){open=false;}
  void reset(){extra=0;open=false;}
 };
-constexpr const char* extraNames[]={"CENTINEL","EVIDENCE","ZIGBEE/THREAD","NEXUS","MESHCORE","GNSS","4CAST","wKYBD"};
-constexpr const char* extraDetails[]={"C5 health / observed peer","RAM journal / local history","Zigbee / Thread instrument","Linux host / planned","LoRa mesh / local chat","Navigation / saved waypoint","NEXUS forecast / local ZIP","P4 wireless keyboard"};
-constexpr uint8_t WKYBD_EXTRA=8;
+constexpr const char* extraNames[]={"CENTINEL","EVIDENCE","ZIGBEE/THREAD","NEXUS","MESHCORE","GNSS","wKYBD"};
+constexpr const char* extraDetails[]={"C5 health / observed peer","RAM journal / local history","Zigbee / Thread instrument","Linux host / planned","LoRa mesh / local chat","Navigation / saved waypoint","P4 wireless keyboard"};
+constexpr uint8_t WKYBD_EXTRA=7;
 static_assert(sizeof(extraDetails)/sizeof(extraDetails[0])==DECK_CARDS-BASE_CARDS,"detail count");
 static_assert(sizeof(extraNames)/sizeof(extraNames[0])==DECK_CARDS-BASE_CARDS,"deck count");
 }
