@@ -34,4 +34,18 @@ int main(){
  Display clear{};clear.op=DisplayOp::Clear;
  assert(m.apply(clear)&&m.blank());
  assert(!m.row(MirrorRows).length);
+ // Enable, hold a record in transit, revoke, restore, then deliver it.
+ // displayValid still accepts it: the wire does not reject it.
+ Mirror gate;
+ gate.consent(true);
+ assert(gate.receive(clear)&&gate.blank());
+ assert(gate.receive(line(1,"LIVE"))&&!strcmp(gate.row(1).text,"LIVE"));
+ Display delayed=line(1,"STALE");
+ assert(NHLink::displayValid(delayed));
+ gate.consent(false);
+ assert(gate.blank());
+ gate.consent(true);
+ assert(!gate.receive(delayed)&&gate.row(1).length==0);
+ assert(gate.receive(clear));
+ assert(gate.receive(line(1,"FRESH"))&&!strcmp(gate.row(1).text,"FRESH"));
 }
