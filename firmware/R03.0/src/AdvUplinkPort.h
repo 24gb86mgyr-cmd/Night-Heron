@@ -14,5 +14,7 @@ bool nav(NHLink::NavAction action);
 // Bounded P4 -> ADV mirror rows, copied under the port lock.
 uint32_t mirrorRevision();
 bool mirrorRow(unsigned index,char* out,size_t cap);
+// False drops every following display record and clears stored rows.
+void mirrorConsent(bool on);
 void cancel();
 }

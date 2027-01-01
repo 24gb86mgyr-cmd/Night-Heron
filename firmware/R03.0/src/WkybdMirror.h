@@ -29,6 +29,12 @@ public:
   row=display;++revision_;
   return true;
  }
+ // Consent is checked at reception. A record that arrives after mirror-off
+ // must not replace or restore a row, including one already dequeued by TLS.
+ bool admit(bool consent, const NHLink::Display& display){
+  if(!consent) return false;
+  return apply(display);
+ }
  bool blank() const {
   for(const auto& r:rows_) if(r.op!=NHLink::DisplayOp::Line||r.length) return false;
   return true;

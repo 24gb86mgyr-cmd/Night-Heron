@@ -34,4 +34,10 @@ int main(){
  Display clear{};clear.op=DisplayOp::Clear;
  assert(m.apply(clear)&&m.blank());
  assert(!m.row(MirrorRows).length);
+ // A record that arrives after consent is withdrawn is not stored.
+ assert(m.apply(line(1,"SECRET")));
+ assert(!m.admit(false,line(1,"LATE")));
+ assert(!strcmp(m.row(1).text,"SECRET"));
+ assert(m.admit(true,line(1,""))&&m.row(1).length==0);
+ assert(!strcmp(m.row(1).text,""));
 }

@@ -21,8 +21,8 @@ static bool eligible(){
 // Mirror consent belongs to one session only. Every boundary drops it, so a
 // reconnected link never inherits the previous session's authorization.
 static void mirrorRelease(){
- if(!mirrorOn&&!mirrorSeen)return;
  mirrorOn=false;mirrorSeen=0;dirty=true;
+ NHAdvPort::mirrorConsent(false);
 }
 static void suspend(){
  if(!owns)return;
@@ -92,6 +92,7 @@ static void key(const Keyboard_Class::KeysState& keys,bool enter,bool escape,uin
   }
   if(event.result==NHWkybd::Result::Mirror){
    mirrorOn=!mirrorOn;
+   NHAdvPort::mirrorConsent(mirrorOn);
    if(!NHAdvPort::nav(mirrorOn?NHLink::NavAction::MirrorOn:NHLink::NavAction::MirrorOff))suspend();
    else notice=mirrorOn?"MIRROR ON":"MIRROR OFF";
    dirty=true;return;

@@ -22,13 +22,14 @@ std::mutex mx;
 Status st;
 NHWkybd::EventQueue queue;
 NHWkybd::Mirror mirror;
+bool mirrorAdmit=false;
 bool stopping=false,running=false,confirmed=false;
 uint32_t peerIp=0;
 SessionHistory history;
 void resetLocked(){queue.clear();}
 bool live(){std::lock_guard<std::mutex> lock(mx);return running&&!stopping;}
 void publish(Phase p){std::lock_guard<std::mutex> lock(mx);if(!stopping)st.phase=p;}
-void finish(){std::lock_guard<std::mutex> lock(mx);resetLocked();mirror.clear();confirmed=false;st.comparison=0;st.phase=stopping?Phase::Idle:Phase::Fault;running=false;stopping=false;}
+void finish(){std::lock_guard<std::mutex> lock(mx);resetLocked();mirror.clear();mirrorAdmit=false;confirmed=false;st.comparison=0;st.phase=stopping?Phase::Idle:Phase::Fault;running=false;stopping=false;}
 bool pop(NHWkybd::Event& e){std::lock_guard<std::mutex> lock(mx);if(stopping||st.phase!=Phase::Active)return false;return queue.pop(e);}
 class Tcp final : public Socket {
  int fd=-1;
@@ -93,9 +94,9 @@ void run(){
      std::lock_guard<std::mutex> lock(mx);
     }
     NHLink::Display row{};
-    {
+    while(client.takeDisplay(row)){
      std::lock_guard<std::mutex> lock(mx);
-     while(client.takeDisplay(row))mirror.apply(row);
+     if(mirrorAdmit) mirror.apply(row);
     }
     NHWkybd::Event e{};
     if(pop(e)){
@@ -147,6 +148,11 @@ bool mirrorRow(unsigned index,char* out,size_t cap){
  if(r.length)memcpy(out,r.text,r.length);
  out[r.length]=0;return true;
 }
+void mirrorConsent(bool on){
+ std::lock_guard<std::mutex> lock(mx);
+ mirrorAdmit=on;
+ if(!on) mirror.clear();
+}
 void cancel(){std::lock_guard<std::mutex> lock(mx);resetLocked();confirmed=false;if(running){stopping=true;st.phase=Phase::Closing;}else st=Status{};}
 }
 #else
@@ -159,6 +165,7 @@ bool key(NHLink::Kind,uint8_t){return false;}
 bool nav(NHLink::NavAction){return false;}
 uint32_t mirrorRevision(){return 0;}
 bool mirrorRow(unsigned,char*,size_t){return false;}
+void mirrorConsent(bool){}
 void cancel(){}
 }
 #endif
