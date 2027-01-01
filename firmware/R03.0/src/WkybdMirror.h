@@ -8,6 +8,7 @@ namespace NHWkybd {
 class Mirror {
  NHLink::Display rows_[NHLink::MirrorRows]{};
  uint32_t revision_=1;
+ bool open_=false, primed_=false;
 public:
  Mirror(){for(auto& r:rows_) r.op=NHLink::DisplayOp::Line;}
  unsigned rows() const {return NHLink::MirrorRows;}
@@ -29,10 +30,17 @@ public:
   row=display;++revision_;
   return true;
  }
- // Consent is checked at reception. A record that arrives after mirror-off
- // must not replace or restore a row, including one already dequeued by TLS.
- bool admit(bool consent, const NHLink::Display& display){
-  if(!consent) return false;
+ // The v2 record has no generation. Mirror off does not change the session
+ // id, so a Line that was already on the wire stays valid. Rejection is
+ // local: after consent returns, lines are ignored until the Clear that
+ // P4 sends at the start of every opt-in.
+ void consent(bool on){
+  open_=on; primed_=false; clear();
+ }
+ bool receive(const NHLink::Display& display){
+  if(!open_||!NHLink::displayValid(display)) return false;
+  if(display.op==NHLink::DisplayOp::Clear){primed_=true;return apply(display);}
+  if(!primed_) return false;
   return apply(display);
  }
  bool blank() const {
